@@ -2,10 +2,16 @@
 
 这两个目录由 `scripts/fetch-deps.sh` 生成，已被 `.gitignore` 排除。
 
+> **上游更新请走 `scripts/sync-upstream.sh <tag>`**，不要用 `fetch-deps.sh`：
+> 后者是「从零准备构建环境」，会拉 `main` 的最新代码但**不重放 Android 兼容补丁**
+> （内置 libnode 没有 ICU，上游几处 `\p{...}` 正则会在编译期抛 SyntaxError）。
+> 完整流程与排查清单见 [docs/上游同步流程.md](../docs/上游同步流程.md)。
+> 当前已同步的版本记录在 [UPSTREAM.json](UPSTREAM.json)。
+
 | 目录 | 来源 | 许可 | 用途 |
 |---|---|---|---|
 | `nodejs-mobile/` | [nodejs-mobile v18.20.4](https://github.com/nodejs-mobile/nodejs-mobile/releases/tag/v18.20.4) | MIT | `bin/{arm64-v8a,armeabi-v7a}/libnode.so` + `include/node/*` 头文件 |
-| `iptv-project/` | [akiralereal/iptv](https://github.com/akiralereal/iptv) | GPL-3.0 | 聚合服务源码 + `node_modules`，构建时压成 `assets/nodejs-project.zip` |
+| `iptv-project/` | [akiralereal/iptv](https://github.com/akiralereal/iptv) | GPL-3.0 | 聚合服务源码 + `node_modules` + `bootstrap.mjs`（我们的启动垫片），构建时压成 `assets/nodejs-project.zip` |
 
 ## 手动准备（离线 / 复用现成产物）
 

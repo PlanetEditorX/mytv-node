@@ -176,3 +176,50 @@ val iptvSourceList = IptvSourceList(Constants.IPTV_SOURCE_LIST + iptvSourceListP
 补充：`GithubGitReleaseParser` / `CustomGitReleaseParser` 还会把 `GITHUB_PROXY` 拼到下载地址前面，所以就算将来配了更新源，下载也会失败。
 
 `UpdateViewModel.checkUpdate()` 有 try/catch，失败只是把异常信息塞进 `description`，不会崩，但用户看到的是「检查更新失败」。
+
+---
+
+## 九、上游同步（v5.2.0 → v5.14.0）
+
+上游十天发了 15 个版本。已同步到 v5.14.0，并把流程固化成 `scripts/sync-upstream.sh`，完整说明见 [上游同步流程.md](上游同步流程.md)。
+
+### 为什么不能直接覆盖
+
+内置运行时是 nodejs-mobile 18.20.4 的预编译 libnode，**没有编译 ICU**。装机日志实测：
+
+```
+[compat] bootstrap 已接管入口 Intl=false unicodePropertyEscape=false
+[compat] 运行时无 ICU，已注入最小 Intl.DateTimeFormat 实现
+[compat] TextDecoder 无 fatal 支持，已注入兼容实现
+```
+
+`unicodePropertyEscape=false` 意味着上游任何 `\p{L}` / `\p{P}` / `\p{Script=Han}` 在**编译正则时**就抛 SyntaxError——不是运行时才失败。v5.14.0 有 10 处、6 个文件（4 个在运行时路径上），必须改写后才能跑。
+
+### 本轮顺带修掉的两个坑
+
+| 问题 | 后果 | 修法 |
+|---|---|---|
+| `bootstrap.mjs` 从没被执行 | `NodeServerService` 的 args 写的是 `app.js`，垫片躺在目录里。缺 `Intl` 的 shanxi/xinjiang、缺 `TextDecoder.fatal` 的 jlntv/nmtv/liaoning、GBK 回退嗅探全部降级或失效 | 入口改指 `bootstrap.mjs`，文件不存在时退回 `app.js` |
+| 解包指纹只有 `versionName` | 它恒为 `1.0.0`，覆盖安装被判「已是最新」跳过解包 → 设备上一直跑首次安装那版服务代码 | 指纹改 `versionName@lastUpdateTime` |
+
+### 装机验证（B3 Pro）
+
+| 项 | 结果 |
+|---|---|
+| 服务启动 | 1217 个文件重解，端口 1905，无 SyntaxError / 无 Intl 报错 |
+| 抓源 | 电视频道 147s、体育 18s，模块逐个成功（广东 17 个频道） |
+| 频道表 | 269 条 / 7 组 |
+| 播放 | IJK 拉咪咕源，走 `1905/relay/*.m3u8`，3 次 RENDERING_START，无崩溃 |
+| 管理台 / EPG | 956KB / 7MB |
+
+**频道从 492 掉到 269 不是抓源失败。** v5.14.0 首启发现 `interface.txt` 缺源归属标记，按上游的升级自愈逻辑重生成了一次播放列表，于是把用户配的 32 条 `deletedGroups`（体育、台湾、国际、影视、少儿、教育、文旅、各省…）与 552 条 `hiddenChannels` **完整应用**了；旧版只应用了一部分，所以看起来「频道更多」。想恢复：聚合服务管理台 › 我的播放列表 › 把分组加回来。
+
+### 包体积
+
+裁掉 `logo-pack/`（19MB，Docker 部署用的静态台标）、`scripts/`（3.3MB 测试）、旧 zip 里那份重复的 `nodejs/` 副本后：
+
+| 包 | 旧 | 新 |
+|---|---|---|
+| armeabi-v7a | 84MB | **77MB** |
+| arm64-v8a | 90MB | 84MB |
+| universal | 145MB | 139MB |
