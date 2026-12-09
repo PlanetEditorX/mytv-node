@@ -20,7 +20,9 @@ object NodeAdvancedPage {
 <title>电视直播 · 进阶设置</title>
 <style>
 :root{color-scheme:light dark}
-body{margin:0;padding:16px;font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,"PingFang SC","Microsoft YaHei",sans-serif;background:#f6f7f9;color:#1b1d21}
+*{box-sizing:border-box}
+html,body{max-width:100%;overflow-x:hidden}
+body{margin:0;padding:16px;font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,"PingFang SC","Microsoft YaHei",sans-serif;background:#f6f7f9;color:#1b1d21;overflow-wrap:anywhere;word-break:break-word}
 @media (prefers-color-scheme:dark){body{background:#15171a;color:#e8eaed}}
 h1{font-size:17px;margin:0 0 4px}
 p.hint{font-size:13px;opacity:.72;margin:0 0 16px}
