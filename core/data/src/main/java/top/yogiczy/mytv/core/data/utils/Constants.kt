@@ -11,9 +11,10 @@ object Constants {
 
     /**
      * 应用 代码仓库
+     *
+     * 不再内置默认值：这个 fork 没有对外发布的仓库，写死任何一个地址都只会得到 404。
+     * 实际取值见 `Configs.appRepoUrl`（可在 `/node` 页面填）；留空时关于页不显示该条目。
      */
-    // TODO: 改成你自己的仓库地址（更新检查会读它的 releases）
-    const val APP_REPO = "https://github.com/mytv-node/mytv-iptv"
 
     /**
      * 交流群 telegram
@@ -43,18 +44,19 @@ object Constants {
     const val CHANNEL_LOGO_PROVIDER = "https://live.fanmingming.com/tv/{name|uppercase}.png"
 
     /**
-     * GitHub加速代理地址
+     * GitHub 加速代理前缀
+     *
+     * 原值 `https://ghp.ci/` 早已停服（实测 curl 返回 HTTP 000），留空改为直连。
+     * 实际取值见 `Globals.githubProxy`（由 `Configs.githubProxy` 同步）；需要加速时可填，
+     * 例如 `https://gh-proxy.com/`，结尾带不带斜杠都行。
      */
-    const val GITHUB_PROXY = "https://ghp.ci/"
 
     /**
-     * Git最新版本信息
+     * 更新源
+     *
+     * 原来硬编码指向 `yaoxieyoulei/mytv-android-update`，三条地址实测全 404。
+     * 实际取值见 `Configs.updateReleaseBaseUrl`：留空 = 未配置，不发起任何请求。
      */
-    val GIT_RELEASE_LATEST_URL = mapOf(
-        "stable" to "${GITHUB_PROXY}https://raw.githubusercontent.com/yaoxieyoulei/mytv-android-update/main/tv-stable.json",
-        "beta" to "${GITHUB_PROXY}https://raw.githubusercontent.com/yaoxieyoulei/mytv-android-update/main/tv-beta.json",
-        "dev" to "${GITHUB_PROXY}https://raw.githubusercontent.com/yaoxieyoulei/mytv-android-update/main/tv-dev.json",
-    )
 
     /**
      * 网络请求重试次数

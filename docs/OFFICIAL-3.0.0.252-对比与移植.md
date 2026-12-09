@@ -167,6 +167,8 @@ val iptvSourceList = IptvSourceList(Constants.IPTV_SOURCE_LIST + iptvSourceListP
 
 ### 还剩两处上游遗留会坏事（待决）
 
+> 已处理，见本文第十一节：三处常量全部改成可配置 + 空值安全，未配置时降级为说明而不是报错。
+
 | 位置 | 现状 | 影响 |
 |---|---|---|
 | `Constants.GITHUB_PROXY = "https://ghp.ci/"` | 实测 `curl` 返回 **HTTP 000**（连接失败），该加速域名早已停服 | 所有拼了这个前缀的地址都连不上 |
@@ -294,4 +296,85 @@ val iptvSourceList = IptvSourceList(Constants.IPTV_SOURCE_LIST + iptvSourceListP
 ### 顺带踩到的坑
 
 Kotlin 的块注释**支持嵌套**。KDoc 里写 `` `/api/*` `` 会开一个内层注释，把后面几十行代码一起吞掉，编译器报的是「Unclosed comment」+ 一堆 Unresolved reference，位置全在别处。注释里出现斜杠星号要绕开写法。
+
+---
+
+## 十一、把「检查更新」从三处死链里捞回来
+
+### 三处死链
+
+| 位置 | 实测 | 连累的功能 |
+|---|---|---|
+| `GITHUB_PROXY = "https://ghp.ci/"` | `curl` 返回 **HTTP 000**，该加速域名早已停服 | 更新包下载地址被拼上这个前缀 → 必然失败；`GithubGitReleaseParser` / `CustomGitReleaseParser` 都受影响 |
+| `GIT_RELEASE_LATEST_URL` | 指向 `yaoxieyoulei/mytv-android-update`，stable/beta/dev 三条全 **404** | 「检查更新」100% 失败，`UpdateViewModel` 把异常塞进 `description`，用户看到的是「获取最新发行版失败」 |
+| `APP_REPO = "https://github.com/mytv-node/mytv-iptv"` | **404** | 关于页仓库链接、它的二维码、`/api/info` 的 `appRepo` 全指向不存在的页面 |
+
+### 为什么不直接删
+
+摘掉入口确实干净，但会丢掉「以后真发版了想用」的能力；而填一个假仓库只是把 404 藏起来。所以改成**可配置 + 空值安全**：没配就是没有这个功能，而不是有一个坏掉的功能。
+
+### 改法
+
+| 项 | 原来 | 现在 |
+|---|---|---|
+| 加速前缀 | `Constants.GITHUB_PROXY` 硬编码 | `Configs.githubProxy`，默认空 = 直连；写入前归一化（自动补尾斜杠），同时同步到 `Globals.githubProxy` 供 core 的解析器读 |
+| 代码仓库 | `Constants.APP_REPO` 硬编码 | `Configs.appRepoUrl`，默认空；空时关于页不渲染该条目，`/api/info` 返回空串 |
+| 更新源 | `Constants.GIT_RELEASE_LATEST_URL`（map，三条硬编码） | `Configs.updateReleaseBaseUrl`，单个可填地址 |
+
+`GITHUB_PROXY` 之所以走 `Globals` 而不是 `Configs`：解析器在 `core/data` 模块，不能反向依赖 `tv` 模块的 `Configs`。`MyTVApplication.onCreate` 里调一次 `Configs.restoreGithubProxy()` 回填。
+
+### 更新源的两种写法
+
+| 写法 | 示例 | 行为 |
+|---|---|---|
+| 目录形式 | `https://raw.githubusercontent.com/<owner>/<repo>/main` | 拼 `tv-<channel>.json`，沿用上游那套自定义格式（`tag_name` / `assets[0].browser_download_url` / `body`） |
+| 直链形式 | `https://api.github.com/repos/<owner>/<repo>/releases/latest` | 原样使用，不分通道 |
+
+判断依据很简单：地址里含 `/releases` 就按直链，否则按目录。逻辑在 `UpdateViewModel.releaseUrlFor()`。
+
+### 未配置时的三处降级
+
+| 位置 | 行为 |
+|---|---|
+| `MainScreen.checkUpdate` | 直接 return——不 delay 3 秒、不发请求；手动点「检查更新」时给一句「未配置更新源，可在手机的进阶设置页里填」 |
+| 关于页 | 「检查更新」条目显示 **未配置**，并在副标题说明去哪填 |
+| `UpdateScreen` | 不显示「最新版本: v…」，改成一页说明：两种写法各是什么、留空会怎样 |
+
+`checkUpdate` 读的是 `Configs.updateReleaseBaseUrl` 而不是 ViewModel 字段：启动那一刻 `SettingsViewModel.refresh()` 未必已经跑完，读 VM 会把「已配置」误判成「未配置」。
+
+### 顺带修掉的一个隐性问题
+
+`DefaultGitReleaseParser` 原本只会返回「不支持当前链接」+ `0.0.0`，是纯兜底。这意味着**任何自建更新源都不工作**——`GitReleaseParser.instances` 按顺序匹配，`github.com` / `gitee.com` / `raw.githubusercontent.com` 三个都不命中就落到它，永远解析失败。
+
+现在它按同一套字段尽力解析一次（`runCatching` 包住），有 `tag_name` 与 `assets[0]` 就当可用发行版，缺字段才退回原文案。这样把 `tv-stable.json` 丢到任意静态服务器也能用。
+
+### 加速前缀的落点
+
+`Globals.githubProxy` 只被两个 `*GitReleaseParser` 读取，用于拼 `downloadUrl`。也就是说它**只影响更新包下载**，不影响抓源、不影响播放——这部分一直走的是聚合服务自己的代理配置（`nodeProxyUrl`）。两者别混。
+
+### 真机实测（B3 Pro / v7a）
+
+| 场景 | 操作 | logcat |
+|---|---|---|
+| 未配置 | 清空后冷启动 | **0 条**更新相关日志——既没请求也没报错 |
+| 目录形式 | `updateReleaseBaseUrl = http://192.168.1.190:9/`（故意用死端口） | `开始检查更新（stable）` → `获取最新发行版: http://192.168.1.190:9/tv-stable.json` → `ConnectException`（符合预期，末尾斜杠被 trim 掉了） |
+| 直链形式 | `= https://api.github.com/repos/akiralereal/iptv/releases/latest` | `获取最新发行版: https://api.github.com/repos/akiralereal/iptv/releases/latest`（**原样**，没拼通道后缀） |
+| 解析成功 | 同上 | `最新版本: 5.14.0` |
+
+第四行顺带暴露了一个真问题：`akiralereal/iptv` 的 release **没有上传 APK**，`assets` 是空数组。原来的 parser 直接 `assets[0]` → `IndexOutOfBoundsException`，于是「检查更新失败」——明明版本号已经拿到了。
+
+改法是把两件事拆开：
+
+| 能力 | 判据 |
+|---|---|
+| 版本比较 | `tag_name` 读得到就行 |
+| 能不能自动更新 | `assets[0].browser_download_url` 存在且非空 |
+
+`JsonObject.assetDownloadUrl()` 统一了取值，`UpdateScreen` 在 `downloadUrl` 为空时显示「该版本未提供安装包」且按钮不可点，而不是给一个点了没反应的「立即更新」。
+
+### 配置三项都走 `/node` 页面
+
+电视上敲不了字，所以三个新字段和代理、流类型规则一起放在那张小表单里（设置 › 应用 › 进阶设置）。走的是既有 `/api/configs` 通道，没有引入第二套配置体系。
+
+
 

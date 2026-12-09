@@ -32,6 +32,7 @@ import top.yogiczy.mytv.tv.ui.rememberChildPadding
 import top.yogiczy.mytv.tv.ui.screen.components.AppScreen
 import top.yogiczy.mytv.tv.ui.screen.components.QrcodePopup
 import top.yogiczy.mytv.tv.ui.theme.MyTvTheme
+import top.yogiczy.mytv.tv.ui.utils.Configs
 import top.yogiczy.mytv.tv.ui.utils.handleKeyEvents
 
 @Composable
@@ -42,6 +43,8 @@ fun AboutScreen(
     onBackPressed: () -> Unit = {},
 ) {
     val childPadding = rememberChildPadding()
+    val appRepoUrl = remember { Configs.appRepoUrl }
+    val updateConfigured = remember { Configs.updateReleaseBaseUrl.isNotBlank() }
 
     AppScreen(
         modifier = modifier,
@@ -72,36 +75,38 @@ fun AboutScreen(
                 )
             }
 
-            item {
-                var visible by remember { mutableStateOf(false) }
+            if (appRepoUrl.isNotBlank()) {
+                item {
+                    var visible by remember { mutableStateOf(false) }
 
-                ListItem(
-                    modifier = Modifier.handleKeyEvents(onSelect = { visible = true }),
-                    headlineContent = { Text("代码仓库") },
-                    trailingContent = {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(Constants.APP_REPO)
+                    ListItem(
+                        modifier = Modifier.handleKeyEvents(onSelect = { visible = true }),
+                        headlineContent = { Text("代码仓库") },
+                        trailingContent = {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(appRepoUrl)
 
-                            Icon(
-                                Icons.AutoMirrored.Default.OpenInNew,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp),
-                            )
-                        }
-                    },
-                    selected = false,
-                    onClick = {},
-                )
+                                Icon(
+                                    Icons.AutoMirrored.Default.OpenInNew,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                        },
+                        selected = false,
+                        onClick = {},
+                    )
 
-                QrcodePopup(
-                    visibleProvider = { visible },
-                    onDismissRequest = { visible = false },
-                    text = Constants.APP_REPO,
-                    description = "扫码前往代码仓库",
-                )
+                    QrcodePopup(
+                        visibleProvider = { visible },
+                        onDismissRequest = { visible = false },
+                        text = appRepoUrl,
+                        description = "扫码前往代码仓库",
+                    )
+                }
             }
 
             item {
@@ -215,6 +220,9 @@ fun AboutScreen(
                 ListItem(
                     modifier = Modifier.handleKeyEvents(onSelect = toUpdateScreen),
                     headlineContent = { Text("检查更新") },
+                    supportingContent = if (updateConfigured) null else {
+                        { Text("未配置更新源，可在手机的进阶设置页里填") }
+                    },
                     trailingContent = {
                         val currentVersion = BuildConfig.VERSION_NAME
                         val latestVersion = latestVersionProvider().ifBlank { currentVersion }
@@ -223,7 +231,9 @@ fun AboutScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            if (latestVersion.compareVersion(currentVersion) > 0) {
+                            if (!updateConfigured) {
+                                Text("未配置")
+                            } else if (latestVersion.compareVersion(currentVersion) > 0) {
                                 Text("新版本: $latestVersion")
                             } else {
                                 Text("无更新")

@@ -8,12 +8,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewmodel.compose.viewModel
 import top.yogiczy.mytv.core.data.entities.git.GitRelease
 import top.yogiczy.mytv.core.data.repositories.git.GitRepository
-import top.yogiczy.mytv.core.data.utils.Constants
 import top.yogiczy.mytv.core.data.utils.Logger
 import top.yogiczy.mytv.core.util.utils.Downloader
 import top.yogiczy.mytv.core.util.utils.compareVersion
 import top.yogiczy.mytv.tv.ui.material.Snackbar
 import top.yogiczy.mytv.tv.ui.material.SnackbarType
+import top.yogiczy.mytv.tv.ui.utils.Configs
 import java.io.File
 
 class UpdateViewModel(
@@ -40,11 +40,19 @@ class UpdateViewModel(
         if (_isChecking) return
         if (_isUpdateAvailable) return
 
+        val releaseUrl = releaseUrlFor(channel)
+        if (releaseUrl == null) {
+            // 不是失败：这个 fork 本来就没有对外的更新源，没配就不该发请求、也不该报错
+            log.i("未配置更新源，跳过检查更新")
+            _latestRelease = GitRelease(version = currentVersion, description = "未配置更新源")
+            _isUpdateAvailable = false
+            return
+        }
+
         try {
             log.i("开始检查更新（${channel}）...")
 
             _isChecking = true
-            val releaseUrl = Constants.GIT_RELEASE_LATEST_URL[channel] ?: return
             _latestRelease = GitRepository().latestRelease(releaseUrl)
             _isUpdateAvailable = _latestRelease.version.compareVersion(currentVersion) > 0
 
@@ -55,6 +63,19 @@ class UpdateViewModel(
         } finally {
             _isChecking = false
         }
+    }
+
+    /**
+     * 把一个配置项摊成可请求的地址。
+     *
+     * 目录形式拼 `tv-<channel>.json`（上游那种自定义格式），含 `/releases` 的直链原样用。
+     * 返回 null 表示没配。
+     */
+    private fun releaseUrlFor(channel: String): String? {
+        val base = Configs.updateReleaseBaseUrl.trim().trimEnd('/')
+        if (base.isEmpty()) return null
+        if (base.contains("/releases")) return base
+        return "$base/tv-$channel.json"
     }
 
     suspend fun downloadAndUpdate(latestFile: File) {

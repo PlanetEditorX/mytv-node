@@ -97,6 +97,28 @@ window.MYTV_TOKEN = "__MYTV_TOKEN__";
   <small>只影响内置订阅下发的地址形态，本 App 自己播用「标准」即可。</small>
 </div>
 
+<div class="card">
+  <label for="release">更新源地址</label>
+  <input id="release" placeholder="留空 = 不做检查更新"/>
+  <small>两种写法：目录形式（https://raw.githubusercontent.com/owner/repo/main）会按更新通道去找
+  tv-stable.json / tv-beta.json / tv-dev.json；含 /releases 的直链
+  （https://api.github.com/repos/owner/repo/releases/latest）原样使用、不分通道。
+  留空则启动时完全不检查、也不报错。</small>
+</div>
+
+<div class="card">
+  <label for="repo">代码仓库地址</label>
+  <input id="repo" placeholder="留空 = 关于页不显示该条目"/>
+  <small>关于页的「代码仓库」条目与二维码用它。没有对外发布仓库就留空。</small>
+</div>
+
+<div class="card">
+  <label for="ghproxy">GitHub 加速前缀</label>
+  <input id="ghproxy" placeholder="留空 = 直连"/>
+  <small>只在下载更新包时拼在地址前面。原先内置的 ghp.ci 已停服（连接直接失败），
+  所以默认留空直连；国内网络较慢时可填一个可用的加速站，结尾带不带斜杠都行。</small>
+</div>
+
 <button id="save">保存</button>
 <div id="msg"></div>
 
@@ -111,6 +133,9 @@ window.MYTV_TOKEN = "__MYTV_TOKEN__";
     fetch('/api/configs').then(function (r) { return r.json(); }).then(function (c) {
       document.getElementById('proxy').value = c.nodeProxyUrl || '';
       document.getElementById('rules').value = c.mediaStreamRules || '';
+      document.getElementById('release').value = c.updateReleaseBaseUrl || '';
+      document.getElementById('repo').value = c.appRepoUrl || '';
+      document.getElementById('ghproxy').value = c.githubProxy || '';
       var mode = c.subscriptionCompatMode || 'STANDARD';
       var sel = document.getElementById('compat');
       for (var i = 0; i < sel.options.length; i++) {
@@ -125,7 +150,10 @@ window.MYTV_TOKEN = "__MYTV_TOKEN__";
     var payload = {
       nodeProxyUrl: document.getElementById('proxy').value.trim(),
       mediaStreamRules: document.getElementById('rules').value,
-      subscriptionCompatMode: document.getElementById('compat').value
+      subscriptionCompatMode: document.getElementById('compat').value,
+      updateReleaseBaseUrl: document.getElementById('release').value.trim(),
+      appRepoUrl: document.getElementById('repo').value.trim(),
+      githubProxy: document.getElementById('ghproxy').value.trim()
     };
     fetch('/api/configs', {
       method: 'POST',

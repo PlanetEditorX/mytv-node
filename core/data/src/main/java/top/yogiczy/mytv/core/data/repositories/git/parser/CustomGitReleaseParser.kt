@@ -4,7 +4,6 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import top.yogiczy.mytv.core.data.entities.git.GitRelease
-import top.yogiczy.mytv.core.data.utils.Constants
 import top.yogiczy.mytv.core.data.utils.Globals
 
 /**
@@ -20,7 +19,7 @@ class CustomGitReleaseParser : GitReleaseParser {
 
         return GitRelease(
             version = json.getValue("tag_name").jsonPrimitive.content.substring(1),
-            downloadUrl = Constants.GITHUB_PROXY + json.getValue("assets").jsonArray[0].jsonObject["browser_download_url"]!!.jsonPrimitive.content,
+            downloadUrl = json.assetDownloadUrl()?.let { Globals.githubProxy + it } ?: "",
             description = json.getValue("body").jsonPrimitive.content,
         )
     }

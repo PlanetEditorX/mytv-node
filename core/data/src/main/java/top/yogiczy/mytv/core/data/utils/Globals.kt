@@ -18,6 +18,15 @@ object Globals {
     lateinit var deviceName: String
     var deviceId: String = "Unknown"
 
+    /**
+     * GitHub 加速前缀，空串 = 直连。
+     *
+     * 放在 core 是因为发行版解析器在这里（不能反向依赖 tv 模块的 Configs）；
+     * 用户改配置时由 `Configs` 同步过来。
+     */
+    @Volatile
+    var githubProxy: String = ""
+
     val json = Json {
         encodeDefaults = true
         explicitNulls = true

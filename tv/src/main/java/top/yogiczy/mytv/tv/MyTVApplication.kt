@@ -17,6 +17,7 @@ import io.sentry.SentryOptions
 import io.sentry.android.core.SentryAndroid
 import top.yogiczy.mytv.core.data.AppData
 import top.yogiczy.mytv.core.data.utils.Globals
+import top.yogiczy.mytv.tv.ui.utils.Configs
 import kotlin.system.exitProcess
 
 class MyTVApplication : Application(), ImageLoaderFactory {
@@ -27,6 +28,9 @@ class MyTVApplication : Application(), ImageLoaderFactory {
         crashHandle()
         AppData.init(applicationContext)
         UnsafeTrustManager.enableUnsafeTrustManager()
+
+        // 加速前缀存在 SP 里，core 的发行版解析器读 Globals，启动时回填一次
+        Configs.restoreGithubProxy()
 
         // 内嵌聚合服务：注入本机订阅源 + 拉起 Node 常驻服务（仅主进程）
         NodeIntegration.bootstrap(this)

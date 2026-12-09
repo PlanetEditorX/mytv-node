@@ -175,6 +175,15 @@ object Configs {
         /** 更新通道 */
         UPDATE_CHANNEL,
 
+        /** 更新源地址（空 = 未配置，不发起检查） */
+        UPDATE_RELEASE_BASE_URL,
+
+        /** 应用代码仓库地址（空 = 关于页不显示该条目） */
+        APP_REPO_URL,
+
+        /** GitHub 加速前缀（空 = 直连） */
+        GITHUB_PROXY,
+
         /** ==================== 播放器 ==================== */
         /** 播放器 内核 */
         VIDEO_PLAYER_CORE,
@@ -564,6 +573,40 @@ object Configs {
         get() = SP.getString(KEY.UPDATE_CHANNEL.name, "stable")
         set(value) = SP.putString(KEY.UPDATE_CHANNEL.name, value)
 
+    /**
+     * 更新源地址。
+     *
+     * 两种写法都认：
+     * - 目录形式（`https://raw.githubusercontent.com/<owner>/<repo>/main`）→ 拼 `tv-<channel>.json`，
+     *   对应 [top.yogiczy.mytv.core.data.repositories.git.parser.CustomGitReleaseParser] 的格式；
+     * - 直链形式（含 `/releases`，如 `https://api.github.com/repos/<owner>/<repo>/releases/latest`）→ 原样使用，
+     *   不分通道，对应 [top.yogiczy.mytv.core.data.repositories.git.parser.GithubGitReleaseParser]。
+     *
+     * 留空表示「没配更新源」，检查更新直接跳过，不发请求也不报错。
+     */
+    var updateReleaseBaseUrl: String
+        get() = SP.getString(KEY.UPDATE_RELEASE_BASE_URL.name, "")
+        set(value) = SP.putString(KEY.UPDATE_RELEASE_BASE_URL.name, value.trim())
+
+    /** 应用代码仓库地址，留空则不显示入口 */
+    var appRepoUrl: String
+        get() = SP.getString(KEY.APP_REPO_URL.name, "")
+        set(value) = SP.putString(KEY.APP_REPO_URL.name, value.trim())
+
+    /** GitHub 加速前缀，空 = 直连；写进 [Globals.githubProxy] 供 core 的解析器使用 */
+    var githubProxy: String
+        get() = Globals.githubProxy
+        set(value) {
+            val normalized = value.trim().let { if (it.isBlank()) "" else if (it.endsWith("/")) it else "$it/" }
+            Globals.githubProxy = normalized
+            SP.putString(KEY.GITHUB_PROXY.name, normalized)
+        }
+
+    /** 从 SP 把加速前缀回填到 [Globals]，App 启动时调一次 */
+    fun restoreGithubProxy() {
+        Globals.githubProxy = SP.getString(KEY.GITHUB_PROXY.name, "")
+    }
+
     /** ==================== 播放器 ==================== */
     /** 播放器 内核 */
     var videoPlayerCore: VideoPlayerCore
@@ -845,6 +888,9 @@ object Configs {
             uiScreenAutoCloseDelay = uiScreenAutoCloseDelay,
             updateForceRemind = updateForceRemind,
             updateChannel = updateChannel,
+            updateReleaseBaseUrl = updateReleaseBaseUrl,
+            appRepoUrl = appRepoUrl,
+            githubProxy = githubProxy,
             videoPlayerCore = videoPlayerCore,
             videoPlayerRenderMode = videoPlayerRenderMode,
             videoPlayerUserAgent = videoPlayerUserAgent,
@@ -921,6 +967,9 @@ object Configs {
         configs.uiScreenAutoCloseDelay?.let { uiScreenAutoCloseDelay = it }
         configs.updateForceRemind?.let { updateForceRemind = it }
         configs.updateChannel?.let { updateChannel = it }
+        configs.updateReleaseBaseUrl?.let { updateReleaseBaseUrl = it }
+        configs.appRepoUrl?.let { appRepoUrl = it }
+        configs.githubProxy?.let { githubProxy = it }
         configs.videoPlayerCore?.let { videoPlayerCore = it }
         configs.videoPlayerRenderMode?.let { videoPlayerRenderMode = it }
         configs.videoPlayerUserAgent?.let { videoPlayerUserAgent = it }
@@ -994,6 +1043,9 @@ object Configs {
         val uiScreenAutoCloseDelay: Long? = null,
         val updateForceRemind: Boolean? = null,
         val updateChannel: String? = null,
+        val updateReleaseBaseUrl: String? = null,
+        val appRepoUrl: String? = null,
+        val githubProxy: String? = null,
         val videoPlayerCore: VideoPlayerCore? = null,
         val videoPlayerRenderMode: VideoPlayerRenderMode? = null,
         val videoPlayerUserAgent: String? = null,

@@ -19,7 +19,7 @@ class GiteeGitReleaseParser : GitReleaseParser {
 
         return GitRelease(
             version = json.getValue("tag_name").jsonPrimitive.content.substring(1),
-            downloadUrl = json.getValue("assets").jsonArray[0].jsonObject["browser_download_url"]!!.jsonPrimitive.content,
+            downloadUrl = json.assetDownloadUrl() ?: "",
             description = json.getValue("body").jsonPrimitive.content,
         )
     }

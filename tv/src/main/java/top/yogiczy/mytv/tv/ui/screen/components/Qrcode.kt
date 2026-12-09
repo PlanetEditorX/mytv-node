@@ -24,7 +24,6 @@ import io.github.alexzhirkevich.qrose.options.QrShapes
 import io.github.alexzhirkevich.qrose.options.circle
 import io.github.alexzhirkevich.qrose.options.roundCorners
 import io.github.alexzhirkevich.qrose.rememberQrCodePainter
-import top.yogiczy.mytv.core.data.utils.Constants
 import top.yogiczy.mytv.core.util.utils.actionView
 import top.yogiczy.mytv.tv.ui.material.PopupHandleableApplication
 import top.yogiczy.mytv.tv.ui.material.SimplePopup
@@ -103,7 +102,7 @@ private fun QrcodePopupPreview() {
         PopupHandleableApplication {
             QrcodePopup(
                 visibleProvider = { true },
-                text = Constants.APP_REPO,
+                text = "https://example.com/your-repo",
                 description = "扫码前往代码仓库",
             )
         }

@@ -40,6 +40,7 @@ import top.yogiczy.mytv.tv.ui.screen.settings.settingsVM
 import top.yogiczy.mytv.tv.ui.screen.update.UpdateScreen
 import top.yogiczy.mytv.tv.ui.screen.update.UpdateViewModel
 import top.yogiczy.mytv.tv.ui.screen.update.updateVM
+import top.yogiczy.mytv.tv.ui.utils.Configs
 import top.yogiczy.mytv.tv.ui.utils.navigateSingleTop
 
 @Composable
@@ -109,6 +110,13 @@ fun MainScreen(
     }
 
     fun checkUpdate(quiet: Boolean = true) {
+        // 没配更新源时，启动流程里连请求都不该发；手动点时说明一句就够，不要假装「已是最新」。
+        // 读 Configs 而不是 ViewModel 字段：启动那一刻 refresh() 未必已经跑完。
+        if (Configs.updateReleaseBaseUrl.isBlank()) {
+            if (!quiet) Snackbar.show("未配置更新源，可在手机的进阶设置页里填")
+            return
+        }
+
         coroutineScope.launch {
             if (!quiet) Snackbar.show("正在检查更新...", leadingLoading = true, duration = 5000)
 

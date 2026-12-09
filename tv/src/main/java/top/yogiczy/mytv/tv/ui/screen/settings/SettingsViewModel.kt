@@ -428,6 +428,33 @@ class SettingsViewModel : ViewModel() {
             afterSetWhenCloudSyncAutoPull()
         }
 
+    private var _updateReleaseBaseUrl by mutableStateOf("")
+    var updateReleaseBaseUrl: String
+        get() = _updateReleaseBaseUrl
+        set(value) {
+            _updateReleaseBaseUrl = value
+            Configs.updateReleaseBaseUrl = value
+            afterSetWhenCloudSyncAutoPull()
+        }
+
+    private var _appRepoUrl by mutableStateOf("")
+    var appRepoUrl: String
+        get() = _appRepoUrl
+        set(value) {
+            _appRepoUrl = value
+            Configs.appRepoUrl = value
+            afterSetWhenCloudSyncAutoPull()
+        }
+
+    private var _githubProxy by mutableStateOf("")
+    var githubProxy: String
+        get() = _githubProxy
+        set(value) {
+            _githubProxy = value
+            Configs.githubProxy = value
+            afterSetWhenCloudSyncAutoPull()
+        }
+
     private var _nodeProxyUrl by mutableStateOf("")
     var nodeProxyUrl: String
         get() = _nodeProxyUrl
@@ -700,6 +727,9 @@ class SettingsViewModel : ViewModel() {
         _uiScreenAutoCloseDelay = Configs.uiScreenAutoCloseDelay
         _updateForceRemind = Configs.updateForceRemind
         _updateChannel = Configs.updateChannel
+        _updateReleaseBaseUrl = Configs.updateReleaseBaseUrl
+        _appRepoUrl = Configs.appRepoUrl
+        _githubProxy = Configs.githubProxy
         _nodeProxyUrl = Configs.nodeProxyUrl
         _subscriptionCompatMode = Configs.subscriptionCompatMode
         _mediaStreamRules = Configs.mediaStreamRules

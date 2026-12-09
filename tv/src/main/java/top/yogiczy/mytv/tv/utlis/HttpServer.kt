@@ -354,7 +354,7 @@ object HttpServer : Loggable("HttpServer") {
                 Globals.json.encodeToString(
                     AppInfo(
                         appTitle = Constants.APP_TITLE,
-                        appRepo = Constants.APP_REPO,
+                        appRepo = Configs.appRepoUrl,
                         logHistory = Logger.history,
                     )
                 )

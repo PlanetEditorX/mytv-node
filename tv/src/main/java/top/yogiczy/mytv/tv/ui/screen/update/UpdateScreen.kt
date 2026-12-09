@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -29,6 +30,7 @@ import top.yogiczy.mytv.tv.ui.screen.components.AppScreen
 import top.yogiczy.mytv.tv.ui.theme.MyTvTheme
 import top.yogiczy.mytv.tv.ui.theme.SAFE_AREA_HORIZONTAL_PADDING
 import top.yogiczy.mytv.tv.ui.tooling.PreviewWithLayoutGrids
+import top.yogiczy.mytv.tv.ui.utils.Configs
 import top.yogiczy.mytv.tv.ui.utils.focusOnLaunched
 import top.yogiczy.mytv.tv.ui.utils.gridColumns
 import top.yogiczy.mytv.tv.ui.utils.handleKeyEvents
@@ -45,6 +47,7 @@ fun UpdateScreen(
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     val latestRelease = updateViewModel.latestRelease
+    val configured = remember { Configs.updateReleaseBaseUrl.isNotBlank() }
 
     val (hasPermission, requestPermission) = rememberCanRequestPackageInstallsPermission()
 
@@ -77,29 +80,52 @@ fun UpdateScreen(
                     modifier = Modifier.width(5.gridColumns()),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    Text(
-                        "最新版本: v${latestRelease.version}",
-                        style = MaterialTheme.typography.headlineMedium,
-                    )
+                    if (configured) {
+                        Text(
+                            "最新版本: v${latestRelease.version}",
+                            style = MaterialTheme.typography.headlineMedium,
+                        )
 
-                    LazyColumn {
-                        item {
-                            Text(
-                                latestRelease.description,
-                                style = MaterialTheme.typography.bodyLarge
-                            )
+                        LazyColumn {
+                            item {
+                                Text(
+                                    latestRelease.description,
+                                    style = MaterialTheme.typography.bodyLarge
+                                )
+                            }
+                        }
+                    } else {
+                        Text(
+                            "未配置更新源",
+                            style = MaterialTheme.typography.headlineMedium,
+                        )
+
+                        LazyColumn {
+                            item {
+                                Text(
+                                    "这个包没有对外的发布仓库，所以「检查更新」需要你自己指定一个地址。"
+                                        + "在手机或电脑上打开进阶设置页（设置 › 应用 › 进阶设置），"
+                                        + "把「更新源地址」填成目录形式（例如 "
+                                        + "https://raw.githubusercontent.com/<owner>/<repo>/main，"
+                                        + "会按通道去找 tv-stable.json）或直链形式"
+                                        + "（含 /releases 的 GitHub API 地址）。留空则完全跳过检查。",
+                                    style = MaterialTheme.typography.bodyLarge
+                                )
+                            }
                         }
                     }
                 }
 
-                if (updateViewModel.isUpdateAvailable) {
+                if (configured && updateViewModel.isUpdateAvailable) {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        val downloadable = updateViewModel.latestRelease.downloadUrl.isNotBlank()
+
                         if (updateViewModel.isUpdating) {
                             UpdateActionBtn(
                                 modifier = Modifier.focusOnLaunched(),
                                 title = "更新中，请勿关闭页面",
                             )
-                        } else {
+                        } else if (downloadable) {
                             UpdateActionBtn(
                                 modifier = Modifier.focusOnLaunched(),
                                 title = "立即更新",
@@ -108,6 +134,12 @@ fun UpdateScreen(
                                         updateViewModel.downloadAndUpdate(latestFile)
                                     }
                                 },
+                            )
+                        } else {
+                            // 版本比出来了，但那条 release 没传安装包：说清楚，别给个点了没反应的按钮
+                            UpdateActionBtn(
+                                modifier = Modifier.focusOnLaunched(),
+                                title = "该版本未提供安装包",
                             )
                         }
 
@@ -118,7 +150,7 @@ fun UpdateScreen(
                     }
                 } else {
                     UpdateActionBtn(
-                        title = "当前为最新版本",
+                        title = if (configured) "当前为最新版本" else "返回",
                         onSelected = onBackPressed,
                     )
                 }
