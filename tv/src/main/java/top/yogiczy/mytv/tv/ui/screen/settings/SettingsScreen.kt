@@ -35,12 +35,14 @@ import top.yogiczy.mytv.tv.ui.screen.settings.categories.SettingsUiScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.categories.SettingsUpdateScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.categories.SettingsVideoPlayerScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsChannelGroupVisibilityScreen
+import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsChannelHiddenScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsCloudSyncProviderScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsEpgRefreshTimeThresholdScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsEpgSourceScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsIptvHybridModeScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsIptvSourceCacheTimeScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsIptvSourceScreen
+import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsNodeServiceScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsUiDensityScaleRatioScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsUiFontScaleRatioScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsUiScreenAutoCloseScreen
@@ -61,6 +63,7 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
     startDestinationProvider: () -> String? = { null },
     channelGroupListProvider: () -> ChannelGroupList = { ChannelGroupList() },
+    rawChannelGroupListProvider: () -> ChannelGroupList = { ChannelGroupList() },
     settingsViewModel: SettingsViewModel = settingsVM,
     onCheckUpdate: () -> Unit = {},
     onReload: () -> Unit = {},
@@ -92,6 +95,15 @@ fun SettingsScreen(
                 composable(SettingsCategories.APP.name) {
                     SettingsAppScreen(
                         onReload = onReload,
+                        toNodeServiceScreen = {
+                            navController.navigateSingleTop(SettingsSubCategories.NODE_SERVICE.name)
+                        },
+                        onBackPressed = { navController.navigateUp() },
+                    )
+                }
+
+                composable(SettingsSubCategories.NODE_SERVICE.name) {
+                    SettingsNodeServiceScreen(
                         onBackPressed = { navController.navigateUp() },
                     )
                 }
@@ -105,6 +117,9 @@ fun SettingsScreen(
                         },
                         toChannelGroupVisibilityScreen = {
                             navController.navigateSingleTop(SettingsSubCategories.CHANNEL_GROUP_VISIBILITY.name)
+                        },
+                        toChannelHiddenScreen = {
+                            navController.navigateSingleTop(SettingsSubCategories.CHANNEL_HIDDEN_LIST.name)
                         },
                         toIptvHybridModeScreen = {
                             navController.navigateSingleTop(SettingsSubCategories.IPTV_HYBRID_MODE.name)
@@ -258,6 +273,22 @@ fun SettingsScreen(
                         channelGroupNameHiddenListProvider = { settingsViewModel.iptvChannelGroupHiddenList.toList() },
                         onChannelGroupNameHiddenListChange = {
                             settingsViewModel.iptvChannelGroupHiddenList = it.toSet()
+                            hasChanged = true
+                        },
+                        onBackPressed = {
+                            if (hasChanged) onReload()
+                            else navController.navigateUp()
+                        },
+                    )
+                }
+
+                composable(SettingsSubCategories.CHANNEL_HIDDEN_LIST.name) {
+                    var hasChanged by remember { mutableStateOf(false) }
+                    SettingsChannelHiddenScreen(
+                        channelGroupListProvider = rawChannelGroupListProvider,
+                        hiddenRulesProvider = { settingsViewModel.iptvChannelHiddenList.toList() },
+                        onHiddenRulesChange = {
+                            settingsViewModel.iptvChannelHiddenList = it.toSet()
                             hasChanged = true
                         },
                         onBackPressed = {

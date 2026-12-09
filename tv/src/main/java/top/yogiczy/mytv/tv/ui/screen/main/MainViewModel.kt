@@ -166,18 +166,71 @@ class MainViewModel : ViewModel() {
             .map { mergeSimilarChannel(it) }
             .map { hybridChannel(it) }
             .map { groupList ->
+                // 隐藏频道对界面生效，但设置页要能看到「被隐藏的那些台」才能取消隐藏，
+                // 所以同时把隐藏前的全量留一份在状态里
+                val visibleGroupList = hideChannels(groupList)
                 _uiState.value = MainUiState.Ready(
-                    channelGroupList = groupList,
+                    channelGroupList = visibleGroupList,
+                    rawChannelGroupList = groupList,
                     filteredChannelGroupList = withContext(Dispatchers.Default) {
-                        ChannelGroupList(groupList.filter { it.name !in Configs.iptvChannelGroupHiddenList })
+                        ChannelGroupList(visibleGroupList.filter { it.name !in Configs.iptvChannelGroupHiddenList })
                             .withMetadata()
                     }
                 )
-                groupList
+                visibleGroupList
             }
             .map { refreshChannelFavoriteList(Configs.iptvSourceCurrent, it) }
             .collect()
     }
+
+    /**
+     * 按名称隐藏频道。
+     *
+     * 规则三种写法：
+     *  - `re:正则`  —— 正则匹配（设置页勾选生成的是下面两种，正则留给高级用法）
+     *  - `=频道名`  —— 精确匹配，设置页勾选隐藏时写入的就是这种
+     *  - 其它       —— 包含匹配，用于手填的粗筛关键词
+     *
+     * 正则编译失败一律退化为包含判断，用户手写的 `CCTV-1` 之类不该让规则整条失效。
+     * 聚合源动辄上千个频道，逐个取消收藏不现实，这里在建列表时直接剔掉，
+     * 列表、搜索、收藏入口一起干净。
+     */
+    private suspend fun hideChannels(channelGroupList: ChannelGroupList): ChannelGroupList =
+        withContext(Dispatchers.Default) {
+            val rules = Configs.iptvChannelHiddenList.map { it.trim() }.filter { it.isNotEmpty() }
+            if (rules.isEmpty()) return@withContext channelGroupList
+
+            val matchers = rules.map { rule ->
+                when {
+                    rule.startsWith("re:", ignoreCase = true) -> {
+                        val regex = runCatching { Regex(rule.substring(3)) }.getOrNull()
+                        if (regex != null) ({ name: String -> regex.containsMatchIn(name) })
+                        else ({ name: String -> name.contains(rule.substring(3), true) })
+                    }
+
+                    rule.startsWith("=") -> {
+                        val exact = rule.substring(1)
+                        ({ name: String -> name.equals(exact, ignoreCase = true) })
+                    }
+
+                    else -> ({ name: String -> name.contains(rule, ignoreCase = true) })
+                }
+            }
+
+            ChannelGroupList(
+                channelGroupList
+                    .map { group ->
+                        group.copy(
+                            channelList = ChannelList(
+                                group.channelList.filterNot { channel ->
+                                    matchers.any { it(channel.name) }
+                                }
+                            )
+                        )
+                    }
+                    .filter { it.channelList.isNotEmpty() }
+            )
+        }
 
     private suspend fun mergeSimilarChannel(channelGroupList: ChannelGroupList): ChannelGroupList =
         withContext(Dispatchers.Default) {
@@ -367,6 +420,9 @@ sealed interface MainUiState {
     data class Error(val message: String? = null) : MainUiState
     data class Ready(
         val channelGroupList: ChannelGroupList = ChannelGroupList(),
+
+        /** 隐藏频道之前的全量列表，设置页「隐藏频道」用它做勾选 */
+        val rawChannelGroupList: ChannelGroupList = ChannelGroupList(),
         val filteredChannelGroupList: ChannelGroupList = ChannelGroupList(),
         val epgList: EpgList = EpgList(),
     ) : MainUiState

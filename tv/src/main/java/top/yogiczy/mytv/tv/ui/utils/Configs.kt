@@ -64,6 +64,9 @@ object Configs {
         /** 直播源分组隐藏列表 */
         IPTV_CHANNEL_GROUP_HIDDEN_LIST,
 
+        /** 按名称隐藏的频道（关键词或正则） */
+        IPTV_CHANNEL_HIDDEN_LIST,
+
         /** 混合模式 */
         IPTV_HYBRID_MODE,
 
@@ -121,6 +124,9 @@ object Configs {
 
         /** 节目预约列表 */
         EPG_CHANNEL_RESERVE_LIST,
+
+        /** 是否已把默认节目单迁移到内置聚合节目单（一次性，迁移后不再覆盖用户选择） */
+        EPG_BUILTIN_MIGRATED,
 
         /** ==================== 界面 ==================== */
         /** 显示节目进度 */
@@ -301,6 +307,16 @@ object Configs {
         get() = SP.getStringSet(KEY.IPTV_CHANNEL_GROUP_HIDDEN_LIST.name, emptySet())
         set(value) = SP.putStringSet(KEY.IPTV_CHANNEL_GROUP_HIDDEN_LIST.name, value)
 
+    /**
+     * 按名称隐藏的频道规则。
+     *
+     * 每条规则先按正则匹配频道名，正则非法时退化为「包含」判断，避免用户随手写的
+     * 字符（比如 `CCTV-1`）把整条列表废掉。聚合源动辄上千个频道，这个能力是刚需。
+     */
+    var iptvChannelHiddenList: Set<String>
+        get() = SP.getStringSet(KEY.IPTV_CHANNEL_HIDDEN_LIST.name, emptySet())
+        set(value) = SP.putStringSet(KEY.IPTV_CHANNEL_HIDDEN_LIST.name, value)
+
     /** 混合模式 */
     var iptvHybridMode: IptvHybridMode
         get() = IptvHybridMode.fromValue(
@@ -426,6 +442,16 @@ object Configs {
             KEY.EPG_CHANNEL_RESERVE_LIST.name,
             Globals.json.encodeToString(value)
         )
+
+    /**
+     * 是否已把默认节目单迁到内置聚合节目单。
+     *
+     * 只在首次迁移时改一次用户的节目单选择：之后用户在设置里手选别的节目单
+     * 不会被启动流程反复覆盖。
+     */
+    var epgBuiltinMigrated: Boolean
+        get() = SP.getBoolean(KEY.EPG_BUILTIN_MIGRATED.name, false)
+        set(value) = SP.putBoolean(KEY.EPG_BUILTIN_MIGRATED.name, value)
 
     /** ==================== 界面 ==================== */
     /** 显示节目进度 */
@@ -704,6 +730,7 @@ object Configs {
             iptvSourceCurrent = iptvSourceCurrent,
             iptvSourceList = iptvSourceList,
             iptvChannelGroupHiddenList = iptvChannelGroupHiddenList,
+            iptvChannelHiddenList = iptvChannelHiddenList,
             iptvHybridMode = iptvHybridMode,
             iptvSimilarChannelMerge = iptvSimilarChannelMerge,
             iptvChannelLogoProvider = iptvChannelLogoProvider,
@@ -774,6 +801,7 @@ object Configs {
         configs.iptvSourceCurrent?.let { iptvSourceCurrent = it }
         configs.iptvSourceList?.let { iptvSourceList = it }
         configs.iptvChannelGroupHiddenList?.let { iptvChannelGroupHiddenList = it }
+        configs.iptvChannelHiddenList?.let { iptvChannelHiddenList = it }
         configs.iptvHybridMode?.let { iptvHybridMode = it }
         configs.iptvSimilarChannelMerge?.let { iptvSimilarChannelMerge = it }
         configs.iptvChannelLogoProvider?.let { iptvChannelLogoProvider = it }
@@ -845,6 +873,7 @@ object Configs {
         val iptvSourceCurrent: IptvSource? = null,
         val iptvSourceList: IptvSourceList? = null,
         val iptvChannelGroupHiddenList: Set<String>? = null,
+        val iptvChannelHiddenList: Set<String>? = null,
         val iptvHybridMode: IptvHybridMode? = null,
         val iptvSimilarChannelMerge: Boolean? = null,
         val iptvChannelLogoProvider: String? = null,

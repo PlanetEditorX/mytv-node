@@ -58,6 +58,9 @@ fun MainScreen(
     val channelGroupListProvider = {
         (uiState as? MainUiState.Ready)?.channelGroupList ?: ChannelGroupList()
     }
+    val rawChannelGroupListProvider = {
+        (uiState as? MainUiState.Ready)?.rawChannelGroupList ?: ChannelGroupList()
+    }
     val filteredChannelGroupListProvider = {
         (uiState as? MainUiState.Ready)?.filteredChannelGroupList ?: ChannelGroupList()
     }
@@ -276,6 +279,7 @@ fun MainScreen(
                         else startDestination
                     },
                     channelGroupListProvider = channelGroupListProvider,
+                    rawChannelGroupListProvider = rawChannelGroupListProvider,
                     onCheckUpdate = { checkUpdate(false) },
                     onReload = { reload() },
                     onBackPressed = { navController.navigateUp() },

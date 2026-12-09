@@ -44,8 +44,10 @@ APK  ┌────────────────────────
 - `NodeProjectInstaller` — 首启解包 `assets/nodejs-project.zip` → `filesDir/node-project`，版本变了自动重解；**数据目录独立**（`filesDir/iptv-data`），升级不丢配置
 - `NodeServerService` — 独立进程 `:node` 的前台服务，退出按 1/2/4/8…60s 指数退避重启，端口探测就绪后更新通知
 - `NodePort` — **端口仲裁**：1905 被占（例如同机还跑着 Docker 版 `akiralereal/iptv`）时自动让位到 1906/1907…
-- `NodeIntegration`（tv 侧）— 自动注入 `内置聚合源（本机）` 的 M3U 与 EPG，仅当用户从未配置过源时切换默认源
+- `NodeIntegration`（tv 侧）— 自动注入 `内置聚合源（本机）` 的 M3U 与 EPG，仅当用户从未配置过源时切换默认源；首次启动把节目单从外网默认源切到内置 `playback.xml`（一次性标记，之后不覆盖用户选择）
+- `NodeRuntime` — 服务进程把状态/端口/启动时间/重启次数落到 `iptv-data/node-runtime.txt`，UI 进程读它，配上「聚合服务状态」页
 - `MainViewModel.awaitBuiltinSource()` — 首次启动时先等服务起来再拉频道，避免"加载失败"
+- `MainViewModel.hideChannels()` — 按名称隐藏频道（`=精确名` / `re:正则` / 关键词包含），设置页勾选即生效
 
 ### 端口仲裁
 
@@ -55,9 +57,26 @@ APK  ┌────────────────────────
 
 UI 进程用 `force=false`（有结论就沿用，避免把「正在运行的自己」误判成冲突），服务进程每次拉起用 `force=true` 重新验证。
 
-### 默认播放内核是 IJK
+### 播放内核
 
-内置服务的频道地址是本机裸 ID（`http://127.0.0.1:1905/608807420`），真实流要 302 之后才是 `.m3u8`。Media3 按 URL 后缀选媒体源，认不出这种地址会当成渐进媒体解析，报 `None of the available extractors could read the stream`。所以 `videoPlayerCore` 默认改成 **IJK**（ffmpeg 系，自己跟随跳转、按内容识别 HLS）。用户仍可在设置里切回 Media3，但播本机聚合源会失败。
+内置服务的频道地址是本机裸 ID（`http://127.0.0.1:1905/608807420`），真实流要 302 之后才是 `.m3u8`。Media3 按 URL 后缀选媒体源，认不出这种地址会当成渐进媒体解析，报 `None of the available extractors could read the stream`。
+
+现在两条路都通了：
+
+- `Media3VideoPlayer` 对「回环地址 + 纯数字路径」强制 `C.CONTENT_TYPE_HLS`，Media3 用 HlsMediaSource 跟随 302
+- **默认仍是 IJK**（ffmpeg 系，实测在这台盒子上硬解稳定）。想用 Media3 可以在设置 › 播放里切换
+
+### 电视上的频道管理
+
+聚合源动辄上千个频道，所以除了「频道分组管理」（整组隐藏），还加了「隐藏频道」：列出全量频道，遥控器勾选即隐藏。规则三种写法：
+
+| 写法 | 含义 |
+|---|---|
+| `=CCTV-1` | 精确名（勾选隐藏时自动写入这种） |
+| `re:^CCTV-\d+$` | 正则匹配 |
+| `购物` | 包含匹配，用来批量筛关键词 |
+
+正则写错不会让规则失效——编译失败会退回「包含」判断。规则会随云同步/本机备份一起导出导入。
 
 ## 构建
 

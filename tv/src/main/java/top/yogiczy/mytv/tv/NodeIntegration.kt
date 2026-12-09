@@ -83,13 +83,28 @@ object NodeIntegration {
         }
 
         val epgList = Configs.epgSourceList.filterNot { isOwnEpg(it.url) && it.url != epgUrl }
+        val builtinEpg = EpgSource(name = NodeStatus.EPG_NAME, url = epgUrl)
         if (epgList.none { it.url == epgUrl }) {
-            Configs.epgSourceList =
-                EpgSourceList(epgList + EpgSource(name = NodeStatus.EPG_NAME, url = epgUrl))
+            Configs.epgSourceList = EpgSourceList(epgList + builtinEpg)
         } else if (epgList.size != Configs.epgSourceList.size) {
             Configs.epgSourceList = EpgSourceList(epgList)
         }
+
+        // 节目单也跟着走内置：上游默认指向 live.fanmingming.com，连不上要白等 10 秒；
+        // 而聚合服务本身就产出等价的全量 EPG，直接本机拿，零外网依赖。
+        // 只在首次迁移、或当前指向的是本服务旧端口时才改，避免覆盖用户手选的节目单。
+        val epgCurrent = Configs.epgSourceCurrent
+        val epgUntouched = epgCurrent.url.isBlank() || isUpstreamDefaultEpg(epgCurrent.url)
+        val ownEpgStale = isOwnEpg(epgCurrent.url) && epgCurrent.url != epgUrl
+        if ((epgUntouched && !Configs.epgBuiltinMigrated) || ownEpgStale) {
+            Configs.epgSourceCurrent = builtinEpg
+            Configs.epgBuiltinMigrated = true
+        }
     }
+
+    /** 上游内置的默认节目单地址，用来判断用户是否从未配置过节目单 */
+    private fun isUpstreamDefaultEpg(url: String) =
+        url.contains("live.fanmingming.com/e.xml")
 
     private fun isOwnM3u(url: String) =
         url.startsWith("http://127.0.0.1:") && url.endsWith("/interface.m3u")

@@ -32,6 +32,7 @@ fun SettingsAppScreen(
     modifier: Modifier = Modifier,
     settingsViewModel: SettingsViewModel = settingsVM,
     onReload: () -> Unit = {},
+    toNodeServiceScreen: () -> Unit = {},
     onBackPressed: () -> Unit = {},
 ) {
     val coroutineScope = rememberCoroutineScope()
@@ -52,6 +53,15 @@ fun SettingsAppScreen(
                 onSelect = {
                     settingsViewModel.appBootLaunch = !settingsViewModel.appBootLaunch
                 },
+            )
+        }
+
+        item {
+            SettingsListItem(
+                headlineContent = "聚合服务状态",
+                supportingContent = "内置直播源的运行情况，可打开局域网管理台",
+                onSelect = toNodeServiceScreen,
+                link = true,
             )
         }
 

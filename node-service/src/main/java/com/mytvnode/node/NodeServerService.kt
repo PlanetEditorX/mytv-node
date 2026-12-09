@@ -59,6 +59,10 @@ class NodeServerService : Service() {
     @Volatile
     private var stopping = false
 
+    /** 本轮 node 启动的时间戳，用于状态页显示运行时长 */
+    @Volatile
+    private var runStartedAt = 0L
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
@@ -73,6 +77,7 @@ class NodeServerService : Service() {
             NodeStatus.update(NodeStatus.State.STOPPED, "已停止")
             NodeStatus.markReady(this, false)
             NodeStatus.onStateChanged?.invoke(NodeStatus.State.STOPPED)
+            NodeRuntime.write(this, NodeStatus.State.STOPPED, NodeStatus.port, NodeStatus.restartCount, 0L)
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             return START_NOT_STICKY
@@ -103,6 +108,7 @@ class NodeServerService : Service() {
         if (!NodeBridge.available) {
             val err = NodeBridge.lastLoadError ?: "未知原因"
             NodeStatus.update(NodeStatus.State.FAILED, "运行时加载失败：$err")
+            NodeRuntime.write(this, NodeStatus.State.FAILED, NodeStatus.port, 0, 0L)
             notify("聚合服务不可用：$err")
             return
         }
@@ -122,6 +128,11 @@ class NodeServerService : Service() {
                     NodeStatus.update(NodeStatus.State.STARTING, "正在启动聚合服务…")
                     notify("正在启动聚合服务…")
                 }
+
+                runStartedAt = System.currentTimeMillis()
+                NodeRuntime.write(
+                    this, NodeStatus.State.STARTING, port, NodeStatus.restartCount, runStartedAt
+                )
 
                 // 就绪探测与 node 主循环并行
                 val watcher = Thread({ watchReadiness() }, "iptv-node-watch").also { it.start() }
@@ -144,6 +155,7 @@ class NodeServerService : Service() {
                     NodeStatus.State.STARTING,
                     "服务退出（code=$code），${delayMs / 1000}s 后重启"
                 )
+                NodeRuntime.write(this, NodeStatus.State.STARTING, NodeStatus.port, attempt, 0L)
                 notify("聚合服务已退出，${delayMs / 1000}s 后重启")
                 Log.w(TAG, "node 退出 code=$code，第 $attempt 次重启，等待 ${delayMs}ms")
                 Thread.sleep(delayMs)
@@ -166,6 +178,7 @@ class NodeServerService : Service() {
         NodeStatus.markReady(this, false)
         if (!stopping) {
             NodeStatus.update(NodeStatus.State.STOPPED, "已停止")
+            NodeRuntime.write(this, NodeStatus.State.STOPPED, NodeStatus.port, NodeStatus.restartCount, 0L)
             notify("聚合服务已停止")
         }
     }
@@ -184,6 +197,9 @@ class NodeServerService : Service() {
                 NodeStatus.update(NodeStatus.State.RUNNING, "聚合服务运行中")
                 NodeStatus.markReady(this, true)
                 NodeStatus.restartCount = 0
+                NodeRuntime.write(
+                    this, NodeStatus.State.RUNNING, NodeStatus.port, 0, runStartedAt
+                )
                 notify("聚合服务运行中 · 端口 ${NodeStatus.port}")
                 Log.i(TAG, "聚合服务已就绪 :${NodeStatus.port}")
                 return

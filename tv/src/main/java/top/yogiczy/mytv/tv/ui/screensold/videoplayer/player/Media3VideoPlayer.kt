@@ -146,6 +146,14 @@ class Media3VideoPlayer(
             contentTypeForce = C.CONTENT_TYPE_DASH
         }
 
+        // 内嵌聚合服务的频道地址是裸标识（http://127.0.0.1:1905/608807420），
+        // 只有 302 跳到 CDN 之后才变成 .m3u8。Util.inferContentType 只看后缀，
+        // 会把它当成渐进媒体，随即报「None of the available extractors could read the stream」。
+        // 本机聚合源确定是 HLS，直接指定，让 Media3 用 HlsMediaSource 走跳转。
+        if (isBuiltinAggregateUrl(uri)) {
+            contentTypeForce = C.CONTENT_TYPE_HLS
+        }
+
         val dataSourceFactory = getDataSourceFactory()
         return when (contentTypeForce ?: Util.inferContentType(uri)) {
             C.CONTENT_TYPE_HLS -> {
@@ -209,8 +217,19 @@ class Media3VideoPlayer(
         }
     }
 
-    private fun prepare(contentType: Int? = null) {
-        val uri = Uri.parse(currentChannelLine.playableUrl)
+    /**
+     * 判断是不是内嵌聚合服务吐出来的频道地址：`http://127.0.0.1:<port>/<数字>`。
+     *
+     * 这类地址没有文件后缀，302 之后才是 HLS 清单，必须由我们替播放器认定类型。
+     */
+    private fun isBuiltinAggregateUrl(uri: Uri): Boolean {
+        val host = uri.host ?: return false
+        if (host != "127.0.0.1" && host != "localhost") return false
+        val last = uri.pathSegments.lastOrNull() ?: return false
+        return last.isNotBlank() && last.all { it.isDigit() }
+    }
+
+    private fun prepare(contentType: Int? = null) {        val uri = Uri.parse(currentChannelLine.playableUrl)
         val mediaSource = getMediaSource(contentType)
 
         if (mediaSource != null) {

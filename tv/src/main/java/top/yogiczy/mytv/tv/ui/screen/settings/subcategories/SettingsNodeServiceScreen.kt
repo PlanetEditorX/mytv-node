@@ -1,0 +1,216 @@
+package top.yogiczy.mytv.tv.ui.screen.settings.subcategories
+
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.tv.material3.Text
+import com.mytvnode.node.NodeRuntime
+import com.mytvnode.node.NodeServerService
+import com.mytvnode.node.NodeStatus
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import top.yogiczy.mytv.tv.ui.material.Snackbar
+import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsCategoryScreen
+import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsListItem
+import top.yogiczy.mytv.tv.ui.theme.MyTvTheme
+import java.net.InetSocketAddress
+import java.net.NetworkInterface
+import java.net.Socket
+
+/**
+ * 聚合服务状态。
+ *
+ * 服务跑在独立进程，这里读它落盘的快照 + 实时探一次端口，把「到底起没起来、
+ * 在哪个端口、有几个台」摊开——之前这些信息只能看 logcat。
+ */
+@Composable
+fun SettingsNodeServiceScreen(
+    modifier: Modifier = Modifier,
+    onBackPressed: () -> Unit = {},
+) {
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+
+    var port by remember { mutableStateOf(NodeStatus.port) }
+    var stateText by remember { mutableStateOf("读取中…") }
+    var uptimeText by remember { mutableStateOf("-") }
+    var restartCount by remember { mutableStateOf(0) }
+    var channelCount by remember { mutableStateOf(-1) }
+    var lanIp by remember { mutableStateOf<String?>(null) }
+
+    fun refresh() {
+        coroutineScope.launch {
+            val info = withContext(Dispatchers.IO) { NodeRuntime.read(context) }
+            val alive = withContext(Dispatchers.IO) { portOpen(info?.port ?: NodeStatus.port) }
+            val count = withContext(Dispatchers.IO) { NodeRuntime.countChannels(context) }
+
+            port = info?.port ?: NodeStatus.port
+            channelCount = count
+            restartCount = info?.restarts ?: 0
+            stateText = when {
+                alive -> "运行中"
+                info?.state == NodeStatus.State.STARTING.name -> "启动中（首次抓源约 2 分钟）"
+                info?.state == NodeStatus.State.FAILED.name -> "启动失败（见运行日志）"
+                info == null -> "未启动"
+                else -> "已停止"
+            }
+            uptimeText = info?.uptimeMs()?.takeIf { it > 0 }?.let { humanizeDuration(it) } ?: "-"
+            lanIp = withContext(Dispatchers.IO) { findLanIpv4() }
+        }
+    }
+
+    LaunchedEffect(Unit) { refresh() }
+
+    SettingsCategoryScreen(
+        modifier = modifier,
+        header = { Text("设置 / 应用 / 聚合服务状态") },
+        onBackPressed = onBackPressed,
+    ) { _ ->
+        item {
+            SettingsListItem(
+                headlineContent = "运行状态",
+                supportingContent = "内置直播源聚合服务（Node.js 常驻进程）",
+                trailingContent = { Text(stateText) },
+                onSelect = { refresh() },
+                link = true,
+            )
+        }
+
+        item {
+            SettingsListItem(
+                headlineContent = "监听端口",
+                supportingContent = "同机已有服务占用 1905 时会自动换端口",
+                trailingContent = { Text("$port") },
+                onSelect = { refresh() },
+            )
+        }
+
+        item {
+            SettingsListItem(
+                headlineContent = "频道数",
+                supportingContent = "来自服务落盘的频道清单",
+                trailingContent = { Text(if (channelCount >= 0) "${channelCount}个" else "尚未生成") },
+                onSelect = { refresh() },
+            )
+        }
+
+        item {
+            SettingsListItem(
+                headlineContent = "运行时长",
+                supportingContent = "本次启动至今",
+                trailingContent = { Text(uptimeText) },
+                onSelect = { refresh() },
+            )
+        }
+
+        item {
+            SettingsListItem(
+                headlineContent = "重启次数",
+                supportingContent = "服务异常退出后自动重启的累计次数",
+                trailingContent = { Text("$restartCount") },
+                onSelect = { refresh() },
+            )
+        }
+
+        item {
+            SettingsListItem(
+                headlineContent = "本机直播源地址",
+                trailingContent = { Text("http://127.0.0.1:$port/interface.m3u") },
+                onSelect = {},
+            )
+        }
+
+        item {
+            val adminUrl = "http://${lanIp ?: "设备IP"}:$port/admin"
+
+            SettingsListItem(
+                headlineContent = "局域网管理台",
+                supportingContent = "在手机或电脑浏览器打开，可管理源、频道与节目单",
+                trailingContent = { Text(adminUrl) },
+                onSelect = {
+                    if (lanIp == null) {
+                        Snackbar.show("没有检测到局域网地址，请确认已连上 Wi-Fi 或有线网络")
+                    } else {
+                        val opened = runCatching {
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse(adminUrl))
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        }.isSuccess
+                        if (!opened) {
+                            Snackbar.show("这台设备没有浏览器，请在手机/电脑输入：$adminUrl")
+                        }
+                    }
+                },
+                link = true,
+            )
+        }
+
+        item {
+            SettingsListItem(
+                headlineContent = "重启聚合服务",
+                supportingContent = "服务卡住或换台无响应时用；重启后需重新抓源",
+                onSelect = {
+                    coroutineScope.launch {
+                        Snackbar.show("正在重启聚合服务…")
+                        withContext(Dispatchers.IO) {
+                            NodeServerService.stop(context)
+                            delay(1500)
+                            NodeServerService.start(context)
+                        }
+                        delay(1200)
+                        refresh()
+                    }
+                },
+            )
+        }
+    }
+}
+
+private fun portOpen(port: Int): Boolean = runCatching {
+    Socket().use {
+        it.connect(InetSocketAddress("127.0.0.1", port), 800)
+        true
+    }
+}.getOrDefault(false)
+
+/** 找一个非回环的 IPv4 地址，用于拼局域网管理台地址 */
+private fun findLanIpv4(): String? = runCatching {
+    java.util.Collections.list(NetworkInterface.getNetworkInterfaces())
+        .asSequence()
+        .filter { it.isUp && !it.isLoopback }
+        .flatMap { it.inetAddresses.asSequence() }
+        .firstOrNull { !it.isLoopbackAddress && it is java.net.Inet4Address }
+        ?.hostAddress
+}.getOrNull()
+
+private fun humanizeDuration(ms: Long): String {
+    val totalSeconds = ms / 1000
+    val hours = totalSeconds / 3600
+    val minutes = (totalSeconds % 3600) / 60
+    val seconds = totalSeconds % 60
+    return when {
+        hours > 0 -> "${hours}小时${minutes}分"
+        minutes > 0 -> "${minutes}分${seconds}秒"
+        else -> "${seconds}秒"
+    }
+}
+
+@Preview(device = "id:Android TV (720p)")
+@Composable
+private fun SettingsNodeServiceScreenPreview() {
+    MyTvTheme {
+        SettingsNodeServiceScreen()
+    }
+}

@@ -30,6 +30,7 @@ fun SettingsIptvScreen(
     toIptvSourceScreen: () -> Unit = {},
     toIptvSourceCacheTimeScreen: () -> Unit = {},
     toChannelGroupVisibilityScreen: () -> Unit = {},
+    toChannelHiddenScreen: () -> Unit = {},
     toIptvHybridModeScreen: () -> Unit = {},
     onBackPressed: () -> Unit = {},
 ) {
@@ -92,6 +93,25 @@ fun SettingsIptvScreen(
                     }
                 },
                 onSelect = toChannelGroupVisibilityScreen,
+                link = true,
+            )
+        }
+
+        item {
+            val totalChannels = channelGroupListProvider().sumOf { it.channelList.size }
+            val hiddenCount = settingsViewModel.iptvChannelHiddenList.size
+
+            SettingsListItem(
+                headlineContent = "隐藏频道",
+                supportingContent = "按名称隐藏不看的台，正则写法见说明",
+                trailingContent = {
+                    if (hiddenCount == 0) {
+                        Text("共${totalChannels}个频道")
+                    } else {
+                        Text("共${totalChannels}个频道，已隐藏${hiddenCount}条规则")
+                    }
+                },
+                onSelect = toChannelHiddenScreen,
                 link = true,
             )
         }
