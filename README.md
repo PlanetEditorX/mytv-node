@@ -1,0 +1,108 @@
+# MyTV-IPTV
+
+**把直播源聚合服务塞进播放器里：一个 APK，不用 Docker、不用 NAS，装上就能搜源 + 播放。**
+
+前端是 [天光云影 / mytv-android](https://github.com/yaoxieyoulei/mytv-android)（Kotlin + Compose，MIT），
+后端是 [akiralereal/iptv](https://github.com/akiralereal/iptv)（Node.js，GPL-3.0），
+运行时用 [nodejs-mobile](https://github.com/nodejs-mobile/nodejs-mobile) 的预编译 `libnode.so`（Node 18.20.4，MIT）。
+
+---
+
+## 它解决什么问题
+
+原来想用 iptv 的聚合能力，你得先起 Docker：
+
+```
+NAS/服务器  →  docker run akiralereal/iptv  →  :1905  →  电视上的播放器填 http://NAS:1905/interface.m3u
+```
+
+现在：
+
+```
+APK  ┌─────────────────────────────────────────────┐
+     │  UI 层（Compose）  频道 / EPG / 播放器        │
+     │        ↓ http://127.0.0.1:1905               │
+     │  Node 常驻服务（独立进程 :node）              │
+     │     akiralereal/iptv → 抓源 / 聚合 / 出 M3U   │
+     └─────────────────────────────────────────────┘
+```
+
+开机自启服务 → 自动抓源 → 自动注入订阅 → 直接出频道列表。管理后台走 `http://<盒子IP>:1905/admin`，手机扫码就能改配置。
+
+## 架构
+
+| 层 | 内容 | 说明 |
+|---|---|---|
+| `tv/`, `mobile/` | Compose UI、播放器（Media3 / IJK / GSY） | 继承自上游，未改动播放链路 |
+| `node-service/` | **本项目新增** | JNI 桥 + 服务 + 源码解包 + 就绪探测 |
+| `third_party/nodejs-mobile` | `libnode.so`（arm64-v8a / armeabi-v7a） | 构建前由脚本拉取，不进仓库 |
+| `third_party/iptv-project` | akiralereal/iptv 源码 + node_modules | 构建前由脚本拉取，打包进 `assets/nodejs-project.zip` |
+
+### node-service 做了什么
+
+- `NodeBridge` — JNI 加载 `libnode.so`，起 16MB 栈的 pthread 跑 `node::Start`，阻塞到退出
+- `NodeProjectInstaller` — 首启解包 `assets/nodejs-project.zip` → `filesDir/node-project`，版本变了自动重解；**数据目录独立**（`filesDir/iptv-data`），升级不丢配置
+- `NodeServerService` — 独立进程 `:node` 的前台服务，退出按 1/2/4/8…60s 指数退避重启，端口探测就绪后更新通知
+- `NodeIntegration`（tv 侧）— 自动注入 `内置聚合源（本机）` 的 M3U 与 EPG，仅当用户从未配置过源时切换默认源
+- `MainViewModel.awaitBuiltinSource()` — 首次启动时先等服务起来再拉频道，避免"加载失败"
+
+## 构建
+
+```bash
+# 0. 依赖（约 150MB，只需一次）
+bash scripts/fetch-deps.sh
+
+# 1. 编译
+export ANDROID_HOME=/path/to/android-sdk   # 需要 platform 36 + build-tools 36 + NDK 27.2.12479018 + cmake 3.22.1
+./gradlew :tv:assembleOriginalRelease
+# 产物：tv/build/outputs/apk/original/release/
+```
+
+没有本地环境就用 GitHub Actions（`.github/workflows/build.yml`），推 tag 自动出包。
+
+## 兼容性
+
+见 [COMPATIBILITY.md](COMPATIBILITY.md)。要点：
+
+- **Android 6.0 (API 23) 起**。上游 Compose UI 最低 21，但 nodejs-mobile 运行时要求 22+，且实测 23 以下风险高
+- **Android 4.x 不可行**：Compose 最低 API 21，Node 18 的运行时也不支持
+- **32/64 位都支持**：`armeabi-v7a` + `arm64-v8a`，产物分别出包
+- **TV / 手机**：`tv` 模块跑电视，`mobile` 模块跑手机，同一份代码
+- **iOS / Windows**：本 APK 不覆盖。后端本身是可移植的 Node 工程，见下文
+
+## 关于 iOS / Windows
+
+这个仓库只做 Android。原因很直接：前端是 Kotlin + Compose，跨不到 iOS/Windows。
+
+如果一定要别的平台，两条路：
+
+1. **Windows / macOS / Linux**：直接用官方 Docker 或 `node app.js`，播放器用任意 M3U 客户端 —— 桌面端本来就不缺 Node 环境
+2. **iOS**：需要另做一个原生外壳（nodejs-mobile 有 iOS 版预编译库），前端得用 SwiftUI/Flutter 重写，不在本仓库范围
+
+## 许可证（重要）
+
+合并结果**整体 GPL-3.0** —— 因为聚合服务是 GPL-3.0，与 MIT 组合后必须按 GPL 分发。
+
+| 组件 | 许可 |
+|---|---|
+| akiralereal/iptv（后端） | **GPL-3.0** |
+| 天光云影 mytv-android（前端） | MIT |
+| nodejs-mobile / Node.js | MIT |
+| 本项目新增代码 | GPL-3.0 |
+
+详见 [NOTICE.md](NOTICE.md)。**二次分发必须开源，且需保留上述署名。**
+
+## 已知限制
+
+- 聚合服务里依赖 Chromium 的抓取模块（广东台电台、部分 session 类源）在 Android 上不可用 —— 没有 Chromium 二进制
+- 依赖 `python3` / `ffmpeg` CLI 的功能（部分电台转发）同样不可用
+- `libnode.so` 约 60MB，加源码后 APK 约 90–110MB，安装占用更大
+- 首次启动需要 1–3 分钟完成首轮抓源
+- 服务默认绑定 `0.0.0.0:1905`，同网段可访问管理后台。**建议在设置里给后台加访问密码**（`/<密码>/admin`）
+
+## 致谢
+
+- [yaoxieyoulei](https://github.com/yaoxieyoulei/mytv-android) — 天光云影 / mytv-android，MIT
+- [aaa1115910](https://github.com/aaa1115910/bv) — 部分 UI 代码，MIT
+- [akiralereal](https://github.com/akiralereal/iptv) — 聚合服务，GPL-3.0
+- [Janea Systems](https://github.com/nodejs-mobile/nodejs-mobile) — Node.js for Mobile Apps，MIT
