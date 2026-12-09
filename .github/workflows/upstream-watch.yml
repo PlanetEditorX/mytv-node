@@ -2,8 +2,8 @@ name: upstream-watch
 
 on:
   schedule:
-    # 每 6 小时检查一次上游 release（避开整点）
-    - cron: "17 */6 * * *"
+    # 每天检查一次上游 release（北京时间 08:17）
+    - cron: "17 0 * * *"
   workflow_dispatch:
     inputs:
       tag:
