@@ -56,10 +56,11 @@ fun MainScreen(
     val uiState by mainViewModel.uiState.collectAsState()
     val nodeRuleHint by mainViewModel.nodeRuleHint.collectAsState()
 
-    // 频道数比原始清单少一大截时说明一次原因（隐藏规则），说完就消费掉，同一条规则不重复弹
+    // 频道数比原始清单少一大截时说明一次原因（隐藏规则），说完就消费掉，同一条规则不重复弹。
+    // 这句话比其他提示长得多（原始数 / 显示数 / 三类规则），留 12 秒才够看完。
     LaunchedEffect(nodeRuleHint) {
         val hint = nodeRuleHint ?: return@LaunchedEffect
-        Snackbar.show(hint, duration = 8000)
+        Snackbar.show(hint, duration = 12000)
         mainViewModel.consumeNodeRuleHint()
     }
 
