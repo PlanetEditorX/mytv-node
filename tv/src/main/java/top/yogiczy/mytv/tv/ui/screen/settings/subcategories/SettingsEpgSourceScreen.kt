@@ -41,7 +41,6 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import top.yogiczy.mytv.core.data.entities.epgsource.EpgSource
 import top.yogiczy.mytv.core.data.entities.epgsource.EpgSourceList
-import top.yogiczy.mytv.core.data.utils.Constants
 import top.yogiczy.mytv.tv.ui.material.Drawer
 import top.yogiczy.mytv.tv.ui.material.DrawerPosition
 import top.yogiczy.mytv.tv.ui.material.LocalPopupManager
@@ -68,7 +67,9 @@ fun SettingsEpgSourceScreen(
     onClearCache: (EpgSource) -> Unit = {},
     onBackPressed: () -> Unit = {},
 ) {
-    val epgSourceList = Constants.EPG_SOURCE_LIST + epgSourceListProvider()
+    // 同直播源：默认的 fanmingming 节目单是上游的占位项，连不上要白等 10 秒。
+    // 内置源已经产出等价的 EPG，这条不再展示。
+    val epgSourceList = epgSourceListProvider()
 
     val childPadding = rememberChildPadding()
     val listState = rememberLazyListState()
@@ -107,6 +108,15 @@ fun SettingsEpgSourceScreen(
                     onDelete = { onDelete(epgSource) },
                     onClearCache = { onClearCache(epgSource) },
                 )
+            }
+
+            if (epgSourceList.isEmpty()) {
+                item {
+                    Text(
+                        text = "还没有节目单源。用下面的「添加其他节目单」导入。",
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+                    )
+                }
             }
 
             item {

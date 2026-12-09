@@ -47,7 +47,6 @@ import top.yogiczy.mytv.core.data.entities.channel.ChannelGroupList.Companion.ch
 import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSource
 import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSourceList
 import top.yogiczy.mytv.core.data.repositories.iptv.IptvRepository
-import top.yogiczy.mytv.core.data.utils.Constants
 import top.yogiczy.mytv.tv.ui.material.CircularProgressIndicator
 import top.yogiczy.mytv.tv.ui.material.Drawer
 import top.yogiczy.mytv.tv.ui.material.DrawerPosition
@@ -75,7 +74,9 @@ fun SettingsIptvSourceScreen(
     onClearCache: (IptvSource) -> Unit = {},
     onBackPressed: () -> Unit = {},
 ) {
-    val iptvSourceList = IptvSourceList(Constants.IPTV_SOURCE_LIST + iptvSourceListProvider())
+    // 以前这里会硬拼一条「无效占位订阅源」，只为了让列表不空、并当作「用户还没配过源」的标记。
+    // 内置聚合源现在是开箱就注入的，那条占位既删不掉也没用，还容易被当成真的源去点。
+    val iptvSourceList = iptvSourceListProvider()
 
     val coroutineScope = rememberCoroutineScope()
     val iptvSourceDetails = remember { mutableStateMapOf<Int, IptvSourceDetail>() }
@@ -160,6 +161,15 @@ private fun SettingsIptvSourceContent(
                 onDelete = { onDelete(iptvSource) },
                 onClearCache = { onClearCache(iptvSource) },
             )
+        }
+
+        if (iptvSourceList.isEmpty()) {
+            item {
+                Text(
+                    text = "还没有直播源。用下面的「添加其他直播源」扫码或输入地址导入。",
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+                )
+            }
         }
 
         item {
