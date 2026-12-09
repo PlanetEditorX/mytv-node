@@ -160,3 +160,19 @@ val iptvSourceList = IptvSourceList(Constants.IPTV_SOURCE_LIST + iptvSourceListP
 真机（B3 Pro）验证：源列表只剩「内置聚合源（本机）」，节目单只剩「内置节目单（本机）」，起播正常、无异常。
 
 `Constants.IPTV_SOURCE_LIST` / `EPG_SOURCE_LIST` 两个常量保留未删——它们仍记录了上游的默认值，删掉反而让下次 rebase 更容易冲突。
+
+### 补充：两条常量已删除
+
+上一轮把 UI 拼接与 `Configs` 兜底改完之后，`Constants.IPTV_SOURCE_LIST` / `EPG_SOURCE_LIST` 已经没有任何引用，一并删掉（连带 4 个只为它们服务的 import）。删完编译通过，反证确实无残留。
+
+### 还剩两处上游遗留会坏事（待决）
+
+| 位置 | 现状 | 影响 |
+|---|---|---|
+| `Constants.GITHUB_PROXY = "https://ghp.ci/"` | 实测 `curl` 返回 **HTTP 000**（连接失败），该加速域名早已停服 | 所有拼了这个前缀的地址都连不上 |
+| `Constants.GIT_RELEASE_LATEST_URL` | 指向 `yaoxieyoulei/mytv-android-update`，实测三条地址全 **404** | 「检查更新」100% 失败 |
+| `Constants.APP_REPO` | `github.com/mytv-node/mytv-iptv` 实测 **404** | 关于页的仓库链接、推送页二维码都指向不存在的页面 |
+
+补充：`GithubGitReleaseParser` / `CustomGitReleaseParser` 还会把 `GITHUB_PROXY` 拼到下载地址前面，所以就算将来配了更新源，下载也会失败。
+
+`UpdateViewModel.checkUpdate()` 有 try/catch，失败只是把异常信息塞进 `description`，不会崩，但用户看到的是「检查更新失败」。
