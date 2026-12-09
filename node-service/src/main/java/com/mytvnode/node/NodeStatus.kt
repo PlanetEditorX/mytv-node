@@ -22,8 +22,17 @@ object NodeStatus {
     var port: Int = DEFAULT_PORT
         private set
 
+    /**
+     * 订阅兼容模式追加到 M3U 地址上的查询串。
+     *
+     * 由 UI 进程按用户设置写入（`""` / `?relay=1` / `?relay=2`）。上游用这个参数决定
+     * 频道地址是裸标识、还是带 `.m3u8` 后缀的清单直出/全代理形式——导出给第三方播放器时才需要。
+     */
+    @Volatile
+    var m3uQuery: String = ""
+
     /** 直播源（M3U） */
-    val M3U_URL: String get() = "http://127.0.0.1:$port/interface.m3u"
+    val M3U_URL: String get() = "http://127.0.0.1:$port/interface.m3u$m3uQuery"
 
     /** 聚合节目单（XMLTV） */
     val EPG_URL: String get() = "http://127.0.0.1:$port/playback.xml"

@@ -61,3 +61,27 @@
 | Python / PHP / JS 脚本服务 | 与已内嵌的 Node 聚合服务职责重叠；真要扩展，直接改内嵌的 iptv 工程更省事 |
 | 网页面板 | 内嵌的 akiralereal/iptv 自带 `/admin` 管理台，状态页已提供入口，不必再造一个 |
 | MCP 助手、投屏接收 | 独立功能线，可后续单独立项 |
+
+---
+
+## 五、第二轮：网络与兼容
+
+官方那三样「需要键盘」的能力（代理、DNS、按地址正则指定内核）在这台电视上是死路——遥控器填不了字符串。这一轮把它们拆成「网页里填 + 电视上选」两半。
+
+### 新增
+
+| 功能 | 落点 | 说明 |
+|---|---|---|
+| **进阶设置页** | `NodeAdvancedPage` + `HttpServer` 的 `/node` | 手机/电脑打开即可改字符串项。走既有 `/api/configs` 通道（GET 取现值、POST 存 Partial），没有引入第二套配置体系 |
+| **出站代理** | `Configs.nodeProxyUrl` → `NodeConfig.writeProxy()` → `iptv-data/system-config.json` 的 `proxy` | 上游本来就读这个键（`config.js` → `utils/outboundProxy.js`），Kotlin 侧只负责把它写对。空值不写，管理台里填的不会被覆盖。改完需重启聚合服务 |
+| **流类型规则** | `Configs.mediaStreamRules` + `MediaStreamRules` + `Media3VideoPlayer` | 一行 `hls <正则>` 或 `ts <正则>`；命中则跳过 `Util.inferContentType` 的后缀判断。这是官方「按地址正则指定解码方式」里能落地的那一半 |
+| **订阅兼容模式** | `Configs.SubscriptionCompatMode` + `NodeStatus.m3uQuery` + `SettingsSubscriptionCompatScreen` | 标准 / `?relay=1` / `?relay=2` 三档，遥控器直接选。切换后自动重排内置订阅并重载频道 |
+
+### 与官方的差距（明确记录）
+
+| 官方能力 | 本轮状态 |
+|---|---|
+| 代理 + 代理规则 | 代理已通（服务端全局代理）；**按域名分流的「代理规则」没做** —— 上游 `outboundProxy.js` 是全局一个代理，要分流得改它的 fetch 封装 |
+| 自定义 DNS | 不单独做。填 `socks5h://` 让代理解析域名，等价且更彻底：DNS 只有服务端取流时才需要，播放端只连本机 |
+| 按地址正则指定内核 | 只做了「流类型」（HLS/TS）。**没有做「按正则切 IJK/Media3」**：内核实例是按 `Configs.videoPlayerCore` 在 Compose 层 remember 的，按地址切要重构播放器生命周期（surface/listener/timeout 全部要跟随重建），在没有真机可测的窗口期做这个不划算。快速切换已有现成入口（长按 OK 的快捷面板） |
+| 五内核、插帧、超分、AI 字幕 | 依赖闭源原生库，不做 |

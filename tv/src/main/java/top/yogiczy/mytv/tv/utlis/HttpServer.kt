@@ -28,6 +28,7 @@ import top.yogiczy.mytv.core.data.utils.Loggable
 import top.yogiczy.mytv.core.data.utils.Logger
 import top.yogiczy.mytv.core.util.utils.ApkInstaller
 import top.yogiczy.mytv.tv.BuildConfig
+import top.yogiczy.mytv.tv.NodeIntegration
 import top.yogiczy.mytv.tv.HttpServerService
 import top.yogiczy.mytv.tv.R
 import top.yogiczy.mytv.tv.sync.CloudSync
@@ -75,6 +76,14 @@ object HttpServer : Loggable("HttpServer") {
                     handleAssets(response, context, "text/html", "remote-configs/index.html")
                 }
 
+                // 电视上敲不了字的两项（代理、流类型正则）走这张小表单：手机/电脑打开填
+                server.get("/node") { _, response ->
+                    wrapResponse(response).apply {
+                        setContentType("text/html; charset=utf-8")
+                        send(NodeAdvancedPage.HTML)
+                    }
+                }
+
                 server.get("/remote-configs/(.*)") { request, response ->
                     val contentType = when (request.path.split(".").last()) {
                         "css" -> "text/css"
@@ -114,7 +123,7 @@ object HttpServer : Loggable("HttpServer") {
                 }
 
                 server.post("/api/configs") { request, response ->
-                    handleConfigsPush(request, response)
+                    handleConfigsPush(request, response, context)
                 }
 
                 server.post("/api/upload/apk") { request, response ->
@@ -300,10 +309,15 @@ object HttpServer : Loggable("HttpServer") {
     private fun handleConfigsPush(
         request: AsyncHttpServerRequest,
         response: AsyncHttpServerResponse,
+        context: Context,
     ) {
         val body = request.getBody<JSONObjectBody>().get()
         val configs = Globals.json.decodeFromString<Configs.Partial>(body.toString())
         Configs.fromPartial(configs)
+
+        // 这两项不是「存下来就完事」：兼容模式要重排订阅地址，代理要落到聚合服务的配置文件里
+        runCatching { NodeIntegration.applyCompatMode(Configs.subscriptionCompatMode) }
+        runCatching { NodeIntegration.applyProxy(context) }
 
         responseSuccess(response)
     }

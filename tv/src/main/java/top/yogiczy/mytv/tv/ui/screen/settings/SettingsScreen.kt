@@ -19,6 +19,7 @@ import top.yogiczy.mytv.core.data.entities.epgsource.EpgSourceList
 import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSourceList
 import top.yogiczy.mytv.core.data.repositories.epg.EpgRepository
 import top.yogiczy.mytv.core.data.repositories.iptv.IptvRepository
+import top.yogiczy.mytv.tv.NodeIntegration
 import top.yogiczy.mytv.tv.ui.material.Snackbar
 import top.yogiczy.mytv.tv.ui.screen.components.AppScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.categories.SettingsAppScreen
@@ -43,6 +44,7 @@ import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsIptvHybridMo
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsIptvSourceCacheTimeScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsIptvSourceScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsNodeServiceScreen
+import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsSubscriptionCompatScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsUiDensityScaleRatioScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsUiFontScaleRatioScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsUiScreenAutoCloseScreen
@@ -97,6 +99,24 @@ fun SettingsScreen(
                         onReload = onReload,
                         toNodeServiceScreen = {
                             navController.navigateSingleTop(SettingsSubCategories.NODE_SERVICE.name)
+                        },
+                        toSubscriptionCompatScreen = {
+                            navController.navigateSingleTop(
+                                SettingsSubCategories.SUBSCRIPTION_COMPAT_MODE.name
+                            )
+                        },
+                        onBackPressed = { navController.navigateUp() },
+                    )
+                }
+
+                composable(SettingsSubCategories.SUBSCRIPTION_COMPAT_MODE.name) {
+                    SettingsSubscriptionCompatScreen(
+                        modeProvider = { settingsViewModel.subscriptionCompatMode },
+                        onModeChanged = { mode ->
+                            settingsViewModel.subscriptionCompatMode = mode
+                            NodeIntegration.applyCompatMode(mode)
+                            Snackbar.show("已切换为「${mode.label}」，正在重新加载频道…")
+                            onReload()
                         },
                         onBackPressed = { navController.navigateUp() },
                     )

@@ -1,0 +1,115 @@
+package top.yogiczy.mytv.tv.utlis
+
+/**
+ * 手机/电脑上打开的「进阶设置」页面。
+ *
+ * 电视上用遥控器填不了字符串（代理地址、正则规则都得敲字），而内置的远程配置面板
+ * （`/advance`，编译过的 SPA）没这两项。与其去改人家的压缩产物，不如自己吐一张小表单：
+ * 读 `/api/configs` 拿现值，改完 POST 回同一个接口，走的还是既有的配置通道。
+ *
+ * 页面里不用 `$`（Kotlin 原始字符串的模板符号），JS 一律拼字符串。
+ */
+object NodeAdvancedPage {
+
+    val HTML: String = """
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>电视直播 · 进阶设置</title>
+<style>
+:root{color-scheme:light dark}
+body{margin:0;padding:16px;font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,"PingFang SC","Microsoft YaHei",sans-serif;background:#f6f7f9;color:#1b1d21}
+@media (prefers-color-scheme:dark){body{background:#15171a;color:#e8eaed}}
+h1{font-size:17px;margin:0 0 4px}
+p.hint{font-size:13px;opacity:.72;margin:0 0 16px}
+.card{background:#fff;border-radius:12px;padding:14px;margin-bottom:14px;box-shadow:0 1px 3px rgba(0,0,0,.07)}
+@media (prefers-color-scheme:dark){.card{background:#1e2126;box-shadow:none}}
+label{display:block;font-weight:600;margin-bottom:6px}
+small{display:block;font-size:12px;opacity:.7;margin-top:6px;line-height:1.5}
+input,textarea,select{width:100%;box-sizing:border-box;padding:10px;border:1px solid #c9cdd4;border-radius:8px;background:transparent;color:inherit;font:inherit}
+@media (prefers-color-scheme:dark){input,textarea,select{border-color:#3a3f47}}
+textarea{min-height:104px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px}
+button{width:100%;padding:13px;border:0;border-radius:10px;background:#00897b;color:#fff;font-size:16px;font-weight:600}
+button:disabled{opacity:.55}
+#msg{margin-top:12px;font-size:14px;min-height:20px}
+</style>
+</head>
+<body>
+<h1>进阶设置</h1>
+<p class="hint">改动会写进电视上的配置，刷新频道后生效。</p>
+
+<div class="card">
+  <label for="proxy">出站代理</label>
+  <input id="proxy" placeholder="留空 = 不设置 / 沿用服务端配置"/>
+  <small>供内嵌聚合服务抓海外源、YouTube 与「经代理转发」的自定义源使用。支持
+  http://host:port、socks5h://user:pass@host:1080。填 socks5h 时域名交给代理解析，
+  可绕开本地 DNS 污染。改完需重启聚合服务才生效。</small>
+</div>
+
+<div class="card">
+  <label for="rules">流类型规则</label>
+  <textarea id="rules" placeholder="hls ^http://example\.com/live/\d+${'$'}&#10;ts  ^http://example\.com/ts/"></textarea>
+  <small>一行一条，格式「类型 正则」。类型可为 hls / ts，正则按地址整串匹配（含查询串）。
+  命中的地址让播放器跳过「按后缀猜格式」，专治地址不带 .m3u8 或后缀与实际容器不符的源。
+  以 # 开头的行是注释。</small>
+</div>
+
+<div class="card">
+  <label for="compat">订阅兼容模式</label>
+  <select id="compat">
+    <option value="STANDARD">标准（裸标识地址，本机播放最快）</option>
+    <option value="RELAY">兼容（地址带 .m3u8，极影视等需要）</option>
+    <option value="RELAY_FULL">全代理（连分片也转发，兼容老盒子）</option>
+  </select>
+  <small>只影响内置订阅下发的地址形态，本 App 自己播用「标准」即可。</small>
+</div>
+
+<button id="save">保存</button>
+<div id="msg"></div>
+
+<script>
+(function () {
+  var msg = document.getElementById('msg');
+  function say(text, ok) {
+    msg.textContent = text;
+    msg.style.color = ok ? '#2e7d32' : '#c62828';
+  }
+  function load() {
+    fetch('/api/configs').then(function (r) { return r.json(); }).then(function (c) {
+      document.getElementById('proxy').value = c.nodeProxyUrl || '';
+      document.getElementById('rules').value = c.mediaStreamRules || '';
+      var mode = c.subscriptionCompatMode || 'STANDARD';
+      var sel = document.getElementById('compat');
+      for (var i = 0; i < sel.options.length; i++) {
+        if (sel.options[i].value === mode) { sel.selectedIndex = i; break; }
+      }
+    }).catch(function (e) { say('读取配置失败：' + e, false); });
+  }
+  document.getElementById('save').addEventListener('click', function () {
+    var btn = this;
+    btn.disabled = true;
+    say('保存中…', true);
+    var payload = {
+      nodeProxyUrl: document.getElementById('proxy').value.trim(),
+      mediaStreamRules: document.getElementById('rules').value,
+      subscriptionCompatMode: document.getElementById('compat').value
+    };
+    fetch('/api/configs', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    }).then(function (r) { return r.json(); }).then(function () {
+      say('已保存。若改了代理，请回电视重启一次聚合服务。', true);
+    }).catch(function (e) {
+      say('保存失败：' + e, false);
+    }).then(function () { btn.disabled = false; });
+  });
+  load();
+})();
+</script>
+</body>
+</html>
+    """.trimIndent()
+}

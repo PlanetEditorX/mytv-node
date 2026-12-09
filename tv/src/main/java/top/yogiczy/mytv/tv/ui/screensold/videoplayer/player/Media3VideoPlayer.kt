@@ -154,6 +154,15 @@ class Media3VideoPlayer(
             contentTypeForce = C.CONTENT_TYPE_HLS
         }
 
+        // 用户自己写的「按地址正则指定流类型」规则：命中则压过按后缀猜的那一步
+        if (contentTypeForce == null) {
+            when (MediaStreamRules.match(uri.toString())) {
+                MediaStreamRules.Kind.HLS -> contentTypeForce = C.CONTENT_TYPE_HLS
+                MediaStreamRules.Kind.TS -> contentTypeForce = C.CONTENT_TYPE_OTHER
+                null -> Unit
+            }
+        }
+
         val dataSourceFactory = getDataSourceFactory()
         return when (contentTypeForce ?: Util.inferContentType(uri)) {
             C.CONTENT_TYPE_HLS -> {

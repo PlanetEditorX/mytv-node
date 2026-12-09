@@ -428,6 +428,30 @@ class SettingsViewModel : ViewModel() {
             afterSetWhenCloudSyncAutoPull()
         }
 
+    private var _nodeProxyUrl by mutableStateOf("")
+    var nodeProxyUrl: String
+        get() = _nodeProxyUrl
+        set(value) {
+            _nodeProxyUrl = value
+            Configs.nodeProxyUrl = value
+        }
+
+    private var _subscriptionCompatMode by mutableStateOf(Configs.SubscriptionCompatMode.STANDARD)
+    var subscriptionCompatMode: Configs.SubscriptionCompatMode
+        get() = _subscriptionCompatMode
+        set(value) {
+            _subscriptionCompatMode = value
+            Configs.subscriptionCompatMode = value
+        }
+
+    private var _mediaStreamRules by mutableStateOf("")
+    var mediaStreamRules: String
+        get() = _mediaStreamRules
+        set(value) {
+            _mediaStreamRules = value
+            Configs.mediaStreamRules = value
+        }
+
     private var _videoPlayerCore by mutableStateOf(Configs.VideoPlayerCore.MEDIA3)
     var videoPlayerCore: Configs.VideoPlayerCore
         get() = _videoPlayerCore
@@ -676,6 +700,9 @@ class SettingsViewModel : ViewModel() {
         _uiScreenAutoCloseDelay = Configs.uiScreenAutoCloseDelay
         _updateForceRemind = Configs.updateForceRemind
         _updateChannel = Configs.updateChannel
+        _nodeProxyUrl = Configs.nodeProxyUrl
+        _subscriptionCompatMode = Configs.subscriptionCompatMode
+        _mediaStreamRules = Configs.mediaStreamRules
         _videoPlayerCore = Configs.videoPlayerCore
         _videoPlayerRenderMode = Configs.videoPlayerRenderMode
         _videoPlayerUserAgent = Configs.videoPlayerUserAgent

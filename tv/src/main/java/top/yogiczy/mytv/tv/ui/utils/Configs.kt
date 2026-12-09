@@ -38,6 +38,9 @@ object Configs {
         /** 打开直接进入直播 */
         APP_STARTUP_SCREEN,
 
+        /** 聚合服务的出站代理（空 = 沿用服务端自己的配置） */
+        NODE_PROXY_URL,
+
         /** ==================== 调式 ==================== */
         /** 开发者模式 */
         DEBUG_DEVELOPER_MODE,
@@ -105,6 +108,9 @@ object Configs {
 
         /** 换台列表首尾循环 **/
         IPTV_CHANNEL_CHANGE_LIST_LOOP,
+
+        /** 内置订阅兼容模式（标准 / 兼容 / 全代理） */
+        SUBSCRIPTION_COMPAT_MODE,
 
         /** ==================== 节目单 ==================== */
         /** 启用节目单 */
@@ -194,6 +200,9 @@ object Configs {
         /** 播放器 跳过同一VSync渲染多帧 */
         VIDEO_PLAYER_SKIP_MULTIPLE_FRAMES_ON_SAME_VSYNC,
 
+        /** 播放器 按地址正则指定流类型（hls / ts / flv） */
+        MEDIA_STREAM_RULES,
+
         /** ==================== 主题 ==================== */
         /** 当前应用主题 */
         THEME_APP_CURRENT,
@@ -261,6 +270,17 @@ object Configs {
     var appStartupScreen: String
         get() = SP.getString(KEY.APP_STARTUP_SCREEN.name, Screens.Dashboard.name)
         set(value) = SP.putString(KEY.APP_STARTUP_SCREEN.name, value)
+
+    /**
+     * 聚合服务的出站代理。
+     *
+     * 写进 `iptv-data/system-config.json` 的 `proxy` 字段后由内嵌服务自己使用（海外源、YouTube、
+     * 自定义源勾了「经网络代理转发」的那部分）。空字符串表示「不改服务端配置」，
+     * 服务端管理台里填过的代理保持原样。
+     */
+    var nodeProxyUrl: String
+        get() = SP.getString(KEY.NODE_PROXY_URL.name, "")
+        set(value) = SP.putString(KEY.NODE_PROXY_URL.name, value)
 
     /** ==================== 调式 ==================== */
     /** 开发者模式 */
@@ -400,6 +420,19 @@ object Configs {
     var iptvChannelChangeListLoop: Boolean
         get() = SP.getBoolean(KEY.IPTV_CHANNEL_CHANGE_LIST_LOOP.name, false)
         set(value) = SP.putBoolean(KEY.IPTV_CHANNEL_CHANGE_LIST_LOOP.name, value)
+
+    /**
+     * 内置订阅的兼容模式。
+     *
+     * 内嵌聚合服务默认下发裸标识地址（`http://127.0.0.1:1905/608807420`），本 App 自己能认出来，
+     * 但把这份订阅导出给别的播放器（极影视、部分老盒子）时，它们按 URL 后缀判断流类型，无后缀直接判死。
+     * 上游为此提供了 `?relay=1`（清单直出，地址带 `.m3u8`）与 `?relay=2`（连分片也经服务端转发）。
+     */
+    var subscriptionCompatMode: SubscriptionCompatMode
+        get() = SubscriptionCompatMode.fromValue(
+            SP.getInt(KEY.SUBSCRIPTION_COMPAT_MODE.name, SubscriptionCompatMode.STANDARD.value)
+        )
+        set(value) = SP.putInt(KEY.SUBSCRIPTION_COMPAT_MODE.name, value.value)
 
     /** ==================== 节目单 ==================== */
     /** 启用节目单 */
@@ -549,6 +582,22 @@ object Configs {
         get() = SP.getString(KEY.VIDEO_PLAYER_HEADERS.name, "")
         set(value) = SP.putString(KEY.VIDEO_PLAYER_HEADERS.name, value)
 
+    /**
+     * 播放器 按地址正则指定流类型。
+     *
+     * 一行一条，`类型 正则`，例如：
+     * ```
+     * hls ^http://example\.com/live/\d+$
+     * ts  ^http://example\.com/ts/
+     * ```
+     * 类型取 `hls` / `ts`。命中的地址会让 Media3 跳过「按后缀猜格式」这一步，直接按指定容器解析——
+     * 专治地址不带 `.m3u8`、302 之后才是清单的源（内嵌聚合服务的裸 ID 地址就是这类，已内置处理）。
+     * 以 `#` 开头的行是注释。
+     */
+    var mediaStreamRules: String
+        get() = SP.getString(KEY.MEDIA_STREAM_RULES.name, "")
+        set(value) = SP.putString(KEY.MEDIA_STREAM_RULES.name, value)
+
     /** 播放器 加载超时 */
     var videoPlayerLoadTimeout: Long
         get() = SP.getLong(KEY.VIDEO_PLAYER_LOAD_TIMEOUT.name, Constants.VIDEO_PLAYER_LOAD_TIMEOUT)
@@ -687,8 +736,27 @@ object Configs {
         }
     }
 
-    enum class VideoPlayerCore(val value: Int, val label: String) {
-        /** Media3 */
+    /**
+     * 内置订阅的兼容模式（对应上游 `?relay=` 参数）。
+     */
+    enum class SubscriptionCompatMode(val value: Int, val label: String, val query: String) {
+        /** 标准：裸标识地址，302 之后才是清单。本 App 与 IJK 内核都能直接播 */
+        STANDARD(0, "标准", ""),
+
+        /** 兼容：清单直出，地址带 `.m3u8` 后缀，分片仍直连。导给第三方播放器用 */
+        RELAY(1, "兼容（地址带 .m3u8）", "?relay=1"),
+
+        /** 全代理：连分片也经服务端转发，兼容不跟随跳转、只认同源清单的老播放器 */
+        RELAY_FULL(2, "全代理（兼容老盒子）", "?relay=2");
+
+        companion object {
+            fun fromValue(value: Int): SubscriptionCompatMode {
+                return entries.firstOrNull { it.value == value } ?: STANDARD
+            }
+        }
+    }
+
+    enum class VideoPlayerCore(val value: Int, val label: String) {        /** Media3 */
         MEDIA3(0, "Media3"),
 
         /** IJK */
@@ -722,6 +790,7 @@ object Configs {
             appLastLatestVersion = appLastLatestVersion,
             appAgreementAgreed = appAgreementAgreed,
             appStartupScreen = appStartupScreen,
+            nodeProxyUrl = nodeProxyUrl,
             debugDeveloperMode = debugDeveloperMode,
             debugShowFps = debugShowFps,
             debugShowVideoPlayerMetadata = debugShowVideoPlayerMetadata,
@@ -744,6 +813,7 @@ object Configs {
             iptvChannelChangeFlip = iptvChannelChangeFlip,
             iptvChannelNoSelectEnable = iptvChannelNoSelectEnable,
             iptvChannelChangeListLoop = iptvChannelChangeListLoop,
+            subscriptionCompatMode = subscriptionCompatMode,
             epgEnable = epgEnable,
             epgSourceCurrent = epgSourceCurrent,
             epgSourceList = epgSourceList,
@@ -766,6 +836,7 @@ object Configs {
             videoPlayerRenderMode = videoPlayerRenderMode,
             videoPlayerUserAgent = videoPlayerUserAgent,
             videoPlayerHeaders = videoPlayerHeaders,
+            mediaStreamRules = mediaStreamRules,
             videoPlayerLoadTimeout = videoPlayerLoadTimeout,
             videoPlayerDisplayMode = videoPlayerDisplayMode,
             videoPlayerForceAudioSoftDecode = videoPlayerForceAudioSoftDecode,
@@ -793,6 +864,7 @@ object Configs {
         configs.appLastLatestVersion?.let { appLastLatestVersion = it }
         configs.appAgreementAgreed?.let { appAgreementAgreed = it }
         configs.appStartupScreen?.let { appStartupScreen = it }
+        configs.nodeProxyUrl?.let { nodeProxyUrl = it }
         configs.debugDeveloperMode?.let { debugDeveloperMode = it }
         configs.debugShowFps?.let { debugShowFps = it }
         configs.debugShowVideoPlayerMetadata?.let { debugShowVideoPlayerMetadata = it }
@@ -815,6 +887,7 @@ object Configs {
         configs.iptvChannelChangeFlip?.let { iptvChannelChangeFlip = it }
         configs.iptvChannelNoSelectEnable?.let { iptvChannelNoSelectEnable = it }
         configs.iptvChannelChangeListLoop?.let { iptvChannelChangeListLoop = it }
+        configs.subscriptionCompatMode?.let { subscriptionCompatMode = it }
         configs.epgEnable?.let { epgEnable = it }
         configs.epgSourceCurrent?.let { epgSourceCurrent = it }
         configs.epgSourceList?.let { epgSourceList = it }
@@ -839,6 +912,7 @@ object Configs {
         configs.videoPlayerRenderMode?.let { videoPlayerRenderMode = it }
         configs.videoPlayerUserAgent?.let { videoPlayerUserAgent = it }
         configs.videoPlayerHeaders?.let { videoPlayerHeaders = it }
+        configs.mediaStreamRules?.let { mediaStreamRules = it }
         configs.videoPlayerLoadTimeout?.let { videoPlayerLoadTimeout = it }
         configs.videoPlayerDisplayMode?.let { videoPlayerDisplayMode = it }
         configs.videoPlayerForceAudioSoftDecode?.let { videoPlayerForceAudioSoftDecode = it }
@@ -865,6 +939,7 @@ object Configs {
         val appLastLatestVersion: String? = null,
         val appAgreementAgreed: Boolean? = null,
         val appStartupScreen: String? = null,
+        val nodeProxyUrl: String? = null,
         val debugDeveloperMode: Boolean? = null,
         val debugShowFps: Boolean? = null,
         val debugShowVideoPlayerMetadata: Boolean? = null,
@@ -887,6 +962,7 @@ object Configs {
         val iptvChannelChangeFlip: Boolean? = null,
         val iptvChannelNoSelectEnable: Boolean? = null,
         val iptvChannelChangeListLoop: Boolean? = null,
+        val subscriptionCompatMode: SubscriptionCompatMode? = null,
         val epgEnable: Boolean? = null,
         val epgSourceCurrent: EpgSource? = null,
         val epgSourceList: EpgSourceList? = null,
@@ -909,6 +985,7 @@ object Configs {
         val videoPlayerRenderMode: VideoPlayerRenderMode? = null,
         val videoPlayerUserAgent: String? = null,
         val videoPlayerHeaders: String? = null,
+        val mediaStreamRules: String? = null,
         val videoPlayerLoadTimeout: Long? = null,
         val videoPlayerDisplayMode: VideoPlayerDisplayMode? = null,
         val videoPlayerForceAudioSoftDecode: Boolean? = null,

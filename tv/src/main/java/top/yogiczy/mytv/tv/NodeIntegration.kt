@@ -1,5 +1,6 @@
 package top.yogiczy.mytv.tv
 
+import com.mytvnode.node.NodeConfig
 import com.mytvnode.node.NodePort
 import com.mytvnode.node.NodeServerService
 import com.mytvnode.node.NodeStatus
@@ -33,6 +34,13 @@ object NodeIntegration {
         runCatching { NodeStatus.applyPort(NodePort.resolve(context, force = false)) }
             .onFailure { android.util.Log.e("NodeIntegration", "仲裁端口失败", it) }
 
+        // 兼容模式决定订阅地址带不带 ?relay=，同样要在拼地址之前就位
+        NodeStatus.m3uQuery = Configs.subscriptionCompatMode.query
+
+        // 出站代理先落到服务端配置里：服务只在启动时读一次 system-config.json
+        runCatching { applyProxy(context) }
+            .onFailure { android.util.Log.e("NodeIntegration", "应用代理配置失败", it) }
+
         runCatching { seedSources() }
             .onFailure { android.util.Log.e("NodeIntegration", "注入内置源失败", it) }
 
@@ -40,6 +48,32 @@ object NodeIntegration {
             NodeServerService.start(context)
         }
     }
+
+    /**
+     * 把 App 里配的代理写进聚合服务的 `system-config.json`。
+     *
+     * 空值不写：那种情况下服务端「设置 → 网络代理」里填过的东西保持原样，
+     * 只有用户在 App 里显式填了值才覆盖。改完必须重启服务才生效。
+     */
+    fun applyProxy(context: android.content.Context): Boolean {
+        val proxy = Configs.nodeProxyUrl.trim()
+        if (proxy.isEmpty()) return false
+        return NodeConfig.writeProxy(context, proxy)
+    }
+
+    /**
+     * 切换订阅兼容模式后重排订阅地址。
+     *
+     * 只改本机 M3U 地址的查询串（`?relay=` 由上游解释），订阅列表与当前源跟着换一次；
+     * 频道内容本身不变，但已经拉下来的清单是旧地址，调用方应触发一次重新加载。
+     */
+    fun applyCompatMode(mode: Configs.SubscriptionCompatMode) {
+        if (!NodeStatus.isMainProcess) return
+        NodeStatus.m3uQuery = mode.query
+        runCatching { seedSources() }
+            .onFailure { android.util.Log.e("NodeIntegration", "切换兼容模式后更新订阅源失败", it) }
+    }
+
 
     /**
      * 重新对齐订阅源地址。
@@ -106,9 +140,10 @@ object NodeIntegration {
     private fun isUpstreamDefaultEpg(url: String) =
         url.contains("live.fanmingming.com/e.xml")
 
+    /** 本机 M3U（可能带 `?relay=` 兼容参数，所以不能只看 endsWith） */
     private fun isOwnM3u(url: String) =
-        url.startsWith("http://127.0.0.1:") && url.endsWith("/interface.m3u")
+        url.startsWith("http://127.0.0.1:") && url.contains("/interface.m3u")
 
     private fun isOwnEpg(url: String) =
-        url.startsWith("http://127.0.0.1:") && url.endsWith("/playback.xml")
+        url.startsWith("http://127.0.0.1:") && url.contains("/playback.xml")
 }
