@@ -39,7 +39,11 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
-            signingConfig = signingConfigs.getByName("release")
+            // 没有发布 keystore（例如公开 CI）时用 debug 签名，避免 PackageApplication
+            // 因 storeFile 不存在直接失败；产物可安装，但不是正式签名。
+            signingConfig = signingConfigs.getByName(
+                if (rootProject.extra["hasReleaseKeystore"] as Boolean) "release" else "debug",
+            )
         }
     }
 

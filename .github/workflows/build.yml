@@ -23,6 +23,24 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # 不把 keystore 提交进仓库：有 secret 时才恢复，缺失时 Gradle 自动回退 debug 签名。
+      - name: 恢复发布签名（可选）
+        env:
+          KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+        if: env.KEYSTORE_B64 != ''
+        run: |
+          set -euo pipefail
+          printf '%s' "$KEYSTORE_B64" | base64 -d > keystore.jks
+          test -s keystore.jks
+
+      - name: 签名模式
+        run: |
+          if [ -f keystore.jks ]; then
+            echo "使用 release 签名（来自 SIGNING_KEYSTORE_BASE64）"
+          else
+            echo "未配置 SIGNING_KEYSTORE_BASE64：回退 debug 签名，CI 产物可安装但非官方签名"
+          fi
+
       - name: 准备 Node 运行时与聚合服务（钉 tag + 重放补丁）
         run: bash scripts/fetch-deps.sh
 
@@ -71,6 +89,9 @@ jobs:
         env:
           MODULE: ${{ matrix.module }}
           FLAVOR: ${{ matrix.flavor }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
 
       - name: 收集产物
         run: |

@@ -21,16 +21,19 @@ if (keystorePropertiesFile.exists()) {
 }
 
 allprojects {
+    // CI 里没有发布 keystore 时，release 构建退到 debug 签名，产物仍可安装；
+    // 只有本地/构建机带 keystore 或 Actions 注入 SIGNING_KEYSTORE_BASE64 时才用正式签名。
+    val configuredKeystore = rootProject.file(
+        System.getenv("KEYSTORE") ?: keystoreProperties.getProperty("storeFile") ?: "keystore.jks"
+    )
+    val localKeystore = rootProject.file("keystore.jks")
+    val hasReleaseKeystore = configuredKeystore.exists() || localKeystore.exists()
+    val releaseKeystore = if (configuredKeystore.exists()) configuredKeystore else localKeystore
+
     val appConfig: BaseAppModuleExtension.() -> Unit = {
         signingConfigs {
-            val localKeystore = rootProject.file("keystore.jks")
-            val userKeystore = file(
-                System.getenv("KEYSTORE") ?: keystoreProperties.getProperty("storeFile")
-                ?: "keystore.jks"
-            )
-
             create("release") {
-                storeFile = if (userKeystore.exists()) userKeystore else localKeystore
+                storeFile = releaseKeystore
                 storePassword = System.getenv("KEYSTORE_PASSWORD")
                     ?: keystoreProperties.getProperty("storePassword")
                 keyAlias = System.getenv("KEY_ALIAS") ?: keystoreProperties.getProperty("keyAlias")
@@ -53,6 +56,7 @@ allprojects {
     }
 
     extra["appConfig"] = appConfig
+    extra["hasReleaseKeystore"] = hasReleaseKeystore
 
     tasks.withType<PackageAndroidArtifact>().configureEach {
         doLast {
