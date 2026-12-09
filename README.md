@@ -94,6 +94,20 @@ UI 进程用 `force=false`（有结论就沿用，避免把「正在运行的自
 - 流类型规则 —— `MediaStreamRules` + `Media3VideoPlayer.getMediaSource()`：命中 `hls` → `CONTENT_TYPE_HLS`，命中 `ts` → `CONTENT_TYPE_OTHER`（渐进式，由 extractor 嗅探）
 - 订阅兼容模式 —— `NodeStatus.m3uQuery` 拼到 `http://127.0.0.1:<port>/interface.m3u` 后面。上游只对咪咕这类裸 ID 地址改写（`/608807420` → `/relay/608807420.m3u8`），所以这项**只影响导出给第三方播放器的场景**，本 App 自己播用「标准」最快
 
+### 访问控制
+
+设置服务（`10481`）能改配置、读写私有文件、装 APK，原先只靠「在同一个局域网」这层物理隔绝。现在所有 `/api/*` 与三个页面入口都要令牌：
+
+| 项 | 说明 |
+|---|---|
+| 令牌 | 16 位十六进制（64 bit 随机），首次使用时生成，存在 `files/access-token.txt`，重启/升级不变 |
+| 页面入口 | `http://<ip>:10481/node?t=<令牌>`；首次打开后服务端换成 Cookie，之后同源请求自动带上 |
+| 接口 | 请求头 `X-Auth-Token`、查询串 `?t=`、Cookie 三选一 |
+| 文件读写 | `/api/file/content` 的 `path` 必须落在 `files/` 或 `cache/` 内；`..`、软链接会先解成 canonicalPath 再判 |
+| 拿令牌 | 「数据推送」页直接显示；「设置 › 应用 › 进阶设置」里的地址也带好了；没带令牌时页面会给一个粘贴框 |
+
+落点在 `HttpServer.kt` 的 `getGuarded` / `postGuarded` / `gatePage` / `safeTarget`，令牌本身在 `AccessToken.kt`。**加新接口时走 `getGuarded`，别直接写 `server.get("/api/...")`。**
+
 ## 构建
 
 ```bash

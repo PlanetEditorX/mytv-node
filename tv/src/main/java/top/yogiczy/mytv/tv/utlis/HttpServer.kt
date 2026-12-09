@@ -44,11 +44,26 @@ import java.net.SocketException
 
 object HttpServer : Loggable("HttpServer") {
     private const val SERVER_PORT = 10481
+
+    /** 令牌三个入口：请求头（页面内 fetch 用）、查询串（地址栏/扫码用）、Cookie（换一次之后自动带） */
+    private const val TOKEN_HEADER = "X-Auth-Token"
+    private const val TOKEN_QUERY = "t"
+    private const val TOKEN_COOKIE = "mytv_token"
+
     private val uploadedApkFile by lazy {
         File(Globals.cacheDir, "uploaded_apk.apk").apply { deleteOnExit() }
     }
 
     val serverUrl by lazy { "http://${getLocalIpAddress()}:${SERVER_PORT}" }
+
+    /**
+     * 带令牌的入口地址。扫码/手输都该用它，首次打开后服务端会换成 Cookie，
+     * 用户后续自己存书签也不会失效（令牌是持久化的）。
+     */
+    fun pageUrl(path: String = "/"): String {
+        val normalized = if (path.startsWith("/")) path else "/$path"
+        return "$serverUrl$normalized?$TOKEN_QUERY=${AccessToken.value}"
+    }
 
     fun start(context: Context) {
         CoroutineScope(Dispatchers.IO).launch {
@@ -62,7 +77,12 @@ object HttpServer : Loggable("HttpServer") {
 
                 server.listen(AsyncServer.getDefault(), SERVER_PORT)
 
-                server.get("/") { _, response ->
+                // 预热：令牌是懒生成的，若从不访问 UI 侧入口就不会落盘，
+                // 401 说明页上的「去设置里看令牌」就无从谈起
+                AccessToken.value
+
+                server.get("/") page@{ request, response ->
+                    if (!gatePage(request, response)) return@page
                     handleRawResource(response, context, "text/html", R.raw.web_push)
                 }
                 server.get("/web_push_css.css") { _, response ->
@@ -72,15 +92,17 @@ object HttpServer : Loggable("HttpServer") {
                     handleRawResource(response, context, "text/javascript", R.raw.web_push_js)
                 }
 
-                server.get("/advance") { _, response ->
+                server.get("/advance") page@{ request, response ->
+                    if (!gatePage(request, response)) return@page
                     handleAssets(response, context, "text/html", "remote-configs/index.html")
                 }
 
                 // 电视上敲不了字的两项（代理、流类型正则）走这张小表单：手机/电脑打开填
-                server.get("/node") { _, response ->
+                server.get("/node") page@{ request, response ->
+                    if (!gatePage(request, response)) return@page
                     wrapResponse(response).apply {
                         setContentType("text/html; charset=utf-8")
-                        send(NodeAdvancedPage.HTML)
+                        send(NodeAdvancedPage.html(AccessToken.value))
                     }
                 }
 
@@ -98,67 +120,67 @@ object HttpServer : Loggable("HttpServer") {
                     handleAssets(response, context, contentType, request.path.removePrefix("/"))
                 }
 
-                server.get("/api/info") { _, response ->
+                server.getGuarded("/api/info") { _, response ->
                     handleGetInfo(response)
                 }
 
-                server.post("/api/iptv-source/push") { request, response ->
+                server.postGuarded("/api/iptv-source/push") { request, response ->
                     handleIptvSourcePush(request, response)
                 }
 
-                server.post("/api/epg-source/push") { request, response ->
+                server.postGuarded("/api/epg-source/push") { request, response ->
                     handleEpgSourcePush(request, response)
                 }
 
-                server.get("/api/channel-alias") { _, response ->
+                server.getGuarded("/api/channel-alias") { _, response ->
                     handleGetChannelAlias(response)
                 }
 
-                server.post("/api/channel-alias") { request, response ->
+                server.postGuarded("/api/channel-alias") { request, response ->
                     handleUpdateChannelAlias(request, response)
                 }
 
-                server.get("/api/configs") { _, response ->
+                server.getGuarded("/api/configs") { _, response ->
                     handleConfigsGet(response)
                 }
 
-                server.post("/api/configs") { request, response ->
+                server.postGuarded("/api/configs") { request, response ->
                     handleConfigsPush(request, response, context)
                 }
 
-                server.post("/api/upload/apk") { request, response ->
+                server.postGuarded("/api/upload/apk") { request, response ->
                     handleUploadApk(request, response, context)
                 }
 
-                server.get("/api/cloud-sync/data") { _, response ->
+                server.getGuarded("/api/cloud-sync/data") { _, response ->
                     handleCloudSyncDataGet(response)
                 }
 
-                server.post("/api/cloud-sync/data") { request, response ->
+                server.postGuarded("/api/cloud-sync/data") { request, response ->
                     handleCloudSyncDataPost(request, response)
                 }
 
-                server.get("/api/about") { _, response ->
+                server.getGuarded("/api/about") { _, response ->
                     handleAboutGet(response)
                 }
 
-                server.get("/api/logs") { _, response ->
+                server.getGuarded("/api/logs") { _, response ->
                     handleLogsGet(response)
                 }
 
-                server.get("/api/file/content") { request, response ->
+                server.getGuarded("/api/file/content") { request, response ->
                     handleFileContentGet(request, response)
                 }
 
-                server.post("/api/file/content") { request, response ->
+                server.postGuarded("/api/file/content") { request, response ->
                     handleFileContentPost(request, response)
                 }
 
-                server.post("/api/file/content-with-dir") { request, response ->
+                server.postGuarded("/api/file/content-with-dir") { request, response ->
                     handleFileContentWithDirPost(request, response)
                 }
 
-                server.post("/api/upload/allinone") { request, response ->
+                server.postGuarded("/api/upload/allinone") { request, response ->
                     handleUploadAllInOne(request, response)
                 }
 
@@ -170,6 +192,122 @@ object HttpServer : Loggable("HttpServer") {
                 }
             }
         }
+    }
+
+    // ------------------------------------------------------------------ 鉴权
+
+    /**
+     * 带鉴权的 GET。令牌不对直接 401，不再往下走。
+     *
+     * 所有 API 接口都必须走这条路 —— 将来加接口时别直接写 `server.get("/api/...")`，
+     * 否则又回到「同网段谁都能调」的状态。注意 Kotlin 的块注释支持嵌套，
+     * 注释里别出现未转义的斜杠星号，会把后面的代码一起吞掉。
+     */
+    private fun AsyncHttpServer.getGuarded(
+        path: String,
+        handler: (AsyncHttpServerRequest, AsyncHttpServerResponse) -> Unit,
+    ) {
+        get(path) { request, response ->
+            if (requireToken(request, response)) handler(request, response)
+        }
+    }
+
+    private fun AsyncHttpServer.postGuarded(
+        path: String,
+        handler: (AsyncHttpServerRequest, AsyncHttpServerResponse) -> Unit,
+    ) {
+        post(path) { request, response ->
+            if (requireToken(request, response)) handler(request, response)
+        }
+    }
+
+    private fun queryToken(request: AsyncHttpServerRequest): String? =
+        runCatching { request.query.getString(TOKEN_QUERY) }.getOrNull()
+
+    private fun headerToken(request: AsyncHttpServerRequest): String? =
+        runCatching { request.headers[TOKEN_HEADER] }.getOrNull()
+
+    private fun cookieToken(request: AsyncHttpServerRequest): String? =
+        runCatching {
+            request.headers["Cookie"]
+                ?.split(';')
+                ?.asSequence()
+                ?.map { it.trim() }
+                ?.firstOrNull { it.startsWith("$TOKEN_COOKIE=") }
+                ?.substringAfter('=')
+                ?.trim()
+        }.getOrNull()
+
+    /** API 判据：请求头 / 查询串 / Cookie，三选一命中即可 */
+    private fun requireToken(
+        request: AsyncHttpServerRequest,
+        response: AsyncHttpServerResponse,
+    ): Boolean {
+        val granted = AccessToken.matches(headerToken(request)) ||
+            AccessToken.matches(queryToken(request)) ||
+            AccessToken.matches(cookieToken(request))
+
+        if (!granted) {
+            wrapResponse(response).apply {
+                code(401)
+                setContentType("application/json")
+                send("{\"code\":401,\"message\":\"invalid token\"}")
+            }
+        }
+
+        return granted
+    }
+
+    /**
+     * 页面入口判据。带 `?t=xxx` 首次打开时把它换成 Cookie 再放行，
+     * 之后同源的子资源与 fetch 都能自动带上，不用每次拼 token。
+     */
+    private fun gatePage(
+        request: AsyncHttpServerRequest,
+        response: AsyncHttpServerResponse,
+    ): Boolean {
+        if (AccessToken.matches(queryToken(request))) {
+            wrapResponse(response).apply {
+                headers.set(
+                    "Set-Cookie",
+                    "$TOKEN_COOKIE=${AccessToken.value}; Path=/; Max-Age=31536000; SameSite=Lax",
+                )
+            }
+            return true
+        }
+
+        if (AccessToken.matches(cookieToken(request))) return true
+
+        wrapResponse(response).apply {
+            code(401)
+            setContentType("text/html; charset=utf-8")
+            send(UNAUTHORIZED_PAGE)
+        }
+        return false
+    }
+
+    // ------------------------------------------------------------------ 路径白名单
+
+    /**
+     * 把外部传进来的路径收敛到 App 私有目录内。
+     *
+     * 原来 `/api/file/content` 是 `File(path)` 直接读写 —— 传什么读什么、传什么写什么，
+     * 等于给了同网段一份「本进程权限内的任意文件读写」。这里用 canonicalPath 比较，
+     * `..`、软链接、`/data/data/xxx/../xxx` 之类都会被解回真实路径后再判。
+     */
+    private fun safeTarget(raw: String?): File? {
+        if (raw.isNullOrBlank()) return null
+
+        val canonical = runCatching { File(raw).canonicalFile }.getOrNull() ?: return null
+        val roots = runCatching { listOf(Globals.fileDir, Globals.cacheDir) }
+            .getOrDefault(emptyList())
+
+        val within = roots.any { root ->
+            val rootPath = runCatching { root.canonicalPath }.getOrNull() ?: return@any false
+            canonical.path == rootPath || canonical.path.startsWith(rootPath + File.separator)
+        }
+
+        return canonical.takeIf { within }
     }
 
     private fun wrapResponse(response: AsyncHttpServerResponse) = response.apply {
@@ -445,10 +583,8 @@ object HttpServer : Loggable("HttpServer") {
         request: AsyncHttpServerRequest,
         response: AsyncHttpServerResponse
     ) {
-        val path = request.query.getString("path")
-
-        val file = File(path).takeIf { it.exists() } ?: run {
-            return response.code(404).send("File not found")
+        val file = safeTarget(request.query.getString("path"))?.takeIf { it.exists() } ?: run {
+            return wrapResponse(response).code(404).send("Not found or not allowed")
         }
 
         wrapResponse(response).send(file.readText())
@@ -459,17 +595,14 @@ object HttpServer : Loggable("HttpServer") {
         response: AsyncHttpServerResponse
     ) {
         val body = request.getBody<JSONObjectBody>().get()
-        val path = body.get("path").toString()
         val content = body.get("content").toString()
 
-        val file = File(path)
-
-        if (file.exists()) {
-            file.writeText(content)
-        } else {
-            file.parentFile?.mkdirs()
-            file.writeText(content)
+        val file = safeTarget(body.get("path").toString()) ?: run {
+            return wrapResponse(response).code(403).send("Path not allowed")
         }
+
+        if (!file.exists()) file.parentFile?.mkdirs()
+        file.writeText(content)
 
         responseSuccess(response)
     }
@@ -483,18 +616,19 @@ object HttpServer : Loggable("HttpServer") {
         val filename = body.get("filename").toString()
         val content = body.get("content").toString()
 
+        // `filename` 拼进目录之前先确认它只是个文件名：`../../x` 会跑出私有目录
+        if (filename.isBlank() || filename != File(filename).name) {
+            return wrapResponse(response).code(400).send("Invalid filename")
+        }
+
         val file = when (dir) {
             "cache" -> File(Globals.cacheDir, filename)
             "file" -> File(Globals.fileDir, filename)
             else -> return response.code(400).send("Invalid dir")
         }
 
-        if (file.exists()) {
-            file.writeText(content)
-        } else {
-            file.parentFile?.mkdirs()
-            file.writeText(content)
-        }
+        if (!file.exists()) file.parentFile?.mkdirs()
+        file.writeText(content)
 
         wrapResponse(response).send(file.path)
     }
@@ -534,6 +668,55 @@ object HttpServer : Loggable("HttpServer") {
             return defaultIp
         }
     }
+
+    /** 没带令牌时给人看的说明页，顺带给一个粘贴框（比在电视上抄整条地址省事） */
+    private val UNAUTHORIZED_PAGE = """
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>需要访问令牌</title>
+<style>
+:root{color-scheme:light dark}
+body{margin:0;padding:32px 20px;font:15px/1.7 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;background:#f6f7f9;color:#1b1d21}
+@media (prefers-color-scheme:dark){body{background:#15171a;color:#e8eaed}}
+h1{font-size:18px;margin:0 0 10px}
+p{opacity:.78;margin:0 0 16px}
+ol{opacity:.78;padding-left:20px;margin:0 0 22px}
+li{margin-bottom:6px}
+input{width:100%;box-sizing:border-box;padding:12px;border:1px solid #c9cdd4;border-radius:8px;font:inherit;background:transparent;color:inherit}
+button{width:100%;margin-top:12px;padding:13px;border:0;border-radius:10px;background:#00897b;color:#fff;font-size:16px;font-weight:600}
+code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px}
+#err{color:#c62828;margin-top:12px;min-height:20px}
+</style>
+</head>
+<body>
+<h1>需要访问令牌</h1>
+<p>这个页面能改电视上的配置、读写私有文件，所以加了一道令牌。</p>
+<ol>
+<li>电视上打开「设置 › 应用 › 进阶设置」，那一行地址里 <code>?t=</code> 后面就是令牌；</li>
+<li>或者直接扫「数据推送」页的二维码，整条地址已经带好了。</li>
+</ol>
+<form id="f">
+<input id="t" placeholder="粘贴令牌（16 位小写字母与数字）" autocomplete="off" autocapitalize="off" spellcheck="false"/>
+<button type="submit">进入</button>
+</form>
+<div id="err"></div>
+<script>
+document.getElementById('f').addEventListener('submit', function (e) {
+  e.preventDefault();
+  var v = document.getElementById('t').value.trim();
+  if (!/^[0-9a-f]{16}$/.test(v)) {
+    document.getElementById('err').textContent = '格式不对：应为 16 位十六进制';
+    return;
+  }
+  location.href = location.pathname + '?t=' + encodeURIComponent(v);
+});
+</script>
+</body>
+</html>
+    """.trimIndent()
 
     fun startService(context: Context) {
         runCatching {

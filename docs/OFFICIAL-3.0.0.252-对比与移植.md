@@ -223,3 +223,75 @@ val iptvSourceList = IptvSourceList(Constants.IPTV_SOURCE_LIST + iptvSourceListP
 | armeabi-v7a | 84MB | **77MB** |
 | arm64-v8a | 90MB | 84MB |
 | universal | 145MB | 139MB |
+
+---
+
+## 十、给设置服务加访问控制
+
+### 问题
+
+`10481` 上的设置服务是明文的、无鉴权的，而它同时具备这些能力：
+
+| 路由 | 能力 |
+|---|---|
+| `GET /api/configs` | 读出全部配置，含 GitHub gist token、WebDAV 密码（`desensitized()` 只在云同步上传时调用，HTTP 这条路径没经过） |
+| `GET/POST /api/file/content` | `File(path)` **直接读写**，原先没有任何路径校验 |
+| `POST /api/upload/apk` | 收一个 APK 就装 |
+| `POST /api/configs` | 直接改配置 |
+
+加上响应头里 `Access-Control-Allow-Origin: *`，意味着设备一旦连到访客网络/酒店网络/合租房网络，同网段的任何人（以及他能打开的任意网页）就能：写一个 node 脚本进 `iptv-data`，重启聚合服务 → 在 App 权限内执行任意代码；或者把云同步令牌读走。
+
+官方 3.0.0.252 的 MCP 端点配的是「访问令牌 + 只读/播放控制/管理 三级权限」，说明这不是过度设计。
+
+### 改法
+
+令牌（`AccessToken.kt`）：
+
+| 项 | 取值 |
+|---|---|
+| 形态 | 16 位十六进制（8 字节 / 64 bit `SecureRandom`），地址栏放得下 |
+| 存放 | `files/access-token.txt`，写入走「临时文件 + rename」 |
+| 生命周期 | 首次使用时生成，**重启和升级都不变**（用户存过的地址不会失效）；`rotate()` 可作废 |
+| 比较 | `MessageDigest.isEqual`，常量时间，不泄露前缀 |
+
+三个入口（`HttpServer.kt`）：
+
+| 入口 | 用途 |
+|---|---|
+| `X-Auth-Token` 请求头 | 页面内 fetch（`/node` 页注入的 fetch 包装自动带） |
+| `?t=` 查询串 | 地址栏 / 二维码 |
+| `mytv_token` Cookie | 首次带 `?t=` 打开页面后由服务端种下，同源子资源与 fetch 自动带 |
+
+判据：
+
+- **API**（全部 `/api/*`）—— 三选一命中即放行，否则 `401` + JSON，且不再往下执行。落点是 `getGuarded` / `postGuarded` 两个扩展函数；以后加接口必须走它们。
+- **页面入口**（`/`、`/advance`、`/node`）—— 带 `?t=` 就种 Cookie 后放行；只有 Cookie 也行；都没有则返回一张说明页，页里带粘贴框（电视上手抄整条 URL 不现实，抄 16 位码现实）。
+
+### 文件路径白名单
+
+`/api/file/content` 的 `path` 现在必须先过 `safeTarget()`：
+
+1. `File(raw).canonicalFile` —— `..` 与软链接在这一步被解成真实路径；
+2. 真实路径必须等于、或以 `files/`、`cache/` 的真实路径为前缀；
+3. `content-with-dir` 那条额外要求 `filename == File(filename).name`，挡住 `../../../x`。
+
+越界返回 403，不再区分「不存在」和「不允许」。
+
+### 泄漏面收敛
+
+- `/node` 页加载后立刻 `history.replaceState` 把 `?t=` 从地址栏擦掉，避免进浏览器历史或被「分享链接」带走；
+- 「数据推送」页的二维码内容换成带令牌的完整地址，同时把令牌单独显示一行，方便手输；
+- 「设置 › 应用 › 进阶设置」里的地址也带好令牌。
+
+### 刻意没做
+
+| 项 | 原因 |
+|---|---|
+| 多级权限（只读 / 播放控制 / 管理） | 这里只有一个本地页面在用，分级的收益不如官方 MCP 端点明显 |
+| 令牌有效期 | 这是家用设备，过期反而让用户找不到入口；要作废手动 `rotate()` |
+| 把 CORS `*` 收紧 | 令牌已经把跨站调用挡死了（恶意页面拿不到令牌），改 CORS 反而可能破坏未知用法 |
+
+### 顺带踩到的坑
+
+Kotlin 的块注释**支持嵌套**。KDoc 里写 `` `/api/*` `` 会开一个内层注释，把后面几十行代码一起吞掉，编译器报的是「Unclosed comment」+ 一堆 Unresolved reference，位置全在别处。注释里出现斜杠星号要绕开写法。
+

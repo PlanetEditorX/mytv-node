@@ -137,10 +137,10 @@ fun SettingsAppScreen(
             val context = LocalContext.current
             var proxy by remember { mutableStateOf("") }
             var ruleCount by remember { mutableIntStateOf(0) }
-            var serverUrl by remember { mutableStateOf("") }
+            var nodeUrl by remember { mutableStateOf("") }
 
             LaunchedEffect(Unit) {
-                serverUrl = runCatching { HttpServer.serverUrl }.getOrDefault("")
+                nodeUrl = runCatching { HttpServer.pageUrl("/node") }.getOrDefault("")
                 proxy = withContext(Dispatchers.IO) { NodeConfig.readProxy(context) }
                 ruleCount = MediaStreamRules.validRuleCount(settingsViewModel.mediaStreamRules)
             }
@@ -150,11 +150,13 @@ fun SettingsAppScreen(
                 supportingContent = buildString {
                     append(if (proxy.isBlank()) "代理未设置" else "代理：$proxy")
                     append("　规则：${if (ruleCount > 0) "${ruleCount}条" else "无"}")
-                    append("　用手机或电脑打开 ${serverUrl.trimEnd('/')}/node 修改")
+                    append(
+                        if (nodeUrl.isBlank()) "　用手机或电脑打开前先启动设置服务"
+                        else "　用手机或电脑打开 ${nodeUrl.trimEnd('/')}（地址已含访问令牌）"
+                    )
                 },
                 onSelect = {
-                    val url = "${serverUrl.trimEnd('/')}/node"
-                    if (serverUrl.isBlank()) {
+                    if (nodeUrl.isBlank()) {
                         Snackbar.show("设置服务未启动，先打开一次「数据推送」页")
                         return@SettingsListItem
                     }
@@ -162,11 +164,11 @@ fun SettingsAppScreen(
                         context.startActivity(
                             android.content.Intent(
                                 android.content.Intent.ACTION_VIEW,
-                                android.net.Uri.parse(url)
+                                android.net.Uri.parse(nodeUrl)
                             ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
                         )
                     }.isSuccess
-                    if (!opened) Snackbar.show("这台设备没有浏览器，请在手机/电脑输入：$url")
+                    if (!opened) Snackbar.show("这台设备没有浏览器，请在手机/电脑输入：$nodeUrl")
                 },
                 link = true,
             )

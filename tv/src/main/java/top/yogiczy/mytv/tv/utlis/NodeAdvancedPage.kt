@@ -11,7 +11,15 @@ package top.yogiczy.mytv.tv.utlis
  */
 object NodeAdvancedPage {
 
-    val HTML: String = """
+    /**
+     * 令牌注入版页面。
+     *
+     * 页面内所有 fetch 自动带 `X-Auth-Token`；打开后立刻把地址栏里的 `?t=` 擦掉，
+     * 避免令牌被存进浏览器历史或被「分享链接」带走。
+     */
+    fun html(token: String): String = TEMPLATE.replace("__MYTV_TOKEN__", token)
+
+    private val TEMPLATE: String = """
 <!doctype html>
 <html lang="zh-CN">
 <head>
@@ -39,6 +47,26 @@ button:disabled{opacity:.55}
 </style>
 </head>
 <body>
+<script>
+window.MYTV_TOKEN = "__MYTV_TOKEN__";
+(function () {
+  var tk = window.MYTV_TOKEN;
+  var raw = window.fetch;
+  if (tk && raw) {
+    window.fetch = function (input, init) {
+      init = init || {};
+      var h = init.headers;
+      if (h && typeof h.set === 'function') h.set('X-Auth-Token', tk);
+      else if (h) h['X-Auth-Token'] = tk;
+      else init.headers = { 'X-Auth-Token': tk };
+      return raw(input, init);
+    };
+  }
+  if (location.search) {
+    try { history.replaceState(null, '', location.pathname); } catch (e) { }
+  }
+})();
+</script>
 <h1>进阶设置</h1>
 <p class="hint">改动会写进电视上的配置，刷新频道后生效。</p>
 

@@ -22,6 +22,7 @@ import top.yogiczy.mytv.tv.ui.screen.settings.SettingsViewModel
 import top.yogiczy.mytv.tv.ui.screen.settings.settingsVM
 import top.yogiczy.mytv.tv.ui.theme.MyTvTheme
 import top.yogiczy.mytv.tv.ui.utils.clickableNoIndication
+import top.yogiczy.mytv.tv.utlis.AccessToken
 import top.yogiczy.mytv.tv.utlis.HttpServer
 
 @Composable
@@ -49,7 +50,7 @@ fun PushScreen(
 
 @Composable
 fun PushContent(modifier: Modifier = Modifier) {
-    val serverUrl = HttpServer.serverUrl
+    val pageUrl = runCatching { HttpServer.pageUrl("/") }.getOrDefault(HttpServer.serverUrl)
     val context = LocalContext.current
 
     Box(modifier = modifier.fillMaxSize()) {
@@ -61,13 +62,14 @@ fun PushContent(modifier: Modifier = Modifier) {
                 modifier = Modifier
                     .width(200.dp)
                     .height(200.dp)
-                    .clickableNoIndication { context.actionView(serverUrl) },
-                text = serverUrl,
+                    .clickableNoIndication { context.actionView(pageUrl) },
+                text = pageUrl,
             )
 
             Spacer(Modifier.height(20.dp))
-            Text("服务已启动：${serverUrl}")
-            Text("请扫描二维码或输入IP地址进行连接")
+            Text("服务已启动：${HttpServer.serverUrl}")
+            Text("扫码直接打开（已含访问令牌）")
+            Text("手输地址时需填令牌：${AccessToken.value}")
         }
     }
 }
