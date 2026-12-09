@@ -33,12 +33,17 @@ import top.yogiczy.mytv.core.data.repositories.iptv.IptvRepository
 import top.yogiczy.mytv.core.data.utils.ChannelAlias
 import top.yogiczy.mytv.core.data.utils.ChannelUtil
 import top.yogiczy.mytv.core.data.utils.Constants
+import top.yogiczy.mytv.core.data.utils.Globals
 import top.yogiczy.mytv.core.data.utils.Logger
+import top.yogiczy.mytv.tv.NodeIntegration
 import top.yogiczy.mytv.tv.sync.CloudSync
 import top.yogiczy.mytv.tv.sync.CloudSyncData
 import top.yogiczy.mytv.tv.ui.material.Snackbar
 import top.yogiczy.mytv.tv.ui.material.SnackbarType
 import top.yogiczy.mytv.tv.ui.utils.Configs
+import java.io.File
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.util.Calendar
 
 class MainViewModel : ViewModel() {
@@ -79,18 +84,48 @@ class MainViewModel : ViewModel() {
      * 等待期间用户手动换源就立即放行，不阻塞自定义源的使用。
      */
     private suspend fun awaitBuiltinSource() {
+        // 服务进程可能因为端口冲突让过位，先把订阅地址对齐再判断
+        runCatching { NodeIntegration.refreshSources() }
+
         if (Configs.iptvSourceCurrent.url != NodeStatus.M3U_URL) return
 
         var waitedMs = 0
-        while (!NodeStatus.isReady() && waitedMs < 180_000) {
+        var lastText = ""
+        while (waitedMs < 240_000) {
             if (Configs.iptvSourceCurrent.url != NodeStatus.M3U_URL) return
-            val detail = NodeStatus.message.takeIf { it.isNotBlank() && it != "未启动" }
-            _uiState.value = MainUiState.Loading(
-                "正在启动内置聚合服务…" + (detail?.let { "（$it）" } ?: "")
-            )
-            delay(1000)
-            waitedMs += 1000
+            // NodeStatus 是「进程内」状态，UI 进程读不到 :node 进程置的就绪标记，
+            // 唯一可靠的判断是直接问服务：端口通了、频道表也生成好了才算就绪
+            if (builtinM3uReady()) return
+            // 服务进程可能刚换了端口，每轮重对齐一次（没变化时只是一次小文件读）
+            runCatching { NodeIntegration.refreshSources() }
+            // 文案没变就不重建状态对象，避免等待期间无意义的重组
+            val text = if (waitedMs < 15_000) "正在启动内置聚合服务…"
+            else "内置聚合服务首次抓源中，约 2 分钟…"
+            if (text != lastText) {
+                lastText = text
+                _uiState.value = MainUiState.Loading(text)
+            }
+            delay(2000)
+            waitedMs += 2000
         }
+    }
+
+    /** 端口已监听、频道表已生成才算真就绪 */
+    private suspend fun builtinM3uReady(): Boolean {
+        // 不要用 HTTP 请求来探测：32 位进程堆上限只有 256MB，
+        // 反复建连接读响应体会让堆一路涨到 OOM（实测 2 秒涨 24MB，直接撑爆）。
+        // 频道表就在本进程可读的数据目录里，读文件几乎零分配。
+        val filesDir = runCatching { Globals.fileDir }.getOrNull() ?: return false
+        val table = File(File(filesDir, "iptv-data"), "interface.txt")
+        if (!table.isFile || table.length() < 1024) return false
+        return portAlive()
+    }
+
+    private suspend fun portAlive(): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            Socket().use { it.connect(InetSocketAddress("127.0.0.1", NodeStatus.port), 1200) }
+            true
+        }.getOrDefault(false)
     }
 
     private suspend fun pullCloudSyncData() {

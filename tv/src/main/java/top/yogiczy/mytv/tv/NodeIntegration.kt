@@ -1,19 +1,22 @@
 package top.yogiczy.mytv.tv
 
+import com.mytvnode.node.NodePort
 import com.mytvnode.node.NodeServerService
 import com.mytvnode.node.NodeStatus
 import top.yogiczy.mytv.core.data.entities.epgsource.EpgSource
 import top.yogiczy.mytv.core.data.entities.epgsource.EpgSourceList
 import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSource
 import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSourceList
+import top.yogiczy.mytv.core.data.utils.Globals
 import top.yogiczy.mytv.tv.ui.utils.Configs
 
 /**
  * 内嵌聚合服务的接入层。
  *
- * 做两件事：
- *  1. 把本机服务输出的 M3U / EPG 注册成默认订阅源（用户无感，开箱即播）
- *  2. 拉起 Node 常驻服务
+ * 做三件事：
+ *  1. 仲裁本机服务端口（同机 Docker 版占着 1905 时自动让位）
+ *  2. 把本机服务输出的 M3U / EPG 注册成默认订阅源（用户无感，开箱即播）
+ *  3. 拉起 Node 常驻服务
  *
  * 必须在 AppData.init() 之后调用（依赖 SP 初始化）。
  */
@@ -26,6 +29,10 @@ object NodeIntegration {
         // :node 进程里也会走 Application.onCreate，不能重复拉起
         if (!NodeStatus.isMainProcess) return
 
+        // 端口要在注入订阅源之前定下来，否则拼出来的 M3U 地址指向错误的端口
+        runCatching { NodeStatus.applyPort(NodePort.resolve(context, force = false)) }
+            .onFailure { android.util.Log.e("NodeIntegration", "仲裁端口失败", it) }
+
         runCatching { seedSources() }
             .onFailure { android.util.Log.e("NodeIntegration", "注入内置源失败", it) }
 
@@ -35,27 +42,58 @@ object NodeIntegration {
     }
 
     /**
+     * 重新对齐订阅源地址。
+     *
+     * 服务进程可能在运行中换了端口（上一轮 EADDRINUSE 后让位），主进程必须跟着改，
+     * 否则订阅还指着旧端口，播不出来。拉频道前调一次，成本是一次小文件读。
+     */
+    fun refreshSources() {
+        if (!NodeStatus.isMainProcess) return
+        // AppData.init 之前调用会抛未初始化异常，直接当作「还不用对齐」处理
+        val filesDir = runCatching { Globals.fileDir }.getOrNull() ?: return
+        val cached = NodePort.cachedPortIn(filesDir) ?: return
+        if (cached == NodeStatus.port) return
+
+        NodeStatus.applyPort(cached)
+        runCatching { seedSources() }
+            .onFailure { android.util.Log.e("NodeIntegration", "端口变更后更新订阅源失败", it) }
+    }
+
+    /**
      * 注入内置源，只在缺失时添加，不覆盖用户已有的源。
      * 若当前源还是上游占位源（说明用户从未配置），自动切到内置源。
      */
     fun seedSources() {
-        val builtin = IptvSource(name = NodeStatus.SOURCE_NAME, url = NodeStatus.M3U_URL)
+        val m3uUrl = NodeStatus.M3U_URL
+        val epgUrl = NodeStatus.EPG_URL
+        val builtin = IptvSource(name = NodeStatus.SOURCE_NAME, url = m3uUrl)
 
-        val list = Configs.iptvSourceList
-        if (list.none { it.url == NodeStatus.M3U_URL }) {
+        // 清掉本机服务在旧端口上留下的地址，避免端口切换后列表里堆一堆失效源
+        val list = Configs.iptvSourceList.filterNot { isOwnM3u(it.url) && it.url != m3uUrl }
+        if (list.none { it.url == m3uUrl }) {
             Configs.iptvSourceList = IptvSourceList(list + builtin)
+        } else if (list.size != Configs.iptvSourceList.size) {
+            Configs.iptvSourceList = IptvSourceList(list)
         }
 
         val current = Configs.iptvSourceCurrent
         val untouched = current.url.isBlank() || current.url.contains(PLACEHOLDER_HOST)
-        if (untouched) {
+        if (untouched || (isOwnM3u(current.url) && current.url != m3uUrl)) {
             Configs.iptvSourceCurrent = builtin
         }
 
-        val epgList = Configs.epgSourceList
-        if (epgList.none { it.url == NodeStatus.EPG_URL }) {
+        val epgList = Configs.epgSourceList.filterNot { isOwnEpg(it.url) && it.url != epgUrl }
+        if (epgList.none { it.url == epgUrl }) {
             Configs.epgSourceList =
-                EpgSourceList(epgList + EpgSource(name = NodeStatus.EPG_NAME, url = NodeStatus.EPG_URL))
+                EpgSourceList(epgList + EpgSource(name = NodeStatus.EPG_NAME, url = epgUrl))
+        } else if (epgList.size != Configs.epgSourceList.size) {
+            Configs.epgSourceList = EpgSourceList(epgList)
         }
     }
+
+    private fun isOwnM3u(url: String) =
+        url.startsWith("http://127.0.0.1:") && url.endsWith("/interface.m3u")
+
+    private fun isOwnEpg(url: String) =
+        url.startsWith("http://127.0.0.1:") && url.endsWith("/playback.xml")
 }

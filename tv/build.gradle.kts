@@ -41,6 +41,8 @@ android {
             )
             signingConfig = signingConfigs.getByName("release")
 
+            // 和 splits 的 include 保持一致：第三方 AAR 自带 x86/armeabi 的 so，
+            // 不挡掉的话 universal 包会白背 35MB
             ndk {
                 abiFilters.addAll(listOf("armeabi-v7a", "arm64-v8a"))
             }
@@ -86,15 +88,17 @@ android {
         }
     }
 
-    // splits {
-    //     abi {
-    //         isEnable = true
-    //         isUniversalApk = false
-    //         reset()
-    //         // noinspection ChromeOsAbiSupport
-    //         include("arm64-v8a")
-    //     }
-    // }
+    // 32/64 位分包：内嵌 Node 运行时单 ABI 就近 50MB，全量包 145MB。
+    // 同时产出 universal 包（拿来直接装、不用判断设备架构），
+    // 以及 arm64-v8a / armeabi-v7a 两个分包（体积砍掉一半以上）。
+    splits {
+        abi {
+            isEnable = true
+            isUniversalApk = true
+            reset()
+            include("armeabi-v7a", "arm64-v8a")
+        }
+    }
 }
 
 dependencies {

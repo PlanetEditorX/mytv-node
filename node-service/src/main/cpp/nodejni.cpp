@@ -7,6 +7,7 @@
 #include <pthread.h>
 #include <unistd.h>
 #include <cstdlib>
+#include <cstdio>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -21,6 +22,7 @@
 static std::vector<std::string> g_args;
 static std::string g_work_dir;
 static std::string g_data_dir;
+static int g_port = 0;
 
 // ---------------------------------------------------------------- stdout/stderr
 
@@ -81,9 +83,16 @@ static void* node_main(void*) {
     setenv("TMPDIR", (g_work_dir + "/tmp").c_str(), 1);
     // 聚合服务的数据目录（配置/缓存/生成的 m3u），与代码目录分开，升级源码不丢配置
     if (!g_data_dir.empty()) setenv("mdataDir", g_data_dir.c_str(), 1);
+    // 监听端口：同机 1905 被 Docker 版占掉时由 Kotlin 侧仲裁换成其它端口
+    if (g_port > 0) {
+        char port_buf[16];
+        snprintf(port_buf, sizeof port_buf, "%d", g_port);
+        setenv("mport", port_buf, 1);
+        LOGI("mport=%s", port_buf);
+    }
 
-    LOGI("node::Start argc=%d workDir=%s dataDir=%s",
-         (int) argv.size() - 1, g_work_dir.c_str(), g_data_dir.c_str());
+    LOGI("node::Start argc=%d workDir=%s dataDir=%s port=%d",
+         (int) argv.size() - 1, g_work_dir.c_str(), g_data_dir.c_str(), g_port);
 
     redirect_output();
     g_exit_code = node::Start((int) argv.size() - 1, argv.data());
@@ -95,10 +104,12 @@ extern "C"
 JNIEXPORT jint JNICALL
 Java_com_mytvnode_node_NodeBridge_nativeStart(JNIEnv* env, jclass /*clazz*/,
                                               jobjectArray args, jstring workDir,
-                                              jstring dataDir) {
+                                              jstring dataDir, jint port) {
     const char* work = env->GetStringUTFChars(workDir, nullptr);
     g_work_dir = work;
     env->ReleaseStringUTFChars(workDir, work);
+
+    g_port = (int) port;
 
     if (dataDir != nullptr) {
         const char* data = env->GetStringUTFChars(dataDir, nullptr);

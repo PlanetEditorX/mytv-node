@@ -496,7 +496,11 @@ object Configs {
     /** 播放器 内核 */
     var videoPlayerCore: VideoPlayerCore
         get() = VideoPlayerCore.fromValue(
-            SP.getInt(KEY.VIDEO_PLAYER_CORE.name, VideoPlayerCore.MEDIA3.value)
+            // 内置聚合服务的频道地址是本机裸 ID（/608807420），真实流要 302 之后才是 m3u8。
+            // Media3 按 URL 后缀选媒体源，认不出这种地址会当成渐进媒体解析并报
+            // 「None of the available extractors could read the stream」，
+            // 所以默认用 IJK（ffmpeg 系，自己跟随跳转、按内容识别 HLS）。
+            SP.getInt(KEY.VIDEO_PLAYER_CORE.name, VideoPlayerCore.IJK.value)
         )
         set(value) = SP.putInt(KEY.VIDEO_PLAYER_CORE.name, value.value)
 

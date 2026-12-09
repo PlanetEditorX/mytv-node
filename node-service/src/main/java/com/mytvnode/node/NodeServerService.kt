@@ -113,6 +113,11 @@ class NodeServerService : Service() {
                 val projectDir = NodeProjectInstaller.ensure(this)
                 val dataDir = NodeProjectInstaller.dataDir(this).apply { mkdirs() }
 
+                // 每次拉起前重新仲裁端口：上一轮如果是因为 EADDRINUSE 退出的，
+                // 这一步会自动让到下一个空闲端口，而不是死磕同一个
+                val port = NodePort.resolve(this, force = true)
+                NodeStatus.applyPort(port)
+
                 if (attempt == 0) {
                     NodeStatus.update(NodeStatus.State.STARTING, "正在启动聚合服务…")
                     notify("正在启动聚合服务…")
@@ -125,6 +130,7 @@ class NodeServerService : Service() {
                     arrayOf("node", "app.js"),
                     projectDir.absolutePath,
                     dataDir.absolutePath,
+                    port,
                 )
                 watcher.interrupt()
 
@@ -178,8 +184,8 @@ class NodeServerService : Service() {
                 NodeStatus.update(NodeStatus.State.RUNNING, "聚合服务运行中")
                 NodeStatus.markReady(this, true)
                 NodeStatus.restartCount = 0
-                notify("聚合服务运行中 · 端口 ${NodeStatus.PORT}")
-                Log.i(TAG, "聚合服务已就绪 :${NodeStatus.PORT}")
+                notify("聚合服务运行中 · 端口 ${NodeStatus.port}")
+                Log.i(TAG, "聚合服务已就绪 :${NodeStatus.port}")
                 return
             }
             runCatching { Thread.sleep(1500) }
@@ -191,7 +197,7 @@ class NodeServerService : Service() {
 
     private fun portOpen(): Boolean = runCatching {
         Socket().use {
-            it.connect(InetSocketAddress("127.0.0.1", NodeStatus.PORT), 1200)
+            it.connect(InetSocketAddress("127.0.0.1", NodeStatus.port), 1200)
         }
         true
     }.getOrDefault(false)

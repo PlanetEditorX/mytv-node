@@ -43,8 +43,21 @@ APK  ┌────────────────────────
 - `NodeBridge` — JNI 加载 `libnode.so`，起 16MB 栈的 pthread 跑 `node::Start`，阻塞到退出
 - `NodeProjectInstaller` — 首启解包 `assets/nodejs-project.zip` → `filesDir/node-project`，版本变了自动重解；**数据目录独立**（`filesDir/iptv-data`），升级不丢配置
 - `NodeServerService` — 独立进程 `:node` 的前台服务，退出按 1/2/4/8…60s 指数退避重启，端口探测就绪后更新通知
+- `NodePort` — **端口仲裁**：1905 被占（例如同机还跑着 Docker 版 `akiralereal/iptv`）时自动让位到 1906/1907…
 - `NodeIntegration`（tv 侧）— 自动注入 `内置聚合源（本机）` 的 M3U 与 EPG，仅当用户从未配置过源时切换默认源
 - `MainViewModel.awaitBuiltinSource()` — 首次启动时先等服务起来再拉频道，避免"加载失败"
+
+### 端口仲裁
+
+默认 1905，和上游 `akiralereal/iptv` 一致。但盒子上很可能已经有一份占着这个端口，撞了就是 `EADDRINUSE` → 无限重启 → 界面上一直转圈。
+
+`NodePort.resolve()` 的顺序：`system-config.json` 里配的端口 → 上次用过的端口 → 1905 → 向上扫到 1935 取第一个能 bind 的。结论同时写进 `filesDir/node-port.txt` 和 `system-config.json`，保证 Kotlin 侧拼出来的订阅地址（`http://127.0.0.1:<port>/interface.m3u`）和 Node 实际监听的是同一个。
+
+UI 进程用 `force=false`（有结论就沿用，避免把「正在运行的自己」误判成冲突），服务进程每次拉起用 `force=true` 重新验证。
+
+### 默认播放内核是 IJK
+
+内置服务的频道地址是本机裸 ID（`http://127.0.0.1:1905/608807420`），真实流要 302 之后才是 `.m3u8`。Media3 按 URL 后缀选媒体源，认不出这种地址会当成渐进媒体解析，报 `None of the available extractors could read the stream`。所以 `videoPlayerCore` 默认改成 **IJK**（ffmpeg 系，自己跟随跳转、按内容识别 HLS）。用户仍可在设置里切回 Media3，但播本机聚合源会失败。
 
 ## 构建
 
@@ -67,8 +80,28 @@ export ANDROID_HOME=/path/to/android-sdk   # 需要 platform 36 + build-tools 36
 - **Android 6.0 (API 23) 起**。上游 Compose UI 最低 21，但 nodejs-mobile 运行时要求 22+，且实测 23 以下风险高
 - **Android 4.x 不可行**：Compose 最低 API 21，Node 18 的运行时也不支持
 - **32/64 位都支持**：`armeabi-v7a` + `arm64-v8a`，产物分别出包
-- **TV / 手机**：`tv` 模块跑电视，`mobile` 模块跑手机，同一份代码
+- **TV / 手机**：上游 3.x 的 UI 按屏幕尺寸自适应（手机/平板/折叠/双屏/TV 五套布局），同一个 APK 都覆盖
 - **iOS / Windows**：本 APK 不覆盖。后端本身是可移植的 Node 工程，见下文
+
+## 实测记录
+
+设备：**当贝 B3 Pro（DBB3 Pro）**，Android 9 / API 28，内核 `armv7l`，`abilist=armeabi-v7a`（纯 32 位系统，只能装 v7a 包）。
+
+| 项目 | 结果 |
+|---|---|
+| 安装 | ✅ v7a 包 83MB，`install` 5 秒 |
+| 运行时 | ✅ `libnode.so` 加载正常，`:node` 进程独立运行 |
+| 首启解包 | ✅ 2495 个文件，约 300ms |
+| 首轮抓源 | ✅ 116 秒，977 个频道 |
+| M3U / EPG | ✅ `/interface.m3u` 977 条，`/playback.xml` 5.5MB |
+| App 拉订阅 | ✅ okhttp 成功拉到内置源并解析出频道列表 |
+| 播放 | ✅ IJK 拉 HLS 分片，`amlogic.hevc.decoder` 硬解 + `google.aac.decoder` |
+| 端口仲裁 | ✅ 1905 被占时自动选 1906，订阅地址同步切换 |
+
+两个实测踩到的坑（已修）：
+
+1. **UI 进程看不到 `:node` 进程的就绪标记**。`NodeStatus` 是进程内状态，主进程永远读到 `STOPPED`，会白等到超时。改成查「频道表文件已生成 + 端口可连」。
+2. **用 HTTP 轮询探测就绪会 OOM**。32 位进程堆上限 256MB，反复建连接读响应体实测 2 秒涨 24MB，一路涨到 256MB 崩溃。改成读文件 + 一次 TCP 连接，并给 App 开了 `largeHeap`。
 
 ## 关于 iOS / Windows
 

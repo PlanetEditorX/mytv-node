@@ -37,6 +37,12 @@ internal object NodeBridge {
      * @param args node 命令行，例如 ["node", "app.js"]
      * @param workDir 工作目录（聚合服务源码所在目录，process.cwd() 即此）
      * @param dataDir 数据目录，通过 mdataDir 环境变量传给服务
+     * @param port 监听端口，通过 mport 环境变量传给服务（system-config.json 没写 port 时生效）
      */
-    external fun nativeStart(args: Array<String>, workDir: String, dataDir: String): Int
+    external fun nativeStart(
+        args: Array<String>,
+        workDir: String,
+        dataDir: String,
+        port: Int,
+    ): Int
 }

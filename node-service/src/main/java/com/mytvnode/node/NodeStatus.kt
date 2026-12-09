@@ -9,17 +9,32 @@ import android.os.Build
  */
 object NodeStatus {
 
-    /** 聚合服务监听端口，和 akiralereal/iptv 默认一致 */
-    const val PORT = 1905
+    /** 默认端口，和 akiralereal/iptv 保持一致 */
+    const val DEFAULT_PORT = NodePort.DEFAULT
+
+    /**
+     * 聚合服务实际监听端口。
+     *
+     * 不是常量：同机已有服务（例如 Docker 版 akiralereal/iptv）占着 1905 时会自动让位，
+     * 由 [NodePort.resolve] 在启动时决定，UI 进程与服务进程读到的是同一个值。
+     */
+    @Volatile
+    var port: Int = DEFAULT_PORT
+        private set
 
     /** 直播源（M3U） */
-    const val M3U_URL = "http://127.0.0.1:$PORT/interface.m3u"
+    val M3U_URL: String get() = "http://127.0.0.1:$port/interface.m3u"
 
     /** 聚合节目单（XMLTV） */
-    const val EPG_URL = "http://127.0.0.1:$PORT/playback.xml"
+    val EPG_URL: String get() = "http://127.0.0.1:$port/playback.xml"
 
     /** 管理后台 */
-    const val ADMIN_URL = "http://127.0.0.1:$PORT/admin"
+    val ADMIN_URL: String get() = "http://127.0.0.1:$port/admin"
+
+    /** 由 [NodePort.resolve] 调用，UI 侧不要直接改 */
+    fun applyPort(value: Int) {
+        port = value
+    }
 
     const val SOURCE_NAME = "内置聚合源（本机）"
     const val EPG_NAME = "内置节目单（本机）"
