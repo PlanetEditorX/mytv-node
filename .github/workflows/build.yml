@@ -50,9 +50,10 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      # 不跑 android-actions/setup-android：ubuntu-latest 已迁到 26.04，
-      # v3 会去装被移除的 tools 包直接失败（v4 可用，但 runner 本来就预装 SDK）。
-      # 需要的组件由下面这条 sdkmanager 显式装齐。
+      # v3 在 Ubuntu 26.04 上会装已废弃的 tools 包而失败；v4 已跳过并支持 Node 24。
+      # 它同时把 sdkmanager 加入 PATH，否则下一步「安装 SDK / NDK」会 command not found。
+      - uses: android-actions/setup-android@v4
+
       - name: 安装 SDK / NDK
         run: |
           sdkmanager --install \
