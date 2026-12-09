@@ -1,0 +1,142 @@
+name: upstream-watch
+
+on:
+  schedule:
+    # 每 6 小时检查一次上游 release（避开整点）
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "强制同步的上游 tag（留空则查最新 release）"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: upstream-watch
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 读取当前钉住的上游 tag
+        id: pinned
+        run: |
+          set -euo pipefail
+          CUR="$(python3 -c "import json; print(json.load(open('third_party/UPSTREAM.json', encoding='utf-8'))['tag'])")"
+          echo "tag=$CUR" >> "$GITHUB_OUTPUT"
+          echo "当前钉住：$CUR"
+
+      - name: 查询上游最新 release
+        id: latest
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          FORCE_TAG: ${{ github.event.inputs.tag || '' }}
+        run: |
+          set -euo pipefail
+          if [ -n "$FORCE_TAG" ]; then
+            NEW="$FORCE_TAG"
+            echo "手动指定：$NEW"
+          else
+            curl -fsSL \
+              -H "Authorization: Bearer $GITHUB_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              https://api.github.com/repos/akiralereal/iptv/releases/latest \
+              -o /tmp/upstream-release.json
+            NEW="$(python3 -c "import json; print(json.load(open('/tmp/upstream-release.json', encoding='utf-8'))['tag_name'])")"
+            echo "上游最新：$NEW"
+          fi
+          echo "tag=$NEW" >> "$GITHUB_OUTPUT"
+
+      - name: 判断是否需要同步
+        id: decision
+        env:
+          CUR: ${{ steps.pinned.outputs.tag }}
+          NEW: ${{ steps.latest.outputs.tag }}
+        run: |
+          set -euo pipefail
+          # 用 sort -V 做版本比较：NEW 不比 CUR 新就跳过（允许手动指定回退测试）
+          if [ "$CUR" = "$NEW" ]; then
+            echo "已是最新：$CUR，跳过"
+            echo "sync=no" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ -z "${{ github.event.inputs.tag || '' }}" ] \
+             && [ "$(printf '%s\n%s\n' "$CUR" "$NEW" | sort -V | tail -n 1)" = "$CUR" ]; then
+            echo "上游最新 $NEW 不比当前 $CUR 新，跳过"
+            echo "sync=no" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "sync=yes" >> "$GITHUB_OUTPUT"
+
+      - name: 同步上游并重放 Android 补丁
+        if: steps.decision.outputs.sync == 'yes'
+        env:
+          NEW: ${{ steps.latest.outputs.tag }}
+        run: bash scripts/sync-upstream.sh "$NEW"
+
+      - name: 校验内置服务补丁
+        if: steps.decision.outputs.sync == 'yes'
+        run: |
+          set -euo pipefail
+          D=third_party/iptv-project
+          python3 -c "import json; d=json.load(open('third_party/UPSTREAM.json')); print('pinned upstream:', d['tag'], '/', d['version'], '/', d.get('commit'))"
+
+          test -f "$D/app.js" || { echo "::error::缺 app.js"; exit 1; }
+          test -f "$D/bootstrap.mjs" || { echo "::error::缺 bootstrap.mjs —— 垫片没重放，编出来的包内置服务在真机上必崩"; exit 1; }
+          test -d "$D/node_modules" || { echo "::error::缺 node_modules —— 运行时没有 npm"; exit 1; }
+
+          LEAK=$(grep -rlE '\\p\{[A-Za-z]' "$D" --include='*.js' --include='*.mjs' --exclude-dir=node_modules | grep -v '/bootstrap\.mjs$' | tr '\n' ' ' || true)
+          if [ -n "${LEAK// /}" ]; then
+            echo "::error::仍有未改写的 \\p{...}（compat 没跑全）：$LEAK"
+            exit 1
+          fi
+          echo "补丁校验通过：入口垫片在、Unicode 正则已改写、依赖就位"
+
+      - name: 计算下一个 App tag
+        if: steps.decision.outputs.sync == 'yes'
+        id: apptag
+        run: |
+          set -euo pipefail
+          LAST="$(git tag --list 'v1.0.[0-9]*' --sort=-v:refname | head -n 1 || true)"
+          if [ -z "$LAST" ]; then
+            NEXT="v1.0.1"
+          else
+            PATCH="${LAST##*.}"
+            NEXT="v1.0.$((10#$PATCH + 1))"
+          fi
+          while git rev-parse -q --verify "refs/tags/$NEXT" >/dev/null; do
+            PATCH="${NEXT##*.}"
+            NEXT="v1.0.$((10#$PATCH + 1))"
+          done
+          echo "tag=$NEXT" >> "$GITHUB_OUTPUT"
+          echo "下一个 App tag：$NEXT"
+
+      - name: 提交并推送 pin，然后打 tag 触发发版
+        if: steps.decision.outputs.sync == 'yes'
+        env:
+          NEW: ${{ steps.latest.outputs.tag }}
+          NEXT: ${{ steps.apptag.outputs.tag }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add third_party/UPSTREAM.json third_party/iptv-project
+          if git diff --cached --quiet; then
+            echo "::error::同步后没有检测到任何改动，终止，避免空 tag"
+            exit 1
+          fi
+          git commit -m "chore: 自动同步上游 $NEW → $NEXT"
+          git push origin HEAD:main
+          git tag -a "$NEXT" -m "mytv-node $NEXT（内置上游 $NEW，自动同步）"
+          git push origin "$NEXT"
+          echo "已推送 $NEXT，build.yml 会接着构建并发布 Release"
