@@ -1,10 +1,5 @@
 package top.yogiczy.mytv.core.data.utils
 
-import top.yogiczy.mytv.core.data.entities.epgsource.EpgSource
-import top.yogiczy.mytv.core.data.entities.epgsource.EpgSourceList
-import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSource
-import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSourceList
-
 /**
  * 常量
  */
@@ -26,33 +21,9 @@ object Constants {
     const val GROUP_TELEGRAM = "https://t.me/mytv_android" // 上游社群，保留致谢
 
     /**
-     * 直播源
-     */
-    val IPTV_SOURCE_LIST = IptvSourceList(
-        listOf(
-            IptvSource(
-                name = "无效占位订阅源",
-                url = "http://1.2.3.4/live.m3u",
-            ),
-        )
-    )
-
-    /**
      * 直播源缓存时间（毫秒）
      */
     const val IPTV_SOURCE_CACHE_TIME = 1000 * 60 * 60 * 24L // 24小时
-
-    /**
-     * 节目单来源
-     */
-    val EPG_SOURCE_LIST = EpgSourceList(
-        listOf(
-            EpgSource(
-                name = "默认节目单 fanmingming",
-                url = "https://live.fanmingming.com/e.xml",
-            ),
-        )
-    )
 
     /**
      * 节目单刷新时间阈值（小时）
