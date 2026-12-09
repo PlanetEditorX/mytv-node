@@ -30,9 +30,14 @@ internal object NodeProjectInstaller {
         val dataDir = dataDir(context)
         dataDir.mkdirs()
 
+        // 指纹必须能区分「同一个 versionName 的两次构建」。只取 versionName 的话，
+        // 每次编译它都是 1.0.0，覆盖安装后会被判定为「已是最新」而跳过解包，
+        // 结果设备上永远跑着首次安装时那版聚合服务代码。
+        // 用 lastUpdateTime 兜住：每次安装 APK 都会变，重启不变。
         val versionTag = runCatching {
             @Suppress("DEPRECATION")
-            context.packageManager.getPackageInfo(context.packageName, 0).versionName
+            val pi = context.packageManager.getPackageInfo(context.packageName, 0)
+            "${pi.versionName}@${pi.lastUpdateTime}"
         }.getOrNull() ?: "unknown"
 
         val marker = File(dir, MARKER)

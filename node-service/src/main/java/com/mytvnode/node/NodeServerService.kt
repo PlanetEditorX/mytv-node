@@ -13,6 +13,7 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import java.io.File
 import java.net.HttpURLConnection
 import java.net.InetSocketAddress
 import java.net.Socket
@@ -137,8 +138,13 @@ class NodeServerService : Service() {
                 // 就绪探测与 node 主循环并行
                 val watcher = Thread({ watchReadiness() }, "iptv-node-watch").also { it.start() }
 
+                // 入口走 bootstrap.mjs 而不是 app.js：libnode 没有编译 ICU，Intl 与
+                // TextDecoder 的 fatal/GBK 行为都和线上 Node 不一样，上游有几个模块依赖这两处。
+                // bootstrap.mjs 补完垫片后 await import('./app.js')，载荷不变。
+                // 以前这里写的是 app.js，垫片一直没接上——缺 Intl 的模块只能各自失败降级。
+                val entry = if (File(projectDir, "bootstrap.mjs").isFile) "bootstrap.mjs" else "app.js"
                 val code = NodeBridge.nativeStart(
-                    arrayOf("node", "app.js"),
+                    arrayOf("node", entry),
                     projectDir.absolutePath,
                     dataDir.absolutePath,
                     port,
