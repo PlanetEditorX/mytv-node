@@ -357,7 +357,7 @@ Kotlin 的块注释**支持嵌套**。KDoc 里写 `` `/api/*` `` 会开一个内
 | 场景 | 操作 | logcat |
 |---|---|---|
 | 未配置 | 清空后冷启动 | **0 条**更新相关日志——既没请求也没报错 |
-| 目录形式 | `updateReleaseBaseUrl = http://192.168.1.190:9/`（故意用死端口） | `开始检查更新（stable）` → `获取最新发行版: http://192.168.1.190:9/tv-stable.json` → `ConnectException`（符合预期，末尾斜杠被 trim 掉了） |
+| 目录形式 | `updateReleaseBaseUrl = http://<构建机>:9/`（故意用死端口） | `开始检查更新（stable）` → `获取最新发行版: http://<构建机>:9/tv-stable.json` → `ConnectException`（符合预期，末尾斜杠被 trim 掉了） |
 | 直链形式 | `= https://api.github.com/repos/akiralereal/iptv/releases/latest` | `获取最新发行版: https://api.github.com/repos/akiralereal/iptv/releases/latest`（**原样**，没拼通道后缀） |
 | 解析成功 | 同上 | `最新版本: 5.14.0` |
 

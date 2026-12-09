@@ -163,7 +163,7 @@ elif [[ $REUSE_NM -eq 0 ]]; then
   echo "    正在 npm install（跳过 puppeteer 的 Chromium）"
   ( cd "$DEST" && PUPPETEER_SKIP_DOWNLOAD=1 PUPPETEER_SKIP_CHROMIUM_DOWNLOAD=1 \
       npm install --omit=dev --no-audit --no-fund >/dev/null 2>&1 ) \
-    || echo "    !! npm install 失败，请在构建机（192.168.1.190）上重跑"
+    || echo "    !! npm install 失败，请在构建机上重跑"
 fi
 
 echo "==> [6/6] 记录版本"
@@ -192,5 +192,5 @@ PY
 echo
 echo "完成：$TAG (v$UP_VER)"
 echo "下一步：重新编译并装机"
-echo "  ssh root@192.168.1.190 'cd /root/build/mytv-node && KEYSTORE=keystore.jks KEYSTORE_PASSWORD=mytvnode123 KEY_ALIAS=mytv KEY_PASSWORD=mytvnode123 taskset -c 0-3 nice -n 19 ./gradlew :tv:assembleOriginalRelease'"
+echo "  ssh root@<构建机> 'cd <构建目录> && KEYSTORE=keystore.jks KEYSTORE_PASSWORD=\$KEYSTORE_PASSWORD KEY_ALIAS=\$KEY_ALIAS KEY_PASSWORD=\$KEY_PASSWORD taskset -c 0-3 nice -n 19 ./gradlew :tv:assembleOriginalRelease'"
 echo "回滚： 把 third_party/.iptv-prev-* 改回 third_party/iptv-project 即可（旧备份不自动删除）"
