@@ -39,7 +39,7 @@ if [[ -z "$TAG" ]]; then
 fi
 
 need() { command -v "$1" >/dev/null 2>&1 || { echo "缺少依赖：$1"; exit 1; }; }
-need curl; need tar; need "$PY"
+need curl; need tar; need git; need "$PY"
 
 # 不用 mktemp：Git-bash 的 mktemp 会返回 C:/… 盘符路径，MSYS 版 tar 会把它当成远程主机
 # （报 "Cannot connect to C: resolve failed"）。放在工程内最稳。
@@ -47,14 +47,32 @@ WORK="$ROOT/.sync-tmp"
 mkdir -p "$WORK"
 
 echo "==> [1/6] 下载 $REPO @ $TAG"
-curl -fsSL --retry 3 -m 300 "https://api.github.com/repos/$REPO/tarball/$TAG" -o "$WORK/src.tar.gz"
+# 不要用 api.github.com/repos/<repo>/tarball/<tag>：那个端点计入 API 限流
+# （未认证 60 次/小时/IP），CI 与 Actions 的共享出口 IP 很容易被打成 403。
+# codeload 是同一份内容、不限流；第二个地址是常规 archive 跳转。
+GOT=0
+for u in \
+  "https://codeload.github.com/$REPO/tar.gz/refs/tags/$TAG" \
+  "https://github.com/$REPO/archive/refs/tags/$TAG.tar.gz"
+do
+  rm -f "$WORK/src.tar.gz"
+  if curl -fsSL --retry 3 -m 300 "$u" -o "$WORK/src.tar.gz" \
+     && tar -tzf "$WORK/src.tar.gz" >/dev/null 2>&1; then
+    GOT=1
+    break
+  fi
+  echo "    该地址下载失败，换下一个"
+done
+[[ $GOT -eq 1 ]] || { echo "下载 $TAG 失败：tag 不存在或网络不通"; exit 1; }
+
 SRC="$WORK/src"
 mkdir -p "$SRC"
 tar -xzf "$WORK/src.tar.gz" -C "$SRC" --strip-components=1
 
 UP_VER="$("$PY" -c "import json,sys;print(json.load(open(sys.argv[1],encoding='utf-8'))['version'])" "$SRC/package.json")"
-COMMIT="$(curl -fsSL -m 20 "https://api.github.com/repos/$REPO/commits/$TAG" 2>/dev/null \
-          | "$PY" -c "import json,sys;print(json.load(sys.stdin).get('sha','')[:12])" 2>/dev/null || true)"
+# commit 走 ls-remote 而不是 GitHub API：同样能钉死，且不消耗 API 配额
+COMMIT="$(git ls-remote "https://github.com/$REPO" "refs/tags/$TAG^{}" 2>/dev/null | cut -c1-12 || true)"
+[[ -n "$COMMIT" ]] || COMMIT="$(git ls-remote "https://github.com/$REPO" "refs/tags/$TAG" 2>/dev/null | cut -c1-12 || true)"
 echo "    上游版本 $UP_VER  commit ${COMMIT:-未知}"
 
 echo "==> [2/6] 筛出 App 需要的内容（Docker / 台标仓库 / 测试脚本 / 文档都不带）"

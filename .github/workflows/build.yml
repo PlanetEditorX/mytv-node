@@ -23,8 +23,27 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: 准备 Node 运行时与聚合服务
+      - name: 准备 Node 运行时与聚合服务（钉 tag + 重放补丁）
         run: bash scripts/fetch-deps.sh
+
+      # 这一步是历史事故的直接产物：CI 早年拉上游 main、不打补丁，编出的包
+      # 编译通过但内置服务上机即崩。编译前必须先确认补丁真的在产物里。
+      - name: 校验内置服务已带 Android 补丁
+        run: |
+          set -euo pipefail
+          D=third_party/iptv-project
+          python3 -c "import json; d=json.load(open('third_party/UPSTREAM.json')); print('pinned upstream:', d['tag'], '/', d['version'], '/', d.get('commit'))"
+
+          test -f "$D/app.js" || { echo "::error::缺 app.js"; exit 1; }
+          test -f "$D/bootstrap.mjs" || { echo "::error::缺 bootstrap.mjs —— 垫片没重放，编出来的包内置服务在真机上必崩"; exit 1; }
+          test -d "$D/node_modules" || { echo "::error::缺 node_modules —— 运行时没有 npm"; exit 1; }
+
+          LEAK=$(grep -rlE '\\p\{[A-Za-z]' "$D" --include='*.js' --include='*.mjs' --exclude-dir=node_modules | grep -v '/bootstrap\.mjs$' | tr '\n' ' ' || true)
+          if [ -n "${LEAK// /}" ]; then
+            echo "::error::仍有未改写的 \\p{...}（compat 没跑全）：$LEAK"
+            exit 1
+          fi
+          echo "补丁校验通过：入口垫片在、Unicode 正则已改写、依赖就位"
 
       - uses: actions/setup-java@v4
         with:

@@ -2,7 +2,7 @@
   "repo": "https://github.com/akiralereal/iptv",
   "tag": "v5.14.0",
   "version": "5.14.0",
-  "commit": null,
+  "commit": "d8be3ba4718c",
   "syncedAt": "2026-12-09T16:37:57+08:00",
   "jsFiles": 385,
   "patches": [
