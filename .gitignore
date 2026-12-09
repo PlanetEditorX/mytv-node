@@ -26,3 +26,7 @@ third_party/*.zip
 # OS
 .DS_Store
 Thumbs.db
+
+# 上游同步时的上一版备份（体积大，不入库）
+third_party/.iptv-prev*/
+.sync-tmp/
