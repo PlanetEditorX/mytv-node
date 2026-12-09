@@ -17,6 +17,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.mytvnode.node.NodePlaylistRules
+import com.mytvnode.node.NodeRuntime
 import com.mytvnode.node.NodeStatus
 import top.yogiczy.mytv.core.data.entities.channel.ChannelFavoriteList
 import top.yogiczy.mytv.core.data.entities.channel.ChannelGroupList
@@ -51,6 +53,19 @@ class MainViewModel : ViewModel() {
 
     private val _uiState = MutableStateFlow<MainUiState>(MainUiState.Loading())
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
+
+    /**
+     * 「隐藏规则生效」的一次性提示。
+     *
+     * 聚合源首轮抓完四五百条，规则一挂上去只剩两百多个台，用户第一反应是「坏了」。
+     * 这里把「少了多少、为什么少」摊开讲一次；同一条规则只提一次，规则条数变了才再提。
+     */
+    private val _nodeRuleHint = MutableStateFlow<String?>(null)
+    val nodeRuleHint: StateFlow<String?> = _nodeRuleHint.asStateFlow()
+
+    fun consumeNodeRuleHint() {
+        _nodeRuleHint.value = null
+    }
 
     private var _lastJob: Job? = null
 
@@ -99,14 +114,46 @@ class MainViewModel : ViewModel() {
             // 服务进程可能刚换了端口，每轮重对齐一次（没变化时只是一次小文件读）
             runCatching { NodeIntegration.refreshSources() }
             // 文案没变就不重建状态对象，避免等待期间无意义的重组
-            val text = if (waitedMs < 15_000) "正在启动内置聚合服务…"
-            else "内置聚合服务首次抓源中，约 2 分钟…"
+            val text = builtinWaitingText(waitedMs.toLong())
             if (text != lastText) {
                 lastText = text
                 _uiState.value = MainUiState.Loading(text)
             }
             delay(2000)
             waitedMs += 2000
+        }
+    }
+
+    /**
+     * 首轮抓源的等待文案。
+     *
+     * 原来是「内置聚合服务首次抓源中，约 2 分钟…」一路到底——用户看不出是在抓源、
+     * 卡死，还是压根起不来。服务现在会上报进度，这里直接翻译成一句话。
+     */
+    private suspend fun builtinWaitingText(waitedMs: Long): String {
+        val progress = withContext(Dispatchers.IO) {
+            runCatching { NodeRuntime.readProgress() }.getOrNull()
+        }
+
+        if (progress != null && progress.isFailed) {
+            return "内置聚合服务抓源失败：${progress.detail.ifBlank { "详见运行日志" }}"
+        }
+
+        if (progress == null || progress.stage == "boot") {
+            return if (waitedMs < 15_000) "正在启动内置聚合服务…"
+            else "内置聚合服务首次抓源中，约 2 分钟…"
+        }
+
+        val roundSec = progress.roundElapsedMs() / 1000
+        return when (progress.stage) {
+            "fetch" -> "抓取直播源：${progress.detail.ifBlank { "网络抓取中" }}（已 ${roundSec} 秒）"
+            "build" -> buildString {
+                append("生成播放列表")
+                if (progress.groups > 0) append("：${progress.groups} 个分组")
+                append("（已 ${roundSec} 秒）")
+            }
+            "ready" -> "播放列表已生成，正在加载…"
+            else -> progress.detail.ifBlank { "正在启动内置聚合服务…" }
         }
     }
 
@@ -177,10 +224,40 @@ class MainViewModel : ViewModel() {
                             .withMetadata()
                     }
                 )
+                emitNodeRuleHint(visibleGroupList.channelList.size)
                 visibleGroupList
             }
             .map { refreshChannelFavoriteList(Configs.iptvSourceCurrent, it) }
             .collect()
+    }
+
+    /**
+     * 抓源完成时说明一句「频道为什么变少了」。
+     *
+     * 只在用内置聚合源、确实配了隐藏规则、且规则条数跟上次提示过的不一样时才提。
+     * 条数没变就不重复念——每次开机都弹一遍等于没弹。
+     *
+     * @param shownCount 界面上实际显示的频道数（已过隐藏规则 / 相似合并 / 本 App 自己的隐藏）
+     */
+    private suspend fun emitNodeRuleHint(shownCount: Int) {
+        if (Configs.iptvSourceCurrent.url != NodeStatus.M3U_URL) return
+
+        val hint = withContext(Dispatchers.IO) {
+            runCatching {
+                val rules = NodePlaylistRules.readCounts()
+                if (rules.isEmpty) return@runCatching null
+                if (rules.signature == NodePlaylistRules.lastHintedSignature()) return@runCatching null
+
+                val raw = NodeRuntime.countChannels()
+                NodePlaylistRules.markHinted(rules.signature)
+
+                val head = if (raw > shownCount) "原始清单 $raw 条，显示 $shownCount 个频道"
+                else "显示 $shownCount 个频道"
+                "$head · 隐藏规则已应用：${rules.describe()}"
+            }.getOrNull()
+        }
+
+        if (hint != null) _nodeRuleHint.value = hint
     }
 
     /**

@@ -47,7 +47,7 @@
 | 项 | 值 |
 |---|---|
 | Node.js | 18.20.4（nodejs-mobile 预编译，已 EOL，不接收安全更新） |
-| 聚合服务 | akiralereal/iptv v5.2.0 上下（随 `scripts/fetch-deps.sh` 的 ref 走） |
+| 聚合服务 | akiralereal/iptv v5.14.0（版本与补丁清单见 `third_party/UPSTREAM.json`，用 `scripts/sync-upstream.sh` 升级） |
 | 端口 | 1905（与 Docker 版一致，可在服务配置里改） |
 | 数据目录 | `filesDir/iptv-data`（`mdataDir` 环境变量） |
 | 不可用能力 | puppeteer/Chromium 相关抓取、`python3`/`ffmpeg` CLI 依赖的功能 |

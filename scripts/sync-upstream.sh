@@ -162,7 +162,7 @@ data = {
     'jsFiles': js,
     'patches': [
         'scripts/android-compat.py：Unicode 属性正则改为显式范围（libnode 无 ICU）',
-        'patches/bootstrap.mjs：Intl / TextDecoder 垫片，作为 node 入口再 import app.js',
+        'patches/bootstrap.mjs：Intl / TextDecoder 垫片 + 抓源进度上报（hook stdout → node-progress.txt），作为 node 入口再 import app.js',
         'package.json：裁掉 scripts 段，name 改 iptv-local',
     ],
     'note': 'node 入口必须是 bootstrap.mjs；NodeServerService.nativeStart 的 args 别写回 app.js',

@@ -33,7 +33,7 @@ APK  ┌────────────────────────
 
 | 层 | 内容 | 说明 |
 |---|---|---|
-| `tv/`, `mobile/` | Compose UI、播放器（Media3 / IJK / GSY） | 继承自上游，未改动播放链路 |
+| `tv/`, `mobile/` | Compose UI、播放器（Media3 / IJK） | 继承自上游，未改动播放链路 |
 | `node-service/` | **本项目新增** | JNI 桥 + 服务 + 源码解包 + 就绪探测 |
 | `third_party/nodejs-mobile` | `libnode.so`（arm64-v8a / armeabi-v7a） | 构建前由脚本拉取，不进仓库 |
 | `third_party/iptv-project` | akiralereal/iptv 源码 + node_modules | 构建前由脚本拉取，打包进 `assets/nodejs-project.zip` |
@@ -45,9 +45,41 @@ APK  ┌────────────────────────
 - `NodeServerService` — 独立进程 `:node` 的前台服务，退出按 1/2/4/8…60s 指数退避重启，端口探测就绪后更新通知
 - `NodePort` — **端口仲裁**：1905 被占（例如同机还跑着 Docker 版 `akiralereal/iptv`）时自动让位到 1906/1907…
 - `NodeIntegration`（tv 侧）— 自动注入 `内置聚合源（本机）` 的 M3U 与 EPG，仅当用户从未配置过源时切换默认源；首次启动把节目单从外网默认源切到内置 `playback.xml`（一次性标记，之后不覆盖用户选择）
-- `NodeRuntime` — 服务进程把状态/端口/启动时间/重启次数落到 `iptv-data/node-runtime.txt`，UI 进程读它，配上「聚合服务状态」页
-- `MainViewModel.awaitBuiltinSource()` — 首次启动时先等服务起来再拉频道，避免"加载失败"
+- `NodeRuntime` — 服务进程把状态/端口/启动时间/重启次数落到 `iptv-data/node-runtime.txt`，UI 进程读它，配上「聚合服务状态」页；抓源进度另写 `node-progress.txt`（见下）
+- `NodePlaylistRules` — 只读统计 `my-playlist-config.json` 里各类隐藏规则的条数，用来解释「频道为什么变少了」
+- `MainViewModel.awaitBuiltinSource()` — 首次启动时先等服务起来再拉频道，避免"加载失败"；等待文案跟着抓源进度走
 - `MainViewModel.hideChannels()` — 按名称隐藏频道（`=精确名` / `re:正则` / 关键词包含），设置页勾选即生效
+
+### 抓源进度
+
+首轮抓源要 100～200 秒，之前界面上只有「启动中（首次抓源约 2 分钟）」，用户分不清是在抓源、卡死、还是没起来。
+
+上游的进度其实都打在日志里，但 nodejs-mobile 把 stdout 直接送进 logcat，UI 进程读不到、也不该去读。所以 `bootstrap.mjs` 在 JS 层掐了一道 `process.stdout.write`，只按已知里程碑翻译成几个字段，**原子落盘**（tmp + rename）到 `iptv-data/node-progress.txt`：
+
+| 字段 | 来源日志 | 用途 |
+|---|---|---|
+| `stage` | `开始更新电视频道...（启动模式）` / `电视频道-获取成功` / `电视频道更新完成！` | `boot → fetch → build → ready`，阶段只许往前 |
+| `detail` | `更新外部源: xx` / `抓取模块 xx 更新中` / `分组:xx 更新完成！` / `咪咕取流` | 「正在抓哪个源」「已生成几个分组」 |
+| `group` | `分组:x 更新完成！` 累计 | 生成阶段的进度条感 |
+| `durationSec` | `电视频道更新耗时: N 秒` | 上一轮完整更新的耗时 |
+
+上游 `app.js` 一行不改——读的是它的日志文本，不是它的代码。上游哪天加了新日志只是少一个粒度，不会出错；匹配不上就停在上一阶段，绝不会误报「已就绪」。上一轮残留的进度文件由 `NodeServerService` 在拉起 node 前删掉，避免 UI 读到「已就绪」的陈旧快照。
+
+消费方两处：「聚合服务状态」页（阶段 + 正在抓什么 + 已耗时 + 已生成分组，未就绪时每 1.5 秒自刷），以及首屏加载文案（`抓取直播源：咪咕视频（已 47 秒）` 这种）。
+
+### 隐藏规则提示
+
+聚合源首轮抓完四五百条，隐藏规则一挂上去界面只剩两百多个台，用户第一反应是「坏了」。实际是配置在按预期生效，但这个事实只写在管理台里。
+
+`NodePlaylistRules` 只读 `my-playlist-config.json`，把四类规则条数摊开：`deletedGroups` / `hiddenChannels` / `hiddenRules` / `disabledSources`（`keepRules` 只在勾了 `keepRuleSources` 时才算，因为上游此时才生效）。
+
+两处呈现：
+
+- 首屏加载完成后弹一次 Snackbar：`原始清单 812 条，显示 269 个频道 · 隐藏规则已应用：删除 36 个分组、隐藏 605 个频道、名字屏蔽 28 条`。**同一条规则只弹一次**——签名（各条数拼接）存进 `node_playlist_rules` 偏好，条数变了才再弹；每次开机都念一遍等于没念
+- 「聚合服务状态」页常驻一行「隐藏规则」，随时可查，副标题说明去管理台「已隐藏」恢复
+
+「原始清单」数的是 `interface.txt`（规则生效**前**），「显示」数的是 App 解析出来的最终频道数（已过隐藏规则、相似合并、本 App 自己的隐藏）。两个数字分开报，不把差额全算在规则头上。
+
 
 ### 端口仲裁
 

@@ -9,6 +9,219 @@
 // 不改上游 app.js 一行——它最后 await import 上游入口，载荷与线上服务器一致。
 // 若改动了启动参数而没同步改这里，垫片会悄悄失效（历史上前端就踩过：args 写的是 app.js）。
 
+// —— 抓源进度上报 ——
+//
+// 冷启动一轮抓源要 100～200 秒，界面上只有「启动中…」时，用户分不清是在抓源、卡死、
+// 还是根本起不来。上游的进度其实都打在 stdout 的日志行里
+// （`开始更新电视频道...（启动模式）` / `更新外部源: xx` / `分组:xx 更新完成！` / `电视频道更新耗时: N秒`），
+// 而 nodejs-mobile 把 stdout 直接送进 logcat，UI 进程读不到、也不该去读。
+//
+// 这里在 JS 层掐一道 stdout/stderr：只按已知里程碑翻译成几个字段，原子落盘到
+// 数据目录的 node-progress.txt（tmp + rename，避免 UI 读到半截）。上游 app.js 一行不改，
+// 上游哪天加了新日志也只是少一个粒度，不会出错。
+{
+  const fs = await import('node:fs')
+  const pathMod = await import('node:path')
+
+  const dataDir = process.env.mdataDir || process.env.DATA_DIR || process.cwd()
+  const PROGRESS_FILE = pathMod.join(dataDir, 'node-progress.txt')
+  const PROGRESS_TMP = PROGRESS_FILE + '.tmp'
+
+  // 阶段只许往前：boot → fetch → build → ready。抓完列表后上游还会在后台重抓内置源、
+  // 重新生成一次列表，那些日志不该把界面打回「抓源中」。
+  const STAGE_ORDER = { boot: 0, fetch: 1, build: 2, ready: 3, fail: 9 }
+
+  const state = {
+    stage: 'boot',
+    detail: '正在启动聚合服务',
+    group: 0,          // 本轮已生成的分组数
+    groupName: '',     // 最近一个分组名
+    channels: 0,       // 最近一次汇总的频道数（只有部分日志带这个数）
+    durationSec: 0,    // 最近一轮完整更新的耗时
+    bootAt: Date.now(),// 本进程启动时间
+    roundAt: Date.now(),// 本轮抓源开始时间
+    stageAt: Date.now(),// 进入当前阶段的时间
+    updatedAt: 0,
+  }
+
+  let dirty = true
+
+  function flush() {
+    if (!dirty) return
+    dirty = false
+    state.updatedAt = Date.now()
+    const body = Object.keys(state)
+      .map(key => `${key}=${String(state[key]).replace(/[\r\n]+/g, ' ')}\n`)
+      .join('')
+    try {
+      fs.writeFileSync(PROGRESS_TMP, body)
+      fs.renameSync(PROGRESS_TMP, PROGRESS_FILE)
+    } catch {
+      // 数据目录只读 / 盘满：进度上报失败绝不能影响服务本身
+    }
+  }
+  flush()
+
+  function apply(patch) {
+    let changed = false
+    for (const key of Object.keys(patch)) {
+      if (state[key] !== patch[key]) {
+        state[key] = patch[key]
+        changed = true
+      }
+    }
+    if (changed) {
+      dirty = true
+      flush()
+    }
+  }
+
+  function enterStage(stage, detail) {
+    if (stage !== 'fail' && STAGE_ORDER[stage] < STAGE_ORDER[state.stage]) {
+      // 已到更后面的阶段：只更新 detail，不回退阶段
+      if (state.detail !== detail) apply({ detail })
+      return
+    }
+    if (state.stage === stage) {
+      if (state.detail !== detail) apply({ detail })
+      return
+    }
+    apply({ stage, detail, stageAt: Date.now() })
+  }
+
+  function beginRound(detail) {
+    state.roundAt = Date.now()
+    state.group = 0
+    state.groupName = ''
+    state.channels = 0
+    enterStage('fetch', detail)
+    dirty = true
+    flush()
+  }
+
+  /** 一行日志 → 进度；只认里程碑，其它行原样放过 */
+  function tap(rawLine) {
+    const text = String(rawLine)
+      .replace(/\u001b\[[0-9;]*m/g, '')  // 去掉颜色转义
+      .trim()
+    if (!text) return
+
+    // 去掉上游加的时间戳前缀。别写成固定的 `[yyyy-MM-dd HH:mm:ss]`：这个构建里
+    // utils/time.js 的毫秒分隔符是冒号（`[2026-12-09 23:44:41:090]`），按固定格式匹配
+    // 会一条都匹配不上，进度永远停在 boot。
+    return tapText(text.replace(/^\[[^\]]*\]\s*/, ''))
+  }
+
+  function tapText(text) {
+    if (!text) return
+    let m
+
+    // 启动模式整轮开始（蓝字，带后缀）——这是最长的抓源阶段
+    if (text.startsWith('开始更新电视频道...（启动模式）')) {
+      beginRound('抓取直播源')
+      return
+    }
+
+    // 蓝字无后缀那条是「生成播放列表」阶段的开始（在 interface.txt.bak 打开之后）。
+    // 首份列表出来之后上游还会在后台重生成一次，那时阶段已经是 ready，只换个说法。
+    if (/^开始更新电视频道\.\.\.$/.test(text)) {
+      const alreadyReady = STAGE_ORDER[state.stage] >= STAGE_ORDER.ready
+      if (!alreadyReady) {
+        state.group = 0
+        state.groupName = ''
+      }
+      enterStage('build', alreadyReady ? '后台更新播放列表' : '生成播放列表')
+      dirty = true
+      flush()
+      return
+    }
+
+    if (text.includes('重新生成播放列表')) {
+      enterStage(state.stage, '后台更新播放列表')
+      return
+    }
+
+    if (text.startsWith('启动模式：检查需要更新的外部源')) {
+      enterStage('fetch', '检查需要更新的外部源')
+      return
+    }
+    if (text.startsWith('启动模式：后台抓取')) {
+      // 首份列表已经出来了，这一步是后台补抓，只更新说明不回退阶段
+      apply({ detail: '后台补抓内置源' })
+      return
+    }
+    if ((m = text.match(/^更新外部源:\s*(.+?)\s*$/))) {
+      enterStage('fetch', `抓取 ${m[1]}`)
+      return
+    }
+    if ((m = text.match(/^抓取模块\s*(.+?)\s*更新中/))) {
+      enterStage('fetch', `抓取模块 ${m[1]}`)
+      return
+    }
+    if (text.startsWith('电视频道-获取成功')) {
+      enterStage('build', '整理频道与台标')
+      return
+    }
+    // 生成阶段里「分组:X 更新完成」之前是逐频道的节目单请求，每个台几秒，能持续一两分钟。
+    // 不认这一条的话，界面会在 group=0 上停很久，看着像卡住。
+    if (text.startsWith('咪咕取流') || text.startsWith('节目单')) {
+      if (state.stage === 'build' && state.group === 0) {
+        apply({ detail: '批量获取节目单' })
+      }
+      return
+    }
+    if ((m = text.match(/^分组:(.+?)\s*更新完成！/))) {
+      state.group += 1
+      apply({ groupName: m[1], detail: `生成分组 ${state.group}：${m[1]}` })
+      return
+    }
+    if ((m = text.match(/已重新生成 (\d+) 个分组、(\d+) 个频道/))) {
+      apply({
+        group: Number(m[1]),
+        channels: Number(m[2]),
+        detail: `重生成 ${m[1]} 个分组、${m[2]} 个频道`,
+      })
+      return
+    }
+    if (text.startsWith('电视频道更新完成！')) {
+      enterStage('ready', '播放列表已生成')
+      return
+    }
+    if ((m = text.match(/^电视频道更新耗时:\s*([\d.]+)\s*秒/))) {
+      apply({ durationSec: Math.round(Number(m[1])) })
+      return
+    }
+    if (text.startsWith('本地地址:')) {
+      enterStage('ready', '聚合服务已就绪')
+      return
+    }
+    if (text === '更新失败') {
+      enterStage('fail', '抓源失败，详见运行日志')
+    }
+  }
+
+  function hook(stream) {
+    if (!stream || typeof stream.write !== 'function') return
+    const original = stream.write.bind(stream)
+    stream.write = function patchedWrite(chunk, encoding, callback) {
+      try {
+        const text = typeof chunk === 'string'
+          ? chunk
+          : (chunk && typeof chunk.length === 'number' ? chunk.toString('utf8') : '')
+        // 一次写入可能带多行（也可能被拆成半行），逐行判断；半行匹配不上就自然忽略，
+        // 进度只是辅助信息，漏一条不影响服务
+        for (const line of text.split('\n')) tap(line)
+      } catch {
+        // 上报逻辑自身出错绝不能污染被 hook 的写入
+      }
+      return original(chunk, encoding, callback)
+    }
+  }
+
+  hook(process.stdout)
+  hook(process.stderr)
+}
+
 // —— 运行时能力自检：装机后 logcat 里 grep [compat] 即可确认本垫片是否真的接上了 ——
 {
   const hasIntl = typeof globalThis.Intl !== 'undefined'

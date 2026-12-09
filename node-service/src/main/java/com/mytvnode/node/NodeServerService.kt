@@ -134,6 +134,9 @@ class NodeServerService : Service() {
                 NodeRuntime.write(
                     this, NodeStatus.State.STARTING, port, NodeStatus.restartCount, runStartedAt
                 )
+                // 上一轮留下的进度文件必须先清掉：里面有 stage=ready，
+                // UI 一读就会以为「这轮已经抓完了」，其实新进程才刚要开始。
+                NodeRuntime.clearProgress(this)
 
                 // 就绪探测与 node 主循环并行
                 val watcher = Thread({ watchReadiness() }, "iptv-node-watch").also { it.start() }

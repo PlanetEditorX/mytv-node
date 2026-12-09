@@ -2,6 +2,7 @@ package top.yogiczy.mytv.tv
 
 import com.mytvnode.node.NodeConfig
 import com.mytvnode.node.NodePort
+import com.mytvnode.node.NodeRuntime
 import com.mytvnode.node.NodeServerService
 import com.mytvnode.node.NodeStatus
 import top.yogiczy.mytv.core.data.entities.epgsource.EpgSource
@@ -29,6 +30,9 @@ object NodeIntegration {
     fun bootstrap(context: android.content.Context) {
         // :node 进程里也会走 Application.onCreate，不能重复拉起
         if (!NodeStatus.isMainProcess) return
+
+        // ViewModel 侧（抓源进度、隐藏规则提示）没有 Context，这里注入一次数据目录入口
+        runCatching { NodeRuntime.attach(context) }
 
         // 端口要在注入订阅源之前定下来，否则拼出来的 M3U 地址指向错误的端口
         runCatching { NodeStatus.applyPort(NodePort.resolve(context, force = false)) }

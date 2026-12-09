@@ -1,6 +1,7 @@
 package top.yogiczy.mytv.tv.ui.screen.main
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -53,6 +54,14 @@ fun MainScreen(
 ) {
     val coroutineScope = rememberCoroutineScope()
     val uiState by mainViewModel.uiState.collectAsState()
+    val nodeRuleHint by mainViewModel.nodeRuleHint.collectAsState()
+
+    // 频道数比原始清单少一大截时说明一次原因（隐藏规则），说完就消费掉，同一条规则不重复弹
+    LaunchedEffect(nodeRuleHint) {
+        val hint = nodeRuleHint ?: return@LaunchedEffect
+        Snackbar.show(hint, duration = 8000)
+        mainViewModel.consumeNodeRuleHint()
+    }
 
     mainViewModel.needRefresh = { settingsViewModel.refresh() }
 
