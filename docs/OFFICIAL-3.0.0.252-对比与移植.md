@@ -130,3 +130,33 @@ adb 授权恢复后逐项验证，配置类接口走 `http://<电视IP>:10481/ap
 `SettingsViewModel` 里这个开关的初始值原来硬编码 `false`，改成读 `Configs`——否则刚进设置页会先显示成「关」，等 `refresh()` 才跳回「开」，看着像设置没保存。
 
 真机（B3 Pro）验证：启动后配置回读 `uiUseClassicPanelScreen=true`、`appStartupScreen=Live`，直接进直播并起播；在界面上按 OK / 上下键走动无崩溃，进程稳定。
+
+---
+
+## 八、清掉上游的两条幽灵源
+
+设置里那条「无效占位订阅源」不是用户配的，也不在 `iptvSourceList` 里——它是 UI 层把 `Constants.IPTV_SOURCE_LIST` 拼进展示列表造出来的：
+
+```kotlin
+// 改之前
+val iptvSourceList = IptvSourceList(Constants.IPTV_SOURCE_LIST + iptvSourceListProvider())
+```
+
+所以「删除」按钮对它无效（删除只作用在用户的列表上），点它去播放则必然失败——`http://1.2.3.4/live.m3u` 是保留地址。节目单页有一条同性质的「默认节目单 fanmingming」，指向 `live.fanmingming.com`，连不上要白等 10 秒。
+
+上游留这两条是为了两件事：让源列表不为空、以及判断用户到底配过源没有。这个 fork 里两件事都有更靠谱的落点：
+
+| 需求 | 上游做法 | 本 fork 做法 |
+|---|---|---|
+| 列表不为空 | 硬拼占位源 | `NodeIntegration.seedSources()` 启动即注入「内置聚合源（本机）」 |
+| 判断用户配过源没有 | 比对占位源 | `NodeIntegration.PLACEHOLDER_HOST = "1.2.3.4"`，只看当前源的 host |
+
+改动：
+
+- 直播源页 / 节目单页不再拼接常量，只显示真实源；两页各加一条空态文案，删光时不再是空白页；
+- `Configs.iptvSourceCurrent` / `epgSourceCurrent` 的兜底默认值从占位源改成空源（`IptvSource()` / `EpgSource()`）；
+- `MainViewModel.refreshOtherIptvSource()` 遍历时不再带上占位源。
+
+真机（B3 Pro）验证：源列表只剩「内置聚合源（本机）」，节目单只剩「内置节目单（本机）」，起播正常、无异常。
+
+`Constants.IPTV_SOURCE_LIST` / `EPG_SOURCE_LIST` 两个常量保留未删——它们仍记录了上游的默认值，删掉反而让下次 rebase 更容易冲突。
