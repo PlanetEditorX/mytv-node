@@ -7,6 +7,10 @@ on:
   pull_request:
   workflow_dispatch:
 
+# softprops/action-gh-release 用 GITHUB_TOKEN 创建 Release，默认只读权限不够。
+permissions:
+  contents: write
+
 jobs:
   apk:
     runs-on: ubuntu-latest
