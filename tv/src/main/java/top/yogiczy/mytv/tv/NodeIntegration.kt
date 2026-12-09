@@ -57,8 +57,19 @@ object NodeIntegration {
      */
     fun applyProxy(context: android.content.Context): Boolean {
         val proxy = Configs.nodeProxyUrl.trim()
-        if (proxy.isEmpty()) return false
-        return NodeConfig.writeProxy(context, proxy)
+
+        if (proxy.isNotEmpty()) {
+            val changed = NodeConfig.writeProxy(context, proxy)
+            Configs.nodeProxyApplied = true
+            return changed
+        }
+
+        // 输入框是空的，有两种情况要分开处理：
+        //  - 从没设过：不碰服务端，否则会把管理台里手填的代理删掉
+        //  - App 设过、现在被清空：必须真的把 proxy 删掉，否则「清空」等于没做
+        if (!Configs.nodeProxyApplied) return false
+        Configs.nodeProxyApplied = false
+        return NodeConfig.writeProxy(context, "")
     }
 
     /**

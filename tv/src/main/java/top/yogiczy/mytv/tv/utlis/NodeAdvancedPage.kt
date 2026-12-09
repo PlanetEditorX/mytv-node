@@ -44,16 +44,17 @@ button:disabled{opacity:.55}
 
 <div class="card">
   <label for="proxy">出站代理</label>
-  <input id="proxy" placeholder="留空 = 不设置 / 沿用服务端配置"/>
+  <input id="proxy" placeholder="留空并保存 = 不使用代理"/>
   <small>供内嵌聚合服务抓海外源、YouTube 与「经代理转发」的自定义源使用。支持
   http://host:port、socks5h://user:pass@host:1080。填 socks5h 时域名交给代理解析，
-  可绕开本地 DNS 污染。改完需重启聚合服务才生效。</small>
+  可绕开本地 DNS 污染。清空后再保存会删掉服务端已设的代理；从没在这里设过时，
+  服务端自己配的代理保持不动。改完需重启聚合服务才生效。</small>
 </div>
 
 <div class="card">
   <label for="rules">流类型规则</label>
   <textarea id="rules" placeholder="hls ^http://example\.com/live/\d+${'$'}&#10;ts  ^http://example\.com/ts/"></textarea>
-  <small>一行一条，格式「类型 正则」。类型可为 hls / ts，正则按地址整串匹配（含查询串）。
+  <small>一行一条，格式「类型 正则」。类型可为 hls / ts，正则只要在地址里命中就生效（含查询串），想限定整串就写 ^ 与 ${'$'}。
   命中的地址让播放器跳过「按后缀猜格式」，专治地址不带 .m3u8 或后缀与实际容器不符的源。
   以 # 开头的行是注释。</small>
 </div>

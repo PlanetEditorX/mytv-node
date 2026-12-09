@@ -41,6 +41,9 @@ object Configs {
         /** 聚合服务的出站代理（空 = 沿用服务端自己的配置） */
         NODE_PROXY_URL,
 
+        /** App 是否曾把代理写进聚合服务（用于区分「没设过」与「主动清空」） */
+        NODE_PROXY_APPLIED,
+
         /** ==================== 调式 ==================== */
         /** 开发者模式 */
         DEBUG_DEVELOPER_MODE,
@@ -281,6 +284,16 @@ object Configs {
     var nodeProxyUrl: String
         get() = SP.getString(KEY.NODE_PROXY_URL.name, "")
         set(value) = SP.putString(KEY.NODE_PROXY_URL.name, value)
+
+    /**
+     * App 是否把代理写进过聚合服务的 system-config.json。
+     *
+     * 只用来区分两种「输入框是空的」：从没设过（此时不能碰服务端，管理台里手填的代理要留着）
+     * 与主动清空（此时必须把服务端的 proxy 删掉）。不参与云同步，是本机与服务的对账标记。
+     */
+    var nodeProxyApplied: Boolean
+        get() = SP.getBoolean(KEY.NODE_PROXY_APPLIED.name, false)
+        set(value) = SP.putBoolean(KEY.NODE_PROXY_APPLIED.name, value)
 
     /** ==================== 调式 ==================== */
     /** 开发者模式 */
