@@ -27,7 +27,11 @@ allprojects {
         System.getenv("KEYSTORE") ?: keystoreProperties.getProperty("storeFile") ?: "keystore.jks"
     )
     val localKeystore = rootProject.file("keystore.jks")
-    val hasReleaseKeystore = configuredKeystore.exists() || localKeystore.exists()
+    // CI 里 restore step 验过 keystore 证书后会置 FORCE_RELEASE_SIGNING=true。
+    // 不能只靠文件存在判定：Gradle 配置缓存 / 并行 job 可能让 exists() 在配置阶段拿到旧结果，
+    // 明明密钥已恢复却静默走 debug 签名（v1.0.1 就踩了这个坑）。显式标志优先。
+    val hasReleaseKeystore = System.getenv("FORCE_RELEASE_SIGNING") == "true" ||
+        configuredKeystore.exists() || localKeystore.exists()
     val releaseKeystore = if (configuredKeystore.exists()) configuredKeystore else localKeystore
 
     val appConfig: BaseAppModuleExtension.() -> Unit = {

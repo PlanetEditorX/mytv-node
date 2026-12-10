@@ -80,6 +80,8 @@ jobs:
           set -euo pipefail
           if [ -f keystore.jks ]; then
             echo "使用 release 签名（来自 SIGNING_KEYSTORE_BASE64）"
+            # 显式告诉 Gradle 用正式签名，避免配置阶段 exists() 判定被缓存/时序影响。
+            echo "FORCE_RELEASE_SIGNING=true" >> "$GITHUB_ENV"
           elif [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             echo "::error::tag 构建缺少正式 keystore，拒绝用 debug 签名发版（会导致正式签名用户无法覆盖安装）"
             exit 1
@@ -132,7 +134,11 @@ jobs:
 
       - name: 编译 ${{ matrix.name }}
         run: |
-          bash ./gradlew ":${MODULE}:assemble${FLAVOR}" --stacktrace \
+          # --no-build-cache：签名配置变更不属于某些 task 的缓存键，历史 debug 产物可能被
+          # FROM-CACHE 直接端上来（页面看着编译过，APK 却是旧的 debug 签名）。tag 构建禁用缓存。
+          CACHE_FLAG=""
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then CACHE_FLAG="--no-build-cache"; fi
+          bash ./gradlew ":${MODULE}:assemble${FLAVOR}" --stacktrace $CACHE_FLAG \
             -Dorg.gradle.jvmargs="-Xmx4g"
         env:
           MODULE: ${{ matrix.module }}
@@ -160,8 +166,9 @@ jobs:
           for apk in out/*.apk; do
             DN=$("$APKSIGNER" verify --print-certs "$apk" 2>&1 | grep -m1 'certificate DN' || true)
             echo "$(basename "$apk"): $DN"
+            echo "  FORCE_RELEASE_SIGNING=${FORCE_RELEASE_SIGNING:-<unset>}, keystore.jks=$([ -f keystore.jks ] && echo present || echo MISSING)"
             echo "$DN" | grep -q 'CN=MyTV-IPTV' || {
-              echo "::error::$(basename "$apk") 不是正式签名，拒绝发布"
+              echo "::error::$(basename "$apk") 不是正式签名（实际：$DN），拒绝发布"
               exit 1
             }
           done
