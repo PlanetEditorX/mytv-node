@@ -157,8 +157,32 @@ jobs:
       - name: 收集产物
         run: |
           mkdir -p out
-          find . -path "*/build/outputs/apk/*" -name "*.apk" -exec cp {} out/ \;
+          # 只拿 release 产物：debug 与 release 文件名完全相同（outputFileName 不带 build type），
+          # 之前 find 全目录会把 debug 包也 cp 进 out/ 并覆盖正式包，验签看到的自然是 Android Debug。
+          find . -path "*/build/outputs/apk/original/release/*.apk" -name "*.apk" -exec cp {} out/ \;
+          test -n "$(ls out/*.apk 2>/dev/null)" || { echo "::error::没有收集到 release APK"; exit 1; }
           ls -lh out
+
+      # 发布前用验过证书的 keystore 直接重签一次：不管 Gradle 配置阶段怎么选 signingConfig，
+      # 这一步都保证 out/ 里的包是正式签名（apksigner 重签已验证可行）。
+      - name: 用正式 keystore 重签 APK
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)
+          for apk in out/*.apk; do
+            "$APKSIGNER" sign \
+              --ks keystore.jks --ks-key-alias "$KEY_ALIAS" \
+              --ks-pass "pass:$KEYSTORE_PASSWORD" --key-pass "pass:$KEY_PASSWORD" \
+              --v1-signing-enabled true --v2-signing-enabled true \
+              --out "$apk.signed" "$apk"
+            mv "$apk.signed" "$apk"
+          done
+          echo "已用正式证书重签全部 APK"
 
       # 最后一道闸：tag 构建发布前逐个验签，证书 CN 必须是正式签名。
       # 只靠"签名模式"里看 keystore.jks 是否存在不够——文件在但密码/别名不对时
