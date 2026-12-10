@@ -62,7 +62,8 @@ fun ChannelLineItem(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (line.url.startsWith("webview://")) {
-                    Tag("混合")
+                    // 「混合」看不出这行是什么；这些线路来自网页提取，标成「网页」更直白
+                    Tag("网页")
                     Tag(ChannelUtil.getHybridWebViewUrlProvider(line.url))
                 } else {
                     Tag(if (line.url.isIPv6()) "IPv6" else "IPv4")

@@ -32,7 +32,7 @@ fun SettingsIptvHybridModeScreen(
 
     AppScreen(
         modifier = modifier.padding(top = 10.dp),
-        header = { Text("设置 / 直播源 / 混合模式") },
+        header = { Text("设置 / 直播源 / 自动添加网页源") },
         canBack = true,
         onBackPressed = onBackPressed,
     ) {
@@ -49,9 +49,9 @@ fun SettingsIptvHybridModeScreen(
                     supportingContent = {
                         Text(
                             when (mode) {
-                                Configs.IptvHybridMode.DISABLE -> ""
-                                Configs.IptvHybridMode.IPTV_FIRST -> "优先尝试播放直播源中线路，若所有直播源线路不可用，则尝试混合线路"
-                                Configs.IptvHybridMode.HYBRID_FIRST -> "优先尝试播放混合线路，若混合线路不可用，则播放直播源中线路"
+                                Configs.IptvHybridMode.DISABLE -> "只用订阅源里的线路，不从网页提取"
+                                Configs.IptvHybridMode.IPTV_FIRST -> "先播订阅源线路，全部不可用时再从网页提取链接"
+                                Configs.IptvHybridMode.HYBRID_FIRST -> "优先播网页提取的链接，失败时回退订阅源线路"
                             }
                         )
                     },

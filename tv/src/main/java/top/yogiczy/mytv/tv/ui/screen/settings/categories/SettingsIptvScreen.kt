@@ -168,7 +168,10 @@ fun SettingsIptvScreen(
             val hybridMode = settingsViewModel.iptvHybridMode
 
             SettingsListItem(
-                headlineContent = "混合模式",
+                // 原名「混合模式」看不出功能是什么。这里按实际行为命名：
+                // 直播源线路全都播不了时，自动从频道对应的网页里提取视频链接补进该频道。
+                headlineContent = "自动添加网页源",
+                supportingContent = "直播源播不了时，自动从网页提取链接补充线路",
                 trailingContent = { Text(hybridMode.label) },
                 onSelect = toIptvHybridModeScreen,
                 link = true,

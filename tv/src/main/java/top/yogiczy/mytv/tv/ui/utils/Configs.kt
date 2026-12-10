@@ -81,7 +81,7 @@ object Configs {
         /** 按名称隐藏的频道（关键词或正则） */
         IPTV_CHANNEL_HIDDEN_LIST,
 
-        /** 混合模式 */
+        /** 自动添加网页源（内部仍沿用 hybrid 命名，键值不可改，已有用户配置在 SP 里） */
         IPTV_HYBRID_MODE,
 
         /** 相似频道合并 */
@@ -384,7 +384,7 @@ object Configs {
         get() = SP.getStringSet(KEY.IPTV_CHANNEL_HIDDEN_LIST.name, emptySet())
         set(value) = SP.putStringSet(KEY.IPTV_CHANNEL_HIDDEN_LIST.name, value)
 
-    /** 混合模式 */
+    /** 自动添加网页源：订阅源线路失效时，从频道网页提取视频链接补进线路列表 */
     var iptvHybridMode: IptvHybridMode
         get() = IptvHybridMode.fromValue(
             SP.getInt(KEY.IPTV_HYBRID_MODE.name, IptvHybridMode.DISABLE.value)
@@ -815,13 +815,13 @@ object Configs {
 
     enum class IptvHybridMode(val value: Int, val label: String) {
         /** 禁用 */
-        DISABLE(0, "禁用"),
+        DISABLE(0, "关闭"),
 
         /** 直播源优先 */
         IPTV_FIRST(1, "直播源优先"),
 
-        /** 混合优先 */
-        HYBRID_FIRST(2, "混合优先");
+        /** 网页源优先 */
+        HYBRID_FIRST(2, "网页源优先");
 
         companion object {
             fun fromValue(value: Int): IptvHybridMode {
