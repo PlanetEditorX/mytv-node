@@ -46,21 +46,45 @@ jobs:
           echo "版本号：$NAME ($CODE)，来源 ref=$REF"
 
       # 不把 keystore 提交进仓库：有 secret 时才恢复，缺失时 Gradle 自动回退 debug 签名。
+      # 注意：不能在同一个 step 的 `if: env.KEYSTORE_B64 != ''` 里引用它自己的 env ——
+      # GitHub 在应用 step env 之前就求值 if，那里 env.KEYSTORE_B64 永远是空，restore 会被静默跳过。
+      # v1.0.1 就是这么发出 debug 签名包的：设备上已装的正式签名 1.0.0 拒绝覆盖安装，更新闭环断掉。
+      # 判断一律放进 run 里，用 shell 看密钥是否真的落盘。
       - name: 恢复发布签名（可选）
         env:
           KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
-        if: env.KEYSTORE_B64 != ''
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
         run: |
           set -euo pipefail
+          if [ -z "${KEYSTORE_B64:-}" ]; then
+            echo "未提供 SIGNING_KEYSTORE_BASE64，本构建将使用 debug 签名"
+            exit 0
+          fi
           printf '%s' "$KEYSTORE_B64" | base64 -d > keystore.jks
           test -s keystore.jks
+          echo "已恢复发布 keystore.jks（$(stat -c%s keystore.jks) 字节）"
+          # v1.0.1 曾因为 secret 里放错密钥（或 restore 被跳过）发出 debug 签名包，
+          # 正式签名的存量用户覆盖安装被系统拒绝。这里在编译前就验明证书，错了立刻失败。
+          OWNER=$(keytool -list -v -keystore keystore.jks \
+            -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" 2>/dev/null \
+            | grep -m1 '^Owner:' || true)
+          echo "发布证书 Owner: ${OWNER:-<读取失败>}"
+          echo "$OWNER" | grep -q 'CN=MyTV-IPTV' || {
+            echo "::error::恢复的 keystore 不是正式签名证书（CN=MyTV-IPTV），拒绝继续"
+            exit 1
+          }
 
       - name: 签名模式
         run: |
+          set -euo pipefail
           if [ -f keystore.jks ]; then
             echo "使用 release 签名（来自 SIGNING_KEYSTORE_BASE64）"
+          elif [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            echo "::error::tag 构建缺少正式 keystore，拒绝用 debug 签名发版（会导致正式签名用户无法覆盖安装）"
+            exit 1
           else
-            echo "未配置 SIGNING_KEYSTORE_BASE64：回退 debug 签名，CI 产物可安装但非官方签名"
+            echo "main/PR 构建未配 keystore：debug 签名兜底，仅供测试"
           fi
 
       - name: 准备 Node 运行时与聚合服务（钉 tag + 重放补丁）
@@ -124,6 +148,23 @@ jobs:
           mkdir -p out
           find . -path "*/build/outputs/apk/*" -name "*.apk" -exec cp {} out/ \;
           ls -lh out
+
+      # 最后一道闸：tag 构建发布前逐个验签，证书 CN 必须是正式签名。
+      # 只靠"签名模式"里看 keystore.jks 是否存在不够——文件在但密码/别名不对时
+      # Gradle 也可能静默走 debug。这一步让 debug 包在发布前直接失败。
+      - name: 校验 APK 正式签名
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          set -euo pipefail
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)
+          for apk in out/*.apk; do
+            DN=$("$APKSIGNER" verify --print-certs "$apk" 2>&1 | grep -m1 'certificate DN' || true)
+            echo "$(basename "$apk"): $DN"
+            echo "$DN" | grep -q 'CN=MyTV-IPTV' || {
+              echo "::error::$(basename "$apk") 不是正式签名，拒绝发布"
+              exit 1
+            }
+          done
 
       - uses: actions/upload-artifact@v4
         with:
