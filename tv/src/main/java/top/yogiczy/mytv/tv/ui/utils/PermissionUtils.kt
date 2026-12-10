@@ -47,12 +47,31 @@ fun rememberCanRequestPackageInstallsPermission(): Pair<Boolean, () -> Unit> {
             hasPermission = context.packageManager.canRequestPackageInstalls()
 
             if (!hasPermission) {
-                runCatching {
-                    val intent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES)
-                    launcher.launch(intent)
-                }.onFailure {
+                // 先试带 package 的「安装未知应用」设置页（能直接定位到本应用的开关）。
+                // Android TV 常裁掉这个 Activity（resolveActivity == null），此时退到
+                // 「应用详情页」——TV 设置里一定存在，用户可在其中找到安装权限入口。
+                val unknownSources = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
+                    data = Uri.parse("package:${context.packageName}")
+                }
+                val appDetails = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                    data = Uri.parse("package:${context.packageName}")
+                }
+                val target = if (unknownSources.resolveActivity(context.packageManager) != null) {
+                    unknownSources
+                } else if (appDetails.resolveActivity(context.packageManager) != null) {
+                    appDetails
+                } else null
+
+                if (target != null) {
+                    runCatching { launcher.launch(target) }.onFailure {
+                        Snackbar.show(
+                            "无法打开权限设置页，请在系统设置中手动授予「应用内安装其他应用」权限。",
+                            type = SnackbarType.ERROR,
+                        )
+                    }
+                } else {
                     Snackbar.show(
-                        "无法找到对应的设置项，请手动授予 应用内安装其他应用 权限。",
+                        "本设备没有安装权限设置页，请允许本应用安装未知来源应用后再更新。",
                         type = SnackbarType.ERROR,
                     )
                 }
