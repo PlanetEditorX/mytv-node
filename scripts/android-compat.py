@@ -35,15 +35,29 @@ RANGES = {
         r"\u0300-\u036F\u1AB0-\u1AFF\u1DC0-\u1DFF\u20D0-\u20FF"
         r"\u3040-\u30FF\u4E00-\u9FFF\uAC00-\uD7AF"
     ),
-    r"\p{Script=Han}": r"\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF",
-    # Extended_Pictographic 的完整枚举太长，这里给 emoji 大区块，够 bump-version 去尾缀用
+    # 非 ASCII（puppeteer parel-js / PQuerySelector 的选择器解析在用）。
+    # BMP 近似：>0x7F 的码点；星体面（>U+FFFF）匹配不到，选择器场景够用。
+    r"\P{ASCII}": r"\u0080-\uFFFF",
+    # Emoji 组成字符（zod / chromium-bidi 的 emoji 校验串在用，对本服务无实际功能影响）。
+    # BMP 近似：不写 \u{...}（无 u 标志会炸）也不写裸码位，星体面字符匹配不到就匹配不到。
+    r"\p{Emoji_Component}": (
+        r"#*0-9\u00A9\u00AE\u203C\u2049\u2122\u2139\u2194-\u2199\u21A9\u21AA"
+        r"\u231A\u231B\u2328\u23CF\u23E9-\u23FA\u24C2"
+        r"\u25AA\u25AB\u25B6\u25C0\u25FB-\u25FE\u2600-\u27BF"
+        r"\u2934\u2935\u2B05-\u2B07\u2B1B\u2B1C\u2B50\u2B55"
+        r"\u3030\u303D\u3297\u3299"
+    ),
+    # Extended_Pictographic 的完整枚举太长，这里给 emoji 大区块，够 bump-version 去尾缀用。
+    # 只保留 BMP：\u 转义只吃 4 位十六进制，写成 \u1F000 是非法转义（会被当成 \u1F00 + 字面量 0，
+    # 落进字符类就是 Range out of order）。
     r"\p{Extended_Pictographic}": (
         r"\u00A9\u00AE\u203C\u2049\u2122\u2139\u2194-\u2199\u21A9\u21AA"
         r"\u231A\u231B\u2328\u23CF\u23E9-\u23F3\u23F8-\u23FA\u24C2"
         r"\u25AA\u25AB\u25B6\u25C0\u25FB-\u25FE\u2600-\u27BF"
         r"\u2934\u2935\u2B05-\u2B07\u2B1B\u2B1C\u2B50\u2B55"
-        r"\u3030\u303D\u3297\u3299\u1F000-\u1FAFF"
+        r"\u3030\u303D\u3297\u3299"
     ),
+    r"\p{Script=Han}": r"\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF",
 }
 
 PAT = re.compile(r"\\[pP]\{[^}]*\}")
