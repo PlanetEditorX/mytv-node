@@ -140,17 +140,27 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          REL=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" \
+          # 删 tag 会连带删掉 GitHub Release，所以 404 是"首次发布"的正常情况，不是失败。
+          CODE=$(curl -sS -o /tmp/mytv-release.json -w '%{http_code}' \
+            -H "Authorization: Bearer $GH_TOKEN" \
             "https://api.github.com/repos/${GITHUB_REPOSITORY}/releases/tags/${GITHUB_REF_NAME}")
-          IDS=$(printf '%s' "$REL" | python3 -c '
+          if [ "$CODE" = "404" ]; then
+            echo "Release 尚不存在（首次发布），无旧 asset 需要清理"
+            exit 0
+          fi
+          if [ "$CODE" != "200" ]; then
+            echo "::error::查询 Release 失败：HTTP $CODE"
+            exit 1
+          fi
+          IDS=$(python3 -c '
           import json, sys
-          release = json.load(sys.stdin)
-          version = sys.argv[1]
+          release = json.load(open(sys.argv[1], encoding="utf-8"))
+          version = sys.argv[2]
           for asset in release.get("assets", []):
               name = asset["name"]
               if name.endswith(".apk") and f"-{version}-" not in name:
                   print(asset["id"])
-          ' "$APP_VERSION_NAME")
+          ' /tmp/mytv-release.json "$APP_VERSION_NAME")
           for id in $IDS; do
             curl -fsS -X DELETE -H "Authorization: Bearer $GH_TOKEN" \
               "https://api.github.com/repos/${GITHUB_REPOSITORY}/releases/assets/$id"
