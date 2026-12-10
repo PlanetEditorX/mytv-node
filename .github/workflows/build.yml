@@ -137,9 +137,14 @@ jobs:
           # --no-build-cache：签名配置变更不属于某些 task 的缓存键，历史 debug 产物可能被
           # FROM-CACHE 直接端上来（页面看着编译过，APK 却是旧的 debug 签名）。tag 构建禁用缓存。
           CACHE_FLAG=""
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then CACHE_FLAG="--no-build-cache"; fi
-          bash ./gradlew ":${MODULE}:assemble${FLAVOR}" --stacktrace $CACHE_FLAG \
-            -Dorg.gradle.jvmargs="-Xmx4g"
+          SIGNING_PROP=""
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            CACHE_FLAG="--no-build-cache"
+            # 用 -P 而不是环境变量：daemon 缓存启动时的 env，后写入的变量配置阶段读不到。
+            SIGNING_PROP="-PreleaseSigning=true"
+          fi
+          bash ./gradlew ":${MODULE}:assemble${FLAVOR}" --stacktrace $CACHE_FLAG $SIGNING_PROP \
+            --no-daemon -Dorg.gradle.jvmargs="-Xmx4g"
         env:
           MODULE: ${{ matrix.module }}
           FLAVOR: ${{ matrix.flavor }}
