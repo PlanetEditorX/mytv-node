@@ -172,7 +172,8 @@ class SettingsViewModel : ViewModel() {
             afterSetWhenCloudSyncAutoPull()
         }
 
-    private var _iptvSimilarChannelMerge by mutableStateOf(false)
+    // 与 Configs.iptvSimilarChannelMerge 的默认值保持一致，避免首帧渲染出「关」再被 init 纠正
+    private var _iptvSimilarChannelMerge by mutableStateOf(true)
     var iptvSimilarChannelMerge: Boolean
         get() = _iptvSimilarChannelMerge
         set(value) {

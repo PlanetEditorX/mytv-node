@@ -391,9 +391,16 @@ object Configs {
         )
         set(value) = SP.putInt(KEY.IPTV_HYBRID_MODE.name, value.value)
 
-    /** 相似频道合并 */
+    /**
+     * 相似频道合并
+     *
+     * 默认开启：聚合源动辄上千个频道，同一个台被多个源重复收录（CCTV1 / CCTV-1 / CCTV1综合…），
+     * 不合并时列表里要翻很久才能找到想看的那一个。合并只是把同名频道的线路收进同一项，
+     * 不删线路，用户仍可在详情里择源，因此默认开启是更合理的取舍。
+     * 已显式关掉该选项的用户不受影响（SharedPreferences 里有键值就沿用用户的选择）。
+     */
     var iptvSimilarChannelMerge: Boolean
-        get() = SP.getBoolean(KEY.IPTV_SIMILAR_CHANNEL_MERGE.name, false)
+        get() = SP.getBoolean(KEY.IPTV_SIMILAR_CHANNEL_MERGE.name, true)
         set(value) = SP.putBoolean(KEY.IPTV_SIMILAR_CHANNEL_MERGE.name, value)
 
     /** 频道图标提供 */
