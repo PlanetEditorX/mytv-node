@@ -78,12 +78,46 @@ class UpdateViewModel(
         return "$base/tv-stable.json"
     }
 
+    /**
+     * 下载地址候选列表，顺序即尝试顺序。
+     *
+     * 直连排第一：镜像站随时会挂，能用原站就别绕路。
+     * 用户自己在设置里配了 GitHub 加速前缀时，解析器已经把前缀拼进 downloadUrl 了
+     * （见 GithubGitReleaseParser），这里不再叠加内置镜像，否则会变成「镜像套镜像」的坏地址。
+     */
+    private fun downloadCandidates(): List<String> {
+        val direct = _latestRelease.downloadUrl.trim()
+        if (direct.isEmpty()) throw Exception("没有可用的下载地址")
+
+        val candidates = mutableListOf(direct)
+        if (Configs.updateDownloadMirror &&
+            Configs.githubProxy.isBlank() &&
+            direct.startsWith("https://github.com/")
+        ) {
+            candidates += Configs.updateDownloadMirrors.map { it + direct }
+        }
+        return candidates.distinct()
+    }
+
+    /** 镜像站有时会把错误页当 200 返回，装上去才发现是坏的。这里挡一道最基本的格式检查 */
+    private fun isPlausibleApk(file: File): Boolean {
+        if (!file.exists() || file.length() < 1024 * 1024) return false
+        return runCatching {
+            file.inputStream().use { input ->
+                val head = ByteArray(4)
+                // zip 魔数 PK\x03\x04，APK 就是 zip
+                input.read(head) == 4 && head[0] == 0x50.toByte() && head[1] == 0x4B.toByte()
+            }
+        }.getOrDefault(false)
+    }
+
     suspend fun downloadAndUpdate(latestFile: File) {
         if (!_isUpdateAvailable) return
         if (_isUpdating) return
 
         try {
-            log.i("开始下载更新...")
+            val candidates = downloadCandidates()
+            log.i("开始下载更新，候选源 ${candidates.size} 个")
             Snackbar.show(
                 "开始下载更新",
                 leadingLoading = true,
@@ -94,20 +128,40 @@ class UpdateViewModel(
             _isUpdating = true
             _updateDownloaded = false
 
-            Downloader.downloadTo(_latestRelease.downloadUrl, latestFile.path) {
-                Snackbar.show(
-                    "正在下载更新: $it%",
-                    leadingLoading = true,
-                    duration = 10_000,
-                    id = "downloadProcess"
-                )
+            Downloader.downloadToAny(
+                urls = candidates,
+                filePath = latestFile.path,
+                onProgressCb = {
+                    Snackbar.show(
+                        "正在下载更新: $it%",
+                        leadingLoading = true,
+                        duration = 10_000,
+                        id = "downloadProcess"
+                    )
+                },
+                onRetry = { url, index, total, cause ->
+                    // 最后一个失败不再提示「切换镜像」，交给外层报总的失败原因
+                    if (index < total - 1) {
+                        log.e("下载源失败，回退下一个: $url", cause)
+                        Snackbar.show(
+                            "直连失败，改用镜像 ${index + 1}/${total - 1}",
+                            leadingLoading = true,
+                            duration = 10_000,
+                            id = "downloadProcess",
+                        )
+                    }
+                },
+            )
+
+            if (!isPlausibleApk(latestFile)) {
+                throw Exception("下载到的不是有效安装包（${latestFile.length()} 字节）")
             }
 
             _updateDownloaded = true
             Snackbar.show("下载更新成功")
             log.i("下载更新成功")
         } catch (ex: Exception) {
-            Snackbar.show("下载更新失败", type = SnackbarType.ERROR)
+            Snackbar.show("更新失败：${ex.message}", type = SnackbarType.ERROR)
             log.e("下载更新失败", ex)
         } finally {
             _isUpdating = false

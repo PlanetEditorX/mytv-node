@@ -186,6 +186,9 @@ object Configs {
         /** 更新源地址（空 = 未配置，不发起检查） */
         UPDATE_RELEASE_BASE_URL,
 
+        /** 下载更新包时直连失败自动回退内置镜像 */
+        UPDATE_DOWNLOAD_MIRROR,
+
         /** 应用代码仓库地址（空 = 关于页不显示该条目） */
         APP_REPO_URL,
 
@@ -626,6 +629,29 @@ object Configs {
         get() = SP.getString(KEY.UPDATE_RELEASE_BASE_URL.name, DEFAULT_UPDATE_RELEASE_BASE_URL)
         set(value) = SP.putString(KEY.UPDATE_RELEASE_BASE_URL.name, value.trim())
 
+    /**
+     * 内置下载镜像前缀，按顺序尝试。
+     *
+     * 用法都是「前缀 + 原始 GitHub 地址」。放在这里而不是散在下载逻辑里，
+     * 是因为这些站点会失效，换列表要一眼能找到。
+     */
+    val updateDownloadMirrors: List<String> = listOf(
+        "https://ghfast.top/",
+        "https://gh-proxy.com/",
+        "https://ghproxy.net/",
+    )
+
+    /**
+     * 下载更新包时直连失败自动回退镜像。
+     *
+     * 默认开启：本 fork 的分发网络里 github.com 的 DNS 经常被污染成假 IP
+     * （实测电视端解析到 20.247.166.64，TLS 直接超时），而 api.github.com 是通的，
+     * 表现为「能发现新版本、下载必失败」。有这条回退，用户至少还能升上去。
+     */
+    var updateDownloadMirror: Boolean
+        get() = SP.getBoolean(KEY.UPDATE_DOWNLOAD_MIRROR.name, true)
+        set(value) = SP.putBoolean(KEY.UPDATE_DOWNLOAD_MIRROR.name, value)
+
     /** 应用代码仓库地址，留空则不显示入口 */
     var appRepoUrl: String
         get() = SP.getString(KEY.APP_REPO_URL.name, "")
@@ -928,6 +954,7 @@ object Configs {
             updateAuto = updateAuto,
             updateForceRemind = updateForceRemind,
             updateReleaseBaseUrl = updateReleaseBaseUrl,
+            updateDownloadMirror = updateDownloadMirror,
             appRepoUrl = appRepoUrl,
             githubProxy = githubProxy,
             videoPlayerCore = videoPlayerCore,
@@ -1008,6 +1035,7 @@ object Configs {
         configs.updateAuto?.let { updateAuto = it }
         configs.updateForceRemind?.let { updateForceRemind = it }
         configs.updateReleaseBaseUrl?.let { updateReleaseBaseUrl = it }
+        configs.updateDownloadMirror?.let { updateDownloadMirror = it }
         configs.appRepoUrl?.let { appRepoUrl = it }
         configs.githubProxy?.let { githubProxy = it }
         configs.videoPlayerCore?.let { videoPlayerCore = it }
@@ -1085,6 +1113,7 @@ object Configs {
         val updateAuto: Boolean? = null,
         val updateForceRemind: Boolean? = null,
         val updateReleaseBaseUrl: String? = null,
+        val updateDownloadMirror: Boolean? = null,
         val appRepoUrl: String? = null,
         val githubProxy: String? = null,
         val videoPlayerCore: VideoPlayerCore? = null,

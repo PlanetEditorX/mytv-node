@@ -65,6 +65,24 @@ fun SettingsUpdateScreen(
                 },
             )
         }
+
+        item {
+            val mirror = settingsViewModel.updateDownloadMirror
+
+            // 本机实测过：github.com 在部分网络被解析成假 IP，检查更新能过、下载必超时。
+            // 这条开关就是给那种网络留的后路，默认开启。
+            SettingsListItem(
+                headlineContent = "下载镜像回退",
+                supportingContent = if (mirror) "直连下载失败时，自动改用加速镜像重试"
+                else "只用直连，失败就直接报错",
+                trailingContent = {
+                    Switch(mirror, null)
+                },
+                onSelect = {
+                    settingsViewModel.updateDownloadMirror = !mirror
+                },
+            )
+        }
     }
 }
 

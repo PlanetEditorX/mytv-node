@@ -452,6 +452,15 @@ class SettingsViewModel : ViewModel() {
             afterSetWhenCloudSyncAutoPull()
         }
 
+    private var _updateDownloadMirror by mutableStateOf(true)
+    var updateDownloadMirror: Boolean
+        get() = _updateDownloadMirror
+        set(value) {
+            _updateDownloadMirror = value
+            Configs.updateDownloadMirror = value
+            afterSetWhenCloudSyncAutoPull()
+        }
+
     private var _appRepoUrl by mutableStateOf("")
     var appRepoUrl: String
         get() = _appRepoUrl
@@ -744,6 +753,7 @@ class SettingsViewModel : ViewModel() {
         _updateAuto = Configs.updateAuto
         _updateForceRemind = Configs.updateForceRemind
         _updateReleaseBaseUrl = Configs.updateReleaseBaseUrl
+        _updateDownloadMirror = Configs.updateDownloadMirror
         _appRepoUrl = Configs.appRepoUrl
         _githubProxy = Configs.githubProxy
         _nodeProxyUrl = Configs.nodeProxyUrl
