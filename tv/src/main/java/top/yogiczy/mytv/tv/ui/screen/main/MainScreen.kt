@@ -245,7 +245,6 @@ fun MainScreen(
             composable(Screens.Dashboard()) {
                 DashboardScreen(
                     currentIptvSourceProvider = { settingsViewModel.iptvSourceCurrent },
-                    epgListProvider = epgListProvider,
                     toLiveScreen = { navController.navigateSingleTop(Screens.Live()) },
                     toChannelsScreen = { navController.navigateSingleTop(Screens.Channels()) },
                     toFavoritesScreen = { navController.navigateSingleTop(Screens.Favorites()) },
@@ -310,6 +309,8 @@ fun MainScreen(
 
             composable(Screens.Favorites()) {
                 FavoritesScreen(
+                    channelFavoriteListProvider = { settingsViewModel.iptvChannelFavoriteList },
+                    onChannelSelected = { onChannelSelected(it) },
                     onChannelFavoriteToggle = { onChannelFavoriteToggle(it) },
                     onChannelFavoriteClear = { onChannelFavoriteClear() },
                     epgListProvider = epgListProvider,
