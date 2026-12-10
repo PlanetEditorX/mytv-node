@@ -60,12 +60,14 @@ jobs:
           test -f "$D/bootstrap.mjs" || { echo "::error::缺 bootstrap.mjs —— 垫片没重放，编出来的包内置服务在真机上必崩"; exit 1; }
           test -d "$D/node_modules" || { echo "::error::缺 node_modules —— 运行时没有 npm"; exit 1; }
 
-          LEAK=$(grep -rlE '\\p\{[A-Za-z]' "$D" --include='*.js' --include='*.mjs' --exclude-dir=node_modules | grep -v '/bootstrap\.mjs$' | tr '\n' ' ' || true)
+          # 不再排除 node_modules：v1.0.0 产物就是漏在这里——
+          # puppeteer-core Function.js 的 \p{ID_Start} 让 libnode 求值即崩。
+          LEAK=$(grep -rlE '\\p\{[A-Za-z]' "$D" --include='*.js' --include='*.mjs' | grep -v '/bootstrap\.mjs$' | tr '\n' ' ' || true)
           if [ -n "${LEAK// /}" ]; then
             echo "::error::仍有未改写的 \\p{...}（compat 没跑全）：$LEAK"
             exit 1
           fi
-          echo "补丁校验通过：入口垫片在、Unicode 正则已改写、依赖就位"
+          echo "补丁校验通过：入口垫片在、源码与依赖树 Unicode 正则已改写、依赖就位"
 
       - uses: actions/setup-java@v4
         with:

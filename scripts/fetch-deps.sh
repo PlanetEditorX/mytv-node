@@ -107,10 +107,11 @@ replay_reason() {
     echo "版本不符：目录 v${have:-?} / 期望 $TAG"; return
   fi
 
-  # 补丁漏跑会剩 \p{...}；bootstrap.mjs 的自检日志本身含这个片段，要排除
+  # 补丁漏跑会剩 \p{...}；bootstrap.mjs 的自检日志本身含这个片段，要排除。
+  # 不排除 node_modules：依赖树残留也要触发重放（sync 会对其单独改写）
   local leak="" kept=""
   leak="$(grep -rlE '\\p\{[A-Za-z]' "$DEST" --include='*.js' --include='*.mjs' \
-            --exclude-dir=node_modules 2>/dev/null || true)"
+            2>/dev/null || true)"
   if [[ -n "$leak" ]]; then
     kept="$(printf '%s\n' "$leak" | grep -v '/bootstrap\.mjs$' | tr '\n' ' ' || true)"
     if [[ -n "$kept" ]]; then
@@ -156,7 +157,7 @@ fail=0
 [[ -d "$DEST/node_modules" ]]  || { echo "  x 缺 node_modules（运行时没有 npm）"; fail=1; }
 
 LEAK="$(grep -rlE '\\p\{[A-Za-z]' "$DEST" --include='*.js' --include='*.mjs' \
-          --exclude-dir=node_modules 2>/dev/null || true)"
+          2>/dev/null || true)"
 LEAK="$(printf '%s\n' "$LEAK" | grep -v '/bootstrap\.mjs$' | tr '\n' ' ' || true)"
 [[ -z "${LEAK// /}" ]] || { echo "  x 仍有 \\p{...}：$LEAK"; fail=1; }
 

@@ -166,6 +166,16 @@ elif [[ $REUSE_NM -eq 0 ]]; then
     || echo "    !! npm install 失败，请在构建机上重跑"
 fi
 
+# node_modules 是 npm install 的产物，源码补丁轮不到它；必须在装完后单独改写，
+# 否则第三方依赖里的 \p{...}（如 puppeteer-core Function.js 的 \p{ID_Start}）
+# 在无 ICU 的 libnode 上求值即崩——v1.0.0 CI 产物就是这么坏掉的。
+# 改写幂等：依赖复用（REUSE_NM=1）的旧 node_modules 也过一遍，兜住历史残留。
+if [[ -d "$DEST/node_modules" ]]; then
+  echo "    改写 node_modules 兼容（\\p{...} → 显式范围）"
+  "$PY" "$ROOT/scripts/android-compat.py" "$DEST/node_modules" \
+    || echo "    !! node_modules 存在无法自动处理的 Unicode 属性（见上方清单）"
+fi
+
 echo "==> [6/6] 记录版本"
 "$PY" - "$RECORD" "$UP_VER" "$TAG" "${COMMIT:-}" "$DEST" <<'PY'
 import io, json, os, sys, datetime

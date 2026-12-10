@@ -13,6 +13,7 @@ youtube-live / radio / migu 几个抓取模块都用了它——不处理就是�
 用法：
     python3 scripts/android-compat.py <目录>            # 就地改写
     python3 scripts/android-compat.py <目录> --check    # 只报告，不改
+    python3 scripts/android-compat.py <node_modules 目录>   # 单独改写依赖树
 退出码：0 = 干净；1 = 仍有无法自动处理的属性；2 = 改写后自检失败
 """
 
@@ -26,6 +27,14 @@ RANGES = {
     r"\p{N}": r"0-9\u0660-\u0669\uFF10-\uFF19",
     r"\p{M}": r"\u0300-\u036F\u1AB0-\u1AFF\u1DC0-\u1DFF\u20D0-\u20FF\uFE20-\uFE2F",
     r"\p{P}": r"!-\/:-@\[`{-~\u3000-\u303F\uFF00-\uFFEF",
+    # JS 标识符规则（puppeteer-core/util/Function.js 等在用）：
+    # ID_Start ≈ 字母 + Nl（罗马数字等）；ID_Continue ≈ ID_Start + 数字 + 组合记号 + 连接标点（下划线）。
+    r"\p{ID_Start}": r"A-Za-z\u00AA-\u02AF\u0370-\u052F\u2160-\u2182\u3007\u3040-\u30FF\u4E00-\u9FFF\uAC00-\uD7AF",
+    r"\p{ID_Continue}": (
+        r"A-Za-z0-9_\u00AA-\u02AF\u0370-\u052F\u2160-\u2182\u3007"
+        r"\u0300-\u036F\u1AB0-\u1AFF\u1DC0-\u1DFF\u20D0-\u20FF"
+        r"\u3040-\u30FF\u4E00-\u9FFF\uAC00-\uD7AF"
+    ),
     r"\p{Script=Han}": r"\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF",
     # Extended_Pictographic 的完整枚举太长，这里给 emoji 大区块，够 bump-version 去尾缀用
     r"\p{Extended_Pictographic}": (
@@ -40,6 +49,19 @@ RANGES = {
 PAT = re.compile(r"\\[pP]\{[^}]*\}")
 SKIP_DIRS = {"node_modules", ".git", "logo-pack", "logo-remote", "resources"}
 EXTS = (".js", ".mjs")
+
+
+def effective_skip(argv):
+    """--include-node-modules：把 node_modules 也纳入改写/检查范围。
+
+    上游源码树的 node_modules 是 npm install 的产物，走单独一轮
+    （sync-upstream.sh 在装完依赖后对它显式调用本脚本）；直接扫上游源码时
+    仍然跳过，避免把整个依赖树拖进每轮检查。
+    """
+    skip = set(SKIP_DIRS)
+    if "--include-node-modules" in argv:
+        skip.discard("node_modules")
+    return skip
 
 
 def in_char_class(line, pos):
@@ -85,13 +107,14 @@ def main():
         return 2
     root = sys.argv[1]
     check_only = "--check" in sys.argv[2:]
+    skip = effective_skip(sys.argv[2:])
 
     changed_files = 0
     changed_lines = 0
     missing = {}
 
     for dp, dn, fn in os.walk(root):
-        dn[:] = [d for d in dn if d not in SKIP_DIRS]
+        dn[:] = [d for d in dn if d not in skip]
         for name in fn:
             if not name.endswith(EXTS):
                 continue
@@ -125,7 +148,7 @@ def main():
     # 自检：改写后不应再有 \p{ / \P{ 残留
     residue = []
     for dp, dn, fn in os.walk(root):
-        dn[:] = [d for d in dn if d not in SKIP_DIRS]
+        dn[:] = [d for d in dn if d not in skip]
         for name in fn:
             if not name.endswith(EXTS):
                 continue
