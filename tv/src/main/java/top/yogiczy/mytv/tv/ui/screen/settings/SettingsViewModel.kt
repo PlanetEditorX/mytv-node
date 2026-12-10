@@ -32,6 +32,20 @@ class SettingsViewModel : ViewModel() {
             afterSetWhenCloudSyncAutoPull()
         }
 
+    /** 开机自启延迟秒数，0 表示收到广播后立即启动 */
+    private var _appBootLaunchDelaySec by mutableStateOf(Configs.DEFAULT_BOOT_LAUNCH_DELAY_SEC)
+    var appBootLaunchDelaySec: Int
+        get() = _appBootLaunchDelaySec
+        set(value) {
+            val fixed = value.coerceIn(
+                Configs.MIN_BOOT_LAUNCH_DELAY_SEC,
+                Configs.MAX_BOOT_LAUNCH_DELAY_SEC,
+            )
+            _appBootLaunchDelaySec = fixed
+            Configs.appBootLaunchDelaySec = fixed
+            afterSetWhenCloudSyncAutoPull()
+        }
+
     private var _appPipEnable by mutableStateOf(false)
     var appPipEnable: Boolean
         get() = _appPipEnable
@@ -428,15 +442,6 @@ class SettingsViewModel : ViewModel() {
             afterSetWhenCloudSyncAutoPull()
         }
 
-    private var _updateChannel by mutableStateOf("")
-    var updateChannel: String
-        get() = _updateChannel
-        set(value) {
-            _updateChannel = value
-            Configs.updateChannel = value
-            afterSetWhenCloudSyncAutoPull()
-        }
-
     private var _updateReleaseBaseUrl by mutableStateOf("")
     var updateReleaseBaseUrl: String
         get() = _updateReleaseBaseUrl
@@ -692,6 +697,7 @@ class SettingsViewModel : ViewModel() {
 
     fun refresh() {
         _appBootLaunch = Configs.appBootLaunch
+        _appBootLaunchDelaySec = Configs.appBootLaunchDelaySec
         _appPipEnable = Configs.appPipEnable
         _appLastLatestVersion = Configs.appLastLatestVersion
         _appAgreementAgreed = Configs.appAgreementAgreed
@@ -736,7 +742,6 @@ class SettingsViewModel : ViewModel() {
         _uiScreenAutoCloseDelay = Configs.uiScreenAutoCloseDelay
         _updateAuto = Configs.updateAuto
         _updateForceRemind = Configs.updateForceRemind
-        _updateChannel = Configs.updateChannel
         _updateReleaseBaseUrl = Configs.updateReleaseBaseUrl
         _appRepoUrl = Configs.appRepoUrl
         _githubProxy = Configs.githubProxy

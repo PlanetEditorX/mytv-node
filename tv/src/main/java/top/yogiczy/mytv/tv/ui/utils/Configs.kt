@@ -21,10 +21,18 @@ import top.yogiczy.mytv.tv.ui.screensold.videoplayer.VideoPlayerDisplayMode
  * 应用配置
  */
 object Configs {
+    /** 开机自启延迟默认值（秒）：需大于桌面抢占前台的窗口（实测在 boot 后 4s 内），留足余量 */
+    const val DEFAULT_BOOT_LAUNCH_DELAY_SEC = 20
+    const val MIN_BOOT_LAUNCH_DELAY_SEC = 0
+    const val MAX_BOOT_LAUNCH_DELAY_SEC = 300
+
     enum class KEY {
         /** ==================== 应用 ==================== */
         /** 开机自启 */
         APP_BOOT_LAUNCH,
+
+        /** 开机自启延迟启动秒数 */
+        APP_BOOT_LAUNCH_DELAY_SEC,
 
         /** 画中画启用 */
         APP_PIP_ENABLE,
@@ -175,9 +183,6 @@ object Configs {
         /** 更新强提醒 */
         UPDATE_FORCE_REMIND,
 
-        /** 更新通道 */
-        UPDATE_CHANNEL,
-
         /** 更新源地址（空 = 未配置，不发起检查） */
         UPDATE_RELEASE_BASE_URL,
 
@@ -265,6 +270,23 @@ object Configs {
     var appBootLaunch: Boolean
         get() = SP.getBoolean(KEY.APP_BOOT_LAUNCH.name, false)
         set(value) = SP.putBoolean(KEY.APP_BOOT_LAUNCH.name, value)
+
+    /**
+     * 开机自启延迟秒数：开机广播收到后等这么久再拉起界面。
+     *
+     * 定制 ROM（如当贝）的桌面会在 boot 完成后数秒内再发一次 MAIN 抢前台，
+     * 立即启动的界面会被覆盖，留出延迟才能稳定拿到前台。默认 20 秒。
+     */
+    var appBootLaunchDelaySec: Int
+        get() = SP.getInt(KEY.APP_BOOT_LAUNCH_DELAY_SEC.name, DEFAULT_BOOT_LAUNCH_DELAY_SEC)
+            .coerceIn(MIN_BOOT_LAUNCH_DELAY_SEC, MAX_BOOT_LAUNCH_DELAY_SEC)
+        set(value) = SP.putInt(
+            KEY.APP_BOOT_LAUNCH_DELAY_SEC.name,
+            value.coerceIn(MIN_BOOT_LAUNCH_DELAY_SEC, MAX_BOOT_LAUNCH_DELAY_SEC),
+        )
+
+    /** 开机自启延迟可选值（秒），0 表示收到广播后立即启动 */
+    val appBootLaunchDelaySecOptions = listOf(0, 5, 10, 15, 20, 30, 45, 60, 90)
 
     /** 画中画启用 */
     var appPipEnable: Boolean
@@ -576,11 +598,6 @@ object Configs {
         get() = SP.getBoolean(KEY.UPDATE_FORCE_REMIND.name, false)
         set(value) = SP.putBoolean(KEY.UPDATE_FORCE_REMIND.name, value)
 
-    /** 更新通道 */
-    var updateChannel: String
-        get() = SP.getString(KEY.UPDATE_CHANNEL.name, "stable")
-        set(value) = SP.putString(KEY.UPDATE_CHANNEL.name, value)
-
     /**
      * 更新源地址。
      *
@@ -856,6 +873,7 @@ object Configs {
     fun toPartial(): Partial {
         return Partial(
             appBootLaunch = appBootLaunch,
+            appBootLaunchDelaySec = appBootLaunchDelaySec,
             appPipEnable = appPipEnable,
             appLastLatestVersion = appLastLatestVersion,
             appAgreementAgreed = appAgreementAgreed,
@@ -902,7 +920,6 @@ object Configs {
             uiScreenAutoCloseDelay = uiScreenAutoCloseDelay,
             updateAuto = updateAuto,
             updateForceRemind = updateForceRemind,
-            updateChannel = updateChannel,
             updateReleaseBaseUrl = updateReleaseBaseUrl,
             appRepoUrl = appRepoUrl,
             githubProxy = githubProxy,
@@ -934,6 +951,7 @@ object Configs {
 
     fun fromPartial(configs: Partial) {
         configs.appBootLaunch?.let { appBootLaunch = it }
+        configs.appBootLaunchDelaySec?.let { appBootLaunchDelaySec = it }
         configs.appPipEnable?.let { appPipEnable = it }
         configs.appLastLatestVersion?.let { appLastLatestVersion = it }
         configs.appAgreementAgreed?.let { appAgreementAgreed = it }
@@ -982,7 +1000,6 @@ object Configs {
         configs.uiScreenAutoCloseDelay?.let { uiScreenAutoCloseDelay = it }
         configs.updateAuto?.let { updateAuto = it }
         configs.updateForceRemind?.let { updateForceRemind = it }
-        configs.updateChannel?.let { updateChannel = it }
         configs.updateReleaseBaseUrl?.let { updateReleaseBaseUrl = it }
         configs.appRepoUrl?.let { appRepoUrl = it }
         configs.githubProxy?.let { githubProxy = it }
@@ -1013,6 +1030,7 @@ object Configs {
     @Serializable
     data class Partial(
         val appBootLaunch: Boolean? = null,
+        val appBootLaunchDelaySec: Int? = null,
         val appPipEnable: Boolean? = null,
         val appLastLatestVersion: String? = null,
         val appAgreementAgreed: Boolean? = null,
@@ -1059,7 +1077,6 @@ object Configs {
         val uiScreenAutoCloseDelay: Long? = null,
         val updateAuto: Boolean? = null,
         val updateForceRemind: Boolean? = null,
-        val updateChannel: String? = null,
         val updateReleaseBaseUrl: String? = null,
         val appRepoUrl: String? = null,
         val githubProxy: String? = null,

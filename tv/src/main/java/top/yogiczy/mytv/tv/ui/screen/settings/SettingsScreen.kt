@@ -35,6 +35,7 @@ import top.yogiczy.mytv.tv.ui.screen.settings.categories.SettingsThemeScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.categories.SettingsUiScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.categories.SettingsUpdateScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.categories.SettingsVideoPlayerScreen
+import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsBootLaunchDelayScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsChannelGroupVisibilityScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsChannelHiddenScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsCloudSyncProviderScreen
@@ -49,7 +50,6 @@ import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsUiDensitySca
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsUiFontScaleRatioScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsUiScreenAutoCloseScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsUiTimeShowModeScreen
-import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsUpdateChannelScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsVideoPlayerCoreScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsVideoPlayerDisplayModeScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsVideoPlayerLoadTimeoutScreen
@@ -104,6 +104,24 @@ fun SettingsScreen(
                         toSubscriptionCompatScreen = {
                             navController.navigateSingleTop(
                                 SettingsSubCategories.SUBSCRIPTION_COMPAT_MODE.name
+                            )
+                        },
+                        toBootLaunchDelayScreen = {
+                            navController.navigateSingleTop(
+                                SettingsSubCategories.BOOT_LAUNCH_DELAY.name
+                            )
+                        },
+                        onBackPressed = { navController.navigateUp() },
+                    )
+                }
+
+                composable(SettingsSubCategories.BOOT_LAUNCH_DELAY.name) {
+                    SettingsBootLaunchDelayScreen(
+                        delayProvider = { settingsViewModel.appBootLaunchDelaySec },
+                        onDelayChanged = { sec ->
+                            settingsViewModel.appBootLaunchDelaySec = sec
+                            Snackbar.show(
+                                if (sec == 0) "开机自启已改为立即启动" else "开机自启延迟 ${sec} 秒"
                             )
                         },
                         onBackPressed = { navController.navigateUp() },
@@ -203,9 +221,6 @@ fun SettingsScreen(
 
                 composable(SettingsCategories.UPDATE.name) {
                     SettingsUpdateScreen(
-                        toUpdateChannelScreen = {
-                            navController.navigateSingleTop(SettingsSubCategories.UPDATE_CHANNEL.name)
-                        },
                         onUpdateNow = onUpdateNow,
                         onBackPressed = { navController.navigateUp() },
                     )
@@ -438,18 +453,6 @@ fun SettingsScreen(
                         onTimeoutChanged = {
                             settingsViewModel.videoPlayerLoadTimeout = it
                             navController.navigateUp()
-                        },
-                        onBackPressed = { navController.navigateUp() },
-                    )
-                }
-
-                composable(SettingsSubCategories.UPDATE_CHANNEL.name) {
-                    SettingsUpdateChannelScreen(
-                        updateChannelProvider = { settingsViewModel.updateChannel },
-                        onUpdateChannelChanged = {
-                            settingsViewModel.updateChannel = it
-                            navController.navigateUp()
-                            onCheckUpdate()
                         },
                         onBackPressed = { navController.navigateUp() },
                     )

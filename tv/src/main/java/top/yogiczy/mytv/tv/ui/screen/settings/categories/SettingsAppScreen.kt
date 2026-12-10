@@ -42,6 +42,7 @@ fun SettingsAppScreen(
     onReload: () -> Unit = {},
     toNodeServiceScreen: () -> Unit = {},
     toSubscriptionCompatScreen: () -> Unit = {},
+    toBootLaunchDelayScreen: () -> Unit = {},
     onBackPressed: () -> Unit = {},
 ) {
     val coroutineScope = rememberCoroutineScope()
@@ -62,6 +63,21 @@ fun SettingsAppScreen(
                 onSelect = {
                     settingsViewModel.appBootLaunch = !settingsViewModel.appBootLaunch
                 },
+            )
+        }
+
+        item {
+            val delay = settingsViewModel.appBootLaunchDelaySec
+            SettingsListItem(
+                headlineContent = "开机自启延迟",
+                supportingContent = if (delay == 0) {
+                    "收到开机广播立即启动；桌面会抢前台的设备建议调大"
+                } else {
+                    "开机后等 ${delay} 秒再启动，避开系统桌面抢前台"
+                },
+                trailingContent = if (delay == 0) "不延迟" else "${delay} 秒",
+                onSelect = toBootLaunchDelayScreen,
+                link = true,
             )
         }
 

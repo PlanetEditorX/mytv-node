@@ -36,11 +36,11 @@ class UpdateViewModel(
     val latestRelease get() = _latestRelease
 
 
-    suspend fun checkUpdate(currentVersion: String, channel: String) {
+    suspend fun checkUpdate(currentVersion: String) {
         if (_isChecking) return
         if (_isUpdateAvailable) return
 
-        val releaseUrl = releaseUrlFor(channel)
+        val releaseUrl = releaseUrl()
         if (releaseUrl == null) {
             // 不是失败：这个 fork 本来就没有对外的更新源，没配就不该发请求、也不该报错
             log.i("未配置更新源，跳过检查更新")
@@ -50,7 +50,7 @@ class UpdateViewModel(
         }
 
         try {
-            log.i("开始检查更新（${channel}）...")
+            log.i("开始检查更新...")
 
             _isChecking = true
             _latestRelease = GitRepository().latestRelease(releaseUrl)
@@ -68,14 +68,14 @@ class UpdateViewModel(
     /**
      * 把一个配置项摊成可请求的地址。
      *
-     * 目录形式拼 `tv-<channel>.json`（上游那种自定义格式），含 `/releases` 的直链原样用。
-     * 返回 null 表示没配。
+     * 目录形式拼 `tv-stable.json`（上游那种自定义格式，本 fork 不再区分通道），
+     * 含 `/releases` 的直链原样用。返回 null 表示没配。
      */
-    private fun releaseUrlFor(channel: String): String? {
+    private fun releaseUrl(): String? {
         val base = Configs.updateReleaseBaseUrl.trim().trimEnd('/')
         if (base.isEmpty()) return null
         if (base.contains("/releases")) return base
-        return "$base/tv-$channel.json"
+        return "$base/tv-stable.json"
     }
 
     suspend fun downloadAndUpdate(latestFile: File) {

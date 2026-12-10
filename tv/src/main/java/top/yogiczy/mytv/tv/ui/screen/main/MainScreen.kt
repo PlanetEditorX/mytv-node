@@ -136,7 +136,7 @@ fun MainScreen(
             if (!quiet) Snackbar.show("正在检查更新...", leadingLoading = true, duration = 5000)
 
             delay(3000)
-            updateViewModel.checkUpdate(BuildConfig.VERSION_NAME, settingsViewModel.updateChannel)
+            updateViewModel.checkUpdate(BuildConfig.VERSION_NAME)
 
             if (!quiet) {
                 if (updateViewModel.isUpdateAvailable) Snackbar.show("发现新版本: v${updateViewModel.latestRelease.version}")
@@ -181,7 +181,7 @@ fun MainScreen(
 
         coroutineScope.launch {
             Snackbar.show("正在检查更新...", leadingLoading = true, duration = 5000)
-            updateViewModel.checkUpdate(BuildConfig.VERSION_NAME, settingsViewModel.updateChannel)
+            updateViewModel.checkUpdate(BuildConfig.VERSION_NAME)
 
             if (!updateViewModel.isUpdateAvailable) {
                 Snackbar.show("当前已是最新版本")

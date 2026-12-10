@@ -16,7 +16,6 @@ import top.yogiczy.mytv.tv.ui.theme.MyTvTheme
 fun SettingsUpdateScreen(
     modifier: Modifier = Modifier,
     settingsViewModel: SettingsViewModel = settingsVM,
-    toUpdateChannelScreen: () -> Unit = {},
     onUpdateNow: () -> Unit = {},
     onBackPressed: () -> Unit = {},
 ) {
@@ -32,23 +31,6 @@ fun SettingsUpdateScreen(
                 supportingContent = "检查新版本并下载，完成后弹出安装",
                 trailingContent = "立即执行",
                 onSelect = onUpdateNow,
-            )
-        }
-
-        item {
-            val channel = settingsViewModel.updateChannel
-
-            SettingsListItem(
-                modifier = Modifier.focusRequester(firstItemFocusRequester),
-                headlineContent = "更新通道",
-                trailingContent = when (channel) {
-                    "stable" -> "稳定版"
-                    "beta" -> "测试版"
-                    "dev" -> "开发版"
-                    else -> channel
-                },
-                onSelect = toUpdateChannelScreen,
-                link = true,
             )
         }
 
