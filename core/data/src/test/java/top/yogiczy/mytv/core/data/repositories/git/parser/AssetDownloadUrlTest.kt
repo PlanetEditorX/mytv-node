@@ -17,7 +17,10 @@ import top.yogiczy.mytv.core.data.utils.Globals
  * 会让 arm 设备拉错包；这里把"ABI 命中 / 通用兜底 / 空数组"三种形态钉死。
  */
 class AssetDownloadUrlTest {
-    private fun release(vararg names: String) = buildJsonObject {
+    private fun release(vararg names: String) = releaseWithTag(null, *names)
+
+    private fun releaseWithTag(tag: String?, vararg names: String) = buildJsonObject {
+        if (tag != null) put("tag_name", tag)
         put(
             "assets",
             buildJsonArray {
@@ -62,5 +65,23 @@ class AssetDownloadUrlTest {
             Globals.json.parseToJsonElement("""{"assets":[]}""").jsonObject
                 .assetDownloadUrl(arrayOf("arm64-v8a"))
         )
+    }
+
+    @Test
+    fun `tag 版本过滤：Release 里混有旧包时绝不选中旧版本`() {
+        val oldArm = "mytv-android-tv-1.0.0-armeabi-v7a-sdk23-original.apk"
+        val newArm = "mytv-android-tv-1.0.1-armeabi-v7a-sdk23-original.apk"
+        val url = releaseWithTag("v1.0.1", oldArm, newArm)
+            .assetDownloadUrl(arrayOf("armeabi-v7a"))
+        assertEquals("https://example.test/$newArm", url)
+    }
+
+    @Test
+    fun `tag 版本过滤：旧 all 包排在前面也不误选`() {
+        val oldAll = "mytv-android-tv-1.0.0-all-sdk23-original.apk"
+        val newAll = "mytv-android-tv-1.0.1-all-sdk23-original.apk"
+        val url = releaseWithTag("v1.0.1", oldAll, newAll)
+            .assetDownloadUrl(arrayOf("x86"))
+        assertEquals("https://example.test/$newAll", url)
     }
 }

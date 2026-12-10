@@ -131,44 +131,54 @@ jobs:
           path: out/*.apk
           if-no-files-found: error
 
-      # 重打 tag 时旧 Release 里还留着上一版命名的 APK（v1.0.1 里躺着 1.0.0 的 254MB all 包）。
-      # 不清掉的话，客户端按 ABI 匹配可能挑中旧包。只删 .apk 且不含本次版本号的 asset，
-      # 手工上传的非 APK 文件一律不动。
-      - name: 清理旧版本 APK asset
-        if: startsWith(github.ref, 'refs/tags/v')
+  # 发布必须单独成 job 且 needs: apk：
+  # 1) matrix 里每个 job 各自发布会重跑，重打 tag 时重复上传同名 asset；
+  # 2) 清理必须发生在"所有编译产物就绪"之后，否则旧包清不掉（v1.0.1 的 Release 曾同时躺着
+  #    1.0.0 与 1.0.1 两套 APK，客户端按 ABI 匹配会挑中旧包，更新死循环）。
+  release:
+    needs: apk
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      # merge-multiple 把各 matrix job 的 apk-* artifact 平铺到同一 out/ 目录。
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+
+      - name: 清空 Release 里的旧 APK asset
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          # 删 tag 会连带删掉 GitHub Release，所以 404 是"首次发布"的正常情况，不是失败。
-          CODE=$(curl -sS -o /tmp/mytv-release.json -w '%{http_code}' \
-            -H "Authorization: Bearer $GH_TOKEN" \
-            "https://api.github.com/repos/${GITHUB_REPOSITORY}/releases/tags/${GITHUB_REF_NAME}")
-          if [ "$CODE" = "404" ]; then
-            echo "Release 尚不存在（首次发布），无旧 asset 需要清理"
-            exit 0
-          fi
-          if [ "$CODE" != "200" ]; then
-            echo "::error::查询 Release 失败：HTTP $CODE"
-            exit 1
-          fi
-          IDS=$(python3 -c '
-          import json, sys
-          release = json.load(open(sys.argv[1], encoding="utf-8"))
-          version = sys.argv[2]
-          for asset in release.get("assets", []):
-              name = asset["name"]
-              if name.endswith(".apk") and f"-{version}-" not in name:
-                  print(asset["id"])
-          ' /tmp/mytv-release.json "$APP_VERSION_NAME")
-          for id in $IDS; do
+          # 用 releases 列表按 tag_name 精确匹配，而不是 releases/tags/{tag}：
+          # 删掉本地 tag 再重推时，后者可能在一段时间内返回 404，导致旧 asset 漏删。
+          curl -fsS -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
+            > /tmp/releases.json
+          python3 - > /tmp/old-assets.txt <<'PY'
+          import json, os
+          tag = os.environ["GITHUB_REF_NAME"]
+          for release in json.load(open("/tmp/releases.json", encoding="utf-8")):
+              if release.get("tag_name") != tag:
+                  continue
+              for asset in release.get("assets", []):
+                  if asset["name"].endswith(".apk"):
+                      print(asset["id"])
+              break
+          PY
+          while read -r id; do
+            [ -n "$id" ] || continue
             curl -fsS -X DELETE -H "Authorization: Bearer $GH_TOKEN" \
               "https://api.github.com/repos/${GITHUB_REPOSITORY}/releases/assets/$id"
-            echo "已清理旧 asset $id"
-          done
+            echo "已删除旧 asset $id"
+          done < /tmp/old-assets.txt
+          echo "旧 APK asset 清理完成"
 
       - name: 发布 Release
-        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           files: out/*.apk

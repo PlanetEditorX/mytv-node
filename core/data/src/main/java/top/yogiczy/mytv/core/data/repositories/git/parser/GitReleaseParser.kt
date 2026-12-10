@@ -25,7 +25,7 @@ internal fun JsonObject.assetDownloadUrl(
     supportedAbis: Array<String> = runCatching { Build.SUPPORTED_ABIS }.getOrDefault(emptyArray()),
 ): String? {
     // (文件名, 下载地址)：后面 ABI / universal 匹配都只看文件名，避免 URL 里的路径段干扰。
-    val candidates: List<Pair<String, String>> = this["assets"]
+    val allCandidates: List<Pair<String, String>> = this["assets"]
         ?.jsonArray
         ?.mapNotNull { asset ->
             val url = asset.jsonObject["browser_download_url"]
@@ -36,7 +36,23 @@ internal fun JsonObject.assetDownloadUrl(
         }
         ?: emptyList()
 
-    if (candidates.isEmpty()) return null
+    if (allCandidates.isEmpty()) return null
+
+    // 0) 先按发行版自己的 tag_name 过滤：重打 tag 时 Release 里可能同时躺着旧版本命名的 APK，
+    //    只按 ABI 匹配会挑中旧包（1.0.1 的 Release 里第一个 armeabi-v7a 曾是 1.0.0 的包）。
+    //    这是客户端侧兜底：就算 CI 清理 asset 失败，也绝不会装错版本陷入更新死循环。
+    //    找不到任何同版本 asset 时退回全集，兼容不把版本号写进文件名的 fork。
+    val version = this["tag_name"]
+        ?.jsonPrimitive
+        ?.content
+        ?.removePrefix("v")
+        ?.takeIf { it.isNotBlank() }
+    val candidates = if (version == null) {
+        allCandidates
+    } else {
+        allCandidates.filter { (name, _) -> name.contains(version, ignoreCase = true) }
+            .ifEmpty { allCandidates }
+    }
 
     // 1) 按设备支持的 ABI 优先匹配；SUPPORTED_ABIS 本身已按优先级排序（64 位机 arm64 在前）。
     for (abi in supportedAbis) {
