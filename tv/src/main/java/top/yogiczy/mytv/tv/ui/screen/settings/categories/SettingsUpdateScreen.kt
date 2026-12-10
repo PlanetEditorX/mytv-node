@@ -17,13 +17,24 @@ fun SettingsUpdateScreen(
     modifier: Modifier = Modifier,
     settingsViewModel: SettingsViewModel = settingsVM,
     toUpdateChannelScreen: () -> Unit = {},
+    onUpdateNow: () -> Unit = {},
     onBackPressed: () -> Unit = {},
 ) {
     SettingsCategoryScreen(
         modifier = modifier,
-        header = { Text("设置 / 系统") },
+        header = { Text("设置 / 更新") },
         onBackPressed = onBackPressed,
     ) { firstItemFocusRequester ->
+        item {
+            SettingsListItem(
+                modifier = Modifier.focusRequester(firstItemFocusRequester),
+                headlineContent = "点击更新",
+                supportingContent = "检查新版本并下载，完成后弹出安装",
+                trailingContent = "立即执行",
+                onSelect = onUpdateNow,
+            )
+        }
+
         item {
             val channel = settingsViewModel.updateChannel
 
@@ -38,6 +49,22 @@ fun SettingsUpdateScreen(
                 },
                 onSelect = toUpdateChannelScreen,
                 link = true,
+            )
+        }
+
+        item {
+            val auto = settingsViewModel.updateAuto
+
+            SettingsListItem(
+                headlineContent = "自动更新",
+                supportingContent = if (auto) "启动时发现新版本会自动下载安装"
+                else "启动时只提示，不自动下载安装",
+                trailingContent = {
+                    Switch(auto, null)
+                },
+                onSelect = {
+                    settingsViewModel.updateAuto = !auto
+                },
             )
         }
 

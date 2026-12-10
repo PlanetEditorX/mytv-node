@@ -68,6 +68,7 @@ fun SettingsScreen(
     rawChannelGroupListProvider: () -> ChannelGroupList = { ChannelGroupList() },
     settingsViewModel: SettingsViewModel = settingsVM,
     onCheckUpdate: () -> Unit = {},
+    onUpdateNow: () -> Unit = {},
     onReload: () -> Unit = {},
     onBackPressed: () -> Unit = {},
 ) {
@@ -205,6 +206,7 @@ fun SettingsScreen(
                         toUpdateChannelScreen = {
                             navController.navigateSingleTop(SettingsSubCategories.UPDATE_CHANNEL.name)
                         },
+                        onUpdateNow = onUpdateNow,
                         onBackPressed = { navController.navigateUp() },
                     )
                 }

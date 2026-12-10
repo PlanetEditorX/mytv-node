@@ -410,6 +410,15 @@ class SettingsViewModel : ViewModel() {
             afterSetWhenCloudSyncAutoPull()
         }
 
+    private var _updateAuto by mutableStateOf(false)
+    var updateAuto: Boolean
+        get() = _updateAuto
+        set(value) {
+            _updateAuto = value
+            Configs.updateAuto = value
+            afterSetWhenCloudSyncAutoPull()
+        }
+
     private var _updateForceRemind by mutableStateOf(false)
     var updateForceRemind: Boolean
         get() = _updateForceRemind
@@ -725,6 +734,7 @@ class SettingsViewModel : ViewModel() {
         _uiTimeShowMode = Configs.uiTimeShowMode
         _uiFocusOptimize = Configs.uiFocusOptimize
         _uiScreenAutoCloseDelay = Configs.uiScreenAutoCloseDelay
+        _updateAuto = Configs.updateAuto
         _updateForceRemind = Configs.updateForceRemind
         _updateChannel = Configs.updateChannel
         _updateReleaseBaseUrl = Configs.updateReleaseBaseUrl

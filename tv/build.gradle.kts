@@ -10,6 +10,16 @@ plugins {
     alias(libs.plugins.sentry.android.gradle)
 }
 
+// 版本号从 CI tag 注入（build.yml: v1.0.1 → APP_VERSION_NAME=1.0.1 / APP_VERSION_CODE=10001）。
+// 只认 x.y[.z...] 的纯数字版本，非法值一律忽略，避免 tag 里的杂字符进了 Android 版本字段。
+// 本地直编（没设环境变量）回退到开发版 1.0.0；之前硬编码导致装了 v1.0.1 仍报 1.0.0，
+// 应用永远检测到"有新版本"，更新死循环。
+val appVersionName = System.getenv("APP_VERSION_NAME")
+    ?.takeIf { Regex("""^\d+(\.\d+)+$""").matches(it) }
+    ?: "1.0.0"
+val appVersionCode = System.getenv("APP_VERSION_CODE")?.toIntOrNull()
+    ?: appVersionName.split(".").fold(0) { acc, part -> acc * 100 + part.toInt() }
+
 android {
     @Suppress("UNCHECKED_CAST")
     apply(extra["appConfig"] as BaseAppModuleExtension.() -> Unit)
@@ -22,8 +32,8 @@ android {
         applicationId = "com.mytvnode.app"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = appVersionCode
+        versionName = appVersionName
         vectorDrawables {
             useSupportLibrary = true
         }

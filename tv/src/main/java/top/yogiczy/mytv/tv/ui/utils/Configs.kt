@@ -169,6 +169,9 @@ object Configs {
         UI_SCREEN_AUTO_CLOSE_DELAY,
 
         /** ==================== 更新 ==================== */
+        /** 自动更新（启动检测到新版本后自动下载安装） */
+        UPDATE_AUTO,
+
         /** 更新强提醒 */
         UPDATE_FORCE_REMIND,
 
@@ -563,6 +566,11 @@ object Configs {
         set(value) = SP.putLong(KEY.UI_SCREEN_AUTO_CLOSE_DELAY.name, value)
 
     /** ==================== 更新 ==================== */
+    /** 自动更新：启动检查到新版本后自动下载并安装（仍需系统确认安装权限） */
+    var updateAuto: Boolean
+        get() = SP.getBoolean(KEY.UPDATE_AUTO.name, false)
+        set(value) = SP.putBoolean(KEY.UPDATE_AUTO.name, value)
+
     /** 更新强提醒 */
     var updateForceRemind: Boolean
         get() = SP.getBoolean(KEY.UPDATE_FORCE_REMIND.name, false)
@@ -886,6 +894,7 @@ object Configs {
             uiTimeShowMode = uiTimeShowMode,
             uiFocusOptimize = uiFocusOptimize,
             uiScreenAutoCloseDelay = uiScreenAutoCloseDelay,
+            updateAuto = updateAuto,
             updateForceRemind = updateForceRemind,
             updateChannel = updateChannel,
             updateReleaseBaseUrl = updateReleaseBaseUrl,
@@ -965,6 +974,7 @@ object Configs {
         configs.uiTimeShowMode?.let { uiTimeShowMode = it }
         configs.uiFocusOptimize?.let { uiFocusOptimize = it }
         configs.uiScreenAutoCloseDelay?.let { uiScreenAutoCloseDelay = it }
+        configs.updateAuto?.let { updateAuto = it }
         configs.updateForceRemind?.let { updateForceRemind = it }
         configs.updateChannel?.let { updateChannel = it }
         configs.updateReleaseBaseUrl?.let { updateReleaseBaseUrl = it }
@@ -1041,6 +1051,7 @@ object Configs {
         val uiTimeShowMode: UiTimeShowMode? = null,
         val uiFocusOptimize: Boolean? = null,
         val uiScreenAutoCloseDelay: Long? = null,
+        val updateAuto: Boolean? = null,
         val updateForceRemind: Boolean? = null,
         val updateChannel: String? = null,
         val updateReleaseBaseUrl: String? = null,

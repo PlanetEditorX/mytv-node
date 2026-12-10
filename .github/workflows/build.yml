@@ -27,6 +27,24 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # 版本号必须从 tag 来，否则 gradle 里写死 1.0.0：发 v1.0.1 的包装上还是 1.0.0，
+      # 检查更新永远看到"新版本"，陷入更新死循环。非 tag 构建（main/PR/手动）用开发版号。
+      - name: 从 tag 注入版本号
+        run: |
+          set -euo pipefail
+          REF="${GITHUB_REF_NAME}"
+          if [[ "$REF" =~ ^v([0-9]+(\.[0-9]+)*)$ ]]; then
+            NAME="${BASH_REMATCH[1]}"
+          else
+            NAME="1.0.0"
+          fi
+          CODE=0
+          IFS='.' read -ra PARTS <<< "$NAME"
+          for part in "${PARTS[@]}"; do CODE=$((CODE * 100 + 10#$part)); done
+          echo "APP_VERSION_NAME=$NAME" >> "$GITHUB_ENV"
+          echo "APP_VERSION_CODE=$CODE" >> "$GITHUB_ENV"
+          echo "版本号：$NAME ($CODE)，来源 ref=$REF"
+
       # 不把 keystore 提交进仓库：有 secret 时才恢复，缺失时 Gradle 自动回退 debug 签名。
       - name: 恢复发布签名（可选）
         env:
@@ -95,6 +113,8 @@ jobs:
         env:
           MODULE: ${{ matrix.module }}
           FLAVOR: ${{ matrix.flavor }}
+          APP_VERSION_NAME: ${{ env.APP_VERSION_NAME }}
+          APP_VERSION_CODE: ${{ env.APP_VERSION_CODE }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
@@ -110,6 +130,32 @@ jobs:
           name: apk-${{ matrix.name }}
           path: out/*.apk
           if-no-files-found: error
+
+      # 重打 tag 时旧 Release 里还留着上一版命名的 APK（v1.0.1 里躺着 1.0.0 的 254MB all 包）。
+      # 不清掉的话，客户端按 ABI 匹配可能挑中旧包。只删 .apk 且不含本次版本号的 asset，
+      # 手工上传的非 APK 文件一律不动。
+      - name: 清理旧版本 APK asset
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          REL=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/releases/tags/${GITHUB_REF_NAME}")
+          IDS=$(printf '%s' "$REL" | python3 -c '
+          import json, sys
+          release = json.load(sys.stdin)
+          version = sys.argv[1]
+          for asset in release.get("assets", []):
+              name = asset["name"]
+              if name.endswith(".apk") and f"-{version}-" not in name:
+                  print(asset["id"])
+          ' "$APP_VERSION_NAME")
+          for id in $IDS; do
+            curl -fsS -X DELETE -H "Authorization: Bearer $GH_TOKEN" \
+              "https://api.github.com/repos/${GITHUB_REPOSITORY}/releases/assets/$id"
+            echo "已清理旧 asset $id"
+          done
 
       - name: 发布 Release
         if: startsWith(github.ref, 'refs/tags/v')

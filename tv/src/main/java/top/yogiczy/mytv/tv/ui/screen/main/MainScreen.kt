@@ -12,8 +12,10 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import top.yogiczy.mytv.core.data.entities.channel.Channel
 import top.yogiczy.mytv.core.data.entities.channel.ChannelFavorite
 import top.yogiczy.mytv.core.data.entities.channel.ChannelFavoriteList
@@ -21,8 +23,10 @@ import top.yogiczy.mytv.core.data.entities.channel.ChannelGroupList
 import top.yogiczy.mytv.core.data.entities.channel.ChannelGroupList.Companion.chanelGroup
 import top.yogiczy.mytv.core.data.entities.channel.ChannelList
 import top.yogiczy.mytv.core.data.entities.epg.EpgList
+import top.yogiczy.mytv.core.data.utils.Globals
 import top.yogiczy.mytv.tv.BuildConfig
 import top.yogiczy.mytv.tv.ui.material.Snackbar
+import top.yogiczy.mytv.tv.ui.material.SnackbarType
 import top.yogiczy.mytv.tv.ui.rememberDoubleBackPressedExitState
 import top.yogiczy.mytv.tv.ui.screen.Screens
 import top.yogiczy.mytv.tv.ui.screen.about.AboutScreen
@@ -43,6 +47,7 @@ import top.yogiczy.mytv.tv.ui.screen.update.UpdateViewModel
 import top.yogiczy.mytv.tv.ui.screen.update.updateVM
 import top.yogiczy.mytv.tv.ui.utils.Configs
 import top.yogiczy.mytv.tv.ui.utils.navigateSingleTop
+import java.io.File
 
 @Composable
 fun MainScreen(
@@ -139,13 +144,65 @@ fun MainScreen(
             }
 
             if (!updateViewModel.isUpdateAvailable) return@launch
-            if (settingsViewModel.appLastLatestVersion == updateViewModel.latestRelease.version) return@launch
+            val version = updateViewModel.latestRelease.version
+            if (settingsViewModel.appLastLatestVersion == version) return@launch
 
-            settingsViewModel.appLastLatestVersion = updateViewModel.latestRelease.version
+            // 自动更新：下载完成后进更新页，由更新页统一的 LaunchedEffect 处理安装权限/安装。
+            // 下载失败不写 appLastLatestVersion，下次启动还能重试同一个版本。
+            if (settingsViewModel.updateAuto && updateViewModel.latestRelease.downloadUrl.isNotBlank()) {
+                val downloaded = withContext(Dispatchers.IO) {
+                    updateViewModel.downloadAndUpdate(File(Globals.cacheDir, "latest.apk"))
+                    updateViewModel.updateDownloaded
+                }
+                if (downloaded) {
+                    settingsViewModel.appLastLatestVersion = version
+                    navController.navigateSingleTop(Screens.Update())
+                } else {
+                    Snackbar.show("自动更新下载失败，可在设置-更新页手动重试", type = SnackbarType.ERROR)
+                }
+                return@launch
+            }
+
+            settingsViewModel.appLastLatestVersion = version
             if (settingsViewModel.updateForceRemind) {
                 navController.navigateSingleTop(Screens.Update())
             } else {
-                if (quiet) Snackbar.show("发现新版本: v${updateViewModel.latestRelease.version}")
+                if (quiet) Snackbar.show("发现新版本: v$version")
+            }
+        }
+    }
+
+    /** 设置-更新页「立即更新」按钮：检查 → 下载 → 进更新页弹安装，绕开 appLastLatestVersion 去重。 */
+    fun updateNow() {
+        if (Configs.updateReleaseBaseUrl.isBlank()) {
+            Snackbar.show("未配置更新源，可在手机的进阶设置页里填")
+            return
+        }
+
+        coroutineScope.launch {
+            Snackbar.show("正在检查更新...", leadingLoading = true, duration = 5000)
+            updateViewModel.checkUpdate(BuildConfig.VERSION_NAME, settingsViewModel.updateChannel)
+
+            if (!updateViewModel.isUpdateAvailable) {
+                Snackbar.show("当前已是最新版本")
+                return@launch
+            }
+            if (updateViewModel.latestRelease.downloadUrl.isBlank()) {
+                Snackbar.show("该版本未提供适合本机的安装包", type = SnackbarType.ERROR)
+                return@launch
+            }
+
+            Snackbar.show(
+                "发现新版本 v${updateViewModel.latestRelease.version}，开始下载",
+                leadingLoading = true,
+                duration = 5000,
+            )
+            withContext(Dispatchers.IO) {
+                updateViewModel.downloadAndUpdate(File(Globals.cacheDir, "latest.apk"))
+            }
+            if (updateViewModel.updateDownloaded) {
+                settingsViewModel.appLastLatestVersion = updateViewModel.latestRelease.version
+                navController.navigateSingleTop(Screens.Update())
             }
         }
     }
@@ -299,6 +356,7 @@ fun MainScreen(
                     channelGroupListProvider = channelGroupListProvider,
                     rawChannelGroupListProvider = rawChannelGroupListProvider,
                     onCheckUpdate = { checkUpdate(false) },
+                    onUpdateNow = { updateNow() },
                     onReload = { reload() },
                     onBackPressed = { navController.navigateUp() },
                 )
