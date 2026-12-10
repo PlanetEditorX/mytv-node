@@ -35,7 +35,6 @@ import top.yogiczy.mytv.tv.ui.screen.channels.ChannelsScreen
 import top.yogiczy.mytv.tv.ui.screen.dashboard.DashboardScreen
 import top.yogiczy.mytv.tv.ui.screen.favorites.FavoritesScreen
 import top.yogiczy.mytv.tv.ui.screen.loading.LoadingScreen
-import top.yogiczy.mytv.tv.ui.screen.multiview.MultiViewScreen
 import top.yogiczy.mytv.tv.ui.screen.push.PushScreen
 import top.yogiczy.mytv.tv.ui.screen.search.SearchScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.SettingsScreen
@@ -246,14 +245,11 @@ fun MainScreen(
             composable(Screens.Dashboard()) {
                 DashboardScreen(
                     currentIptvSourceProvider = { settingsViewModel.iptvSourceCurrent },
-                    channelFavoriteListProvider = { settingsViewModel.iptvChannelFavoriteList },
-                    onChannelSelected = { onChannelSelected(it) },
                     epgListProvider = epgListProvider,
                     toLiveScreen = { navController.navigateSingleTop(Screens.Live()) },
                     toChannelsScreen = { navController.navigateSingleTop(Screens.Channels()) },
                     toFavoritesScreen = { navController.navigateSingleTop(Screens.Favorites()) },
                     toSearchScreen = { navController.navigateSingleTop(Screens.Search()) },
-                    toMultiViewScreen = { navController.navigateSingleTop(Screens.MultiView()) },
                     toPushScreen = { navController.navigateSingleTop(Screens.Push()) },
                     toSettingsScreen = { navController.navigateSingleTop(Screens.Settings()) },
                     toAboutScreen = { navController.navigateSingleTop(Screens.About()) },
@@ -314,8 +310,6 @@ fun MainScreen(
 
             composable(Screens.Favorites()) {
                 FavoritesScreen(
-                    channelFavoriteListProvider = { settingsViewModel.iptvChannelFavoriteList },
-                    onChannelSelected = { onChannelSelected(it) },
                     onChannelFavoriteToggle = { onChannelFavoriteToggle(it) },
                     onChannelFavoriteClear = { onChannelFavoriteClear() },
                     epgListProvider = epgListProvider,
@@ -376,13 +370,6 @@ fun MainScreen(
                 )
             }
 
-            composable(Screens.MultiView()) {
-                MultiViewScreen(
-                    channelGroupListProvider = filteredChannelGroupListProvider,
-                    epgListProvider = epgListProvider,
-                    onBackPressed = { navController.navigateUp() },
-                )
-            }
         },
     )
 }

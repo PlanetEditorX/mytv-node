@@ -158,6 +158,7 @@ fun MainContent(
                     )
                     mainContentState.isTempChannelScreenVisible = false
                 },
+                onPlaybackFailed = { mainContentState.onCurrentLineFailed() },
             )
         }
     }

@@ -43,6 +43,7 @@ fun WebViewScreen(
     modifier: Modifier = Modifier,
     urlProvider: () -> String = { "webview://https://tv.cctv.com/live/index.shtml" },
     onVideoResolutionChanged: (width: Int, height: Int) -> Unit = { _, _ -> },
+    onPlaybackFailed: () -> Unit = {},
 ) {
     val url = urlProvider().removePrefix("webview://")
     var placeholderVisible by remember { mutableStateOf(true) }
@@ -105,6 +106,7 @@ fun WebViewScreen(
                             addJavascriptInterface(
                                 WebViewInterface(
                                     onVideoResolutionChanged = onVideoResolutionChanged,
+                                    onPlaybackFailed = onPlaybackFailed,
                                 ), "Android"
                             )
                         }
@@ -156,6 +158,7 @@ fun WebViewScreen(
                             addJavascriptInterface(
                                 WebViewInterface(
                                     onVideoResolutionChanged = onVideoResolutionChanged,
+                                    onPlaybackFailed = onPlaybackFailed,
                                 ), "Android"
                             )
                         }
@@ -251,10 +254,22 @@ private class X5WebView(context: Context) : com.tencent.smtt.sdk.WebView(context
 
 private class WebViewInterface(
     private val onVideoResolutionChanged: (width: Int, height: Int) -> Unit = { _, _ -> },
+    private val onPlaybackFailed: () -> Unit = {},
 ) {
     @JavascriptInterface
     fun changeVideoResolution(width: Int, height: Int) {
         onVideoResolutionChanged(width, height)
+    }
+
+    /**
+     * 页面自己都播不出来时上报。
+     *
+     * WebView 线路不走 ExoPlayer，没有 onError 可挂，页面失败就是一片黑，
+     * 用户只能以为 App 坏了。这里让脚本把失败报回来，由播放层自动跳到下一条线路。
+     */
+    @JavascriptInterface
+    fun playbackFailed() {
+        onPlaybackFailed()
     }
 }
 
@@ -473,6 +488,15 @@ var WebviewVideoPlayerImpl = {
   _videoWidth: 0,
   _videoHeight: 0,
   _videoStatusTimer: null,
+  _failedReported: false,
+
+  // 页面自己都放不出来时回调原生层，让它自动跳到下一条线路。
+  // 同一次加载只报一次，避免每秒重试时把事件刷爆。
+  _reportFailed() {
+    if (this._failedReported) return
+    this._failedReported = true
+    window.Android?.playbackFailed()
+  },
 
   _resetCss() {
     const stylesheets = document.querySelectorAll('link[rel="stylesheet"], style')
@@ -516,6 +540,7 @@ var WebviewVideoPlayerImpl = {
 
     const error = await WebviewVideoPlayerImpl_hostInitialize[location.host]?.()
     if (error) {
+      this._reportFailed()
       return
     }
 
@@ -678,6 +703,14 @@ var WebviewVideoPlayerImpl_hostBeforeInitialize = {
 }
 
 WebviewVideoPlayerImpl.initialize()
+
+// 兜底：页面脚本可能一声不响地停在那儿（老 WebView 上很常见），
+// 25 秒还没拿到视频分辨率就当这条网页线路播不了。
+setTimeout(() => {
+  if (!WebviewVideoPlayerImpl._getVideoEl()?.videoWidth) {
+    WebviewVideoPlayerImpl._reportFailed()
+  }
+}, 25000)
         """.trimIndent()
 
     fun existTbsX5(): Boolean {

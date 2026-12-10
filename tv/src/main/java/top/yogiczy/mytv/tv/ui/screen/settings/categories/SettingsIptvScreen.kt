@@ -32,6 +32,7 @@ fun SettingsIptvScreen(
     toChannelGroupVisibilityScreen: () -> Unit = {},
     toChannelHiddenScreen: () -> Unit = {},
     toIptvHybridModeScreen: () -> Unit = {},
+    onReload: () -> Unit = {},
     onBackPressed: () -> Unit = {},
 ) {
     SettingsCategoryScreen(
@@ -138,6 +139,8 @@ fun SettingsIptvScreen(
                 onSelect = {
                     settingsViewModel.iptvSimilarChannelMerge =
                         !settingsViewModel.iptvSimilarChannelMerge
+                    // 合并是在建列表时做的，改完不重抓就看不到变化
+                    onReload()
                 },
             )
         }

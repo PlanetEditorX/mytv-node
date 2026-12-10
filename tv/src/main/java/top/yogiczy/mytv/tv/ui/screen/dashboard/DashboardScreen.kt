@@ -29,15 +29,10 @@ import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
 import kotlinx.coroutines.launch
-import top.yogiczy.mytv.core.data.entities.channel.Channel
-import top.yogiczy.mytv.core.data.entities.channel.ChannelFavoriteList
-import top.yogiczy.mytv.core.data.entities.channel.ChannelList
-import top.yogiczy.mytv.core.data.entities.epg.EpgList
 import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSource
 import top.yogiczy.mytv.core.data.repositories.iptv.IptvRepository
 import top.yogiczy.mytv.tv.ui.rememberChildPadding
 import top.yogiczy.mytv.tv.ui.screen.components.AppScreen
-import top.yogiczy.mytv.tv.ui.screen.dashboard.components.DashboardFavoriteList
 import top.yogiczy.mytv.tv.ui.screen.dashboard.components.DashboardModuleList
 import top.yogiczy.mytv.tv.ui.screen.dashboard.components.DashboardTime
 import top.yogiczy.mytv.tv.ui.theme.MyTvTheme
@@ -49,15 +44,10 @@ import top.yogiczy.mytv.tv.ui.utils.handleKeyEvents
 fun DashboardScreen(
     modifier: Modifier = Modifier,
     currentIptvSourceProvider: () -> IptvSource = { IptvSource() },
-    channelFavoriteListProvider: () -> ChannelFavoriteList = { ChannelFavoriteList() },
-    onChannelSelected: (Channel) -> Unit = {},
-    onChannelFavoriteToggle: (Channel) -> Unit = {},
-    epgListProvider: () -> EpgList = { EpgList() },
     toLiveScreen: () -> Unit = {},
     toChannelsScreen: () -> Unit = {},
     toFavoritesScreen: () -> Unit = {},
     toSearchScreen: () -> Unit = {},
-    toMultiViewScreen: () -> Unit = {},
     toPushScreen: () -> Unit = {},
     toSettingsScreen: () -> Unit = {},
     toAboutScreen: () -> Unit = {},
@@ -96,19 +86,9 @@ fun DashboardScreen(
                     toChannelsScreen = toChannelsScreen,
                     toFavoritesScreen = toFavoritesScreen,
                     toSearchScreen = toSearchScreen,
-                    toMultiViewScreen = toMultiViewScreen,
                     toPushScreen = toPushScreen,
                     toSettingsScreen = toSettingsScreen,
                     toAboutScreen = toAboutScreen,
-                )
-            }
-
-            item {
-                DashboardFavoriteList(
-                    channelFavoriteListProvider = channelFavoriteListProvider,
-                    onChannelSelected = onChannelSelected,
-                    onChannelUnFavorite = onChannelFavoriteToggle,
-                    epgListProvider = epgListProvider,
                 )
             }
         }
@@ -165,8 +145,6 @@ private fun DashboardScreenScreen() {
     MyTvTheme {
         DashboardScreen(
             currentIptvSourceProvider = { IptvSource(name = "默认直播源1") },
-            channelFavoriteListProvider = { ChannelFavoriteList.EXAMPLE },
-            epgListProvider = { EpgList.example(ChannelList.EXAMPLE) },
         )
         // PreviewWithLayoutGrids { }
     }

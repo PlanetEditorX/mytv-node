@@ -31,6 +31,7 @@ import top.yogiczy.mytv.core.data.utils.Constants
 import top.yogiczy.mytv.core.data.utils.Loggable
 import top.yogiczy.mytv.core.util.utils.urlHost
 import top.yogiczy.mytv.tv.ui.material.Snackbar
+import top.yogiczy.mytv.tv.ui.material.SnackbarType
 import top.yogiczy.mytv.tv.ui.screen.settings.SettingsViewModel
 import top.yogiczy.mytv.tv.ui.screen.settings.settingsVM
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.VideoPlayerState
@@ -305,6 +306,35 @@ class MainContentState(
             videoPlayerState.stop()
         } else {
             videoPlayerState.prepare(line)
+        }
+    }
+
+    /**
+     * 当前线路（通常是网页线路）播不出来时自动换线。
+     *
+     * 网页线路走 WebView，没有 ExoPlayer 的 onError 可挂：页面黑着、App 也不知道，
+     * 用户只会觉得「点了没反应」。由页面脚本上报失败后，这里优先跳回真实的直播源线路，
+     * 只有一条可用线路时才提示一句，避免把黑屏当成死机。
+     */
+    fun onCurrentLineFailed() {
+        if (_currentPlaybackEpgProgramme != null) return
+
+        val lineList = _currentChannel.lineList
+        if (lineList.isEmpty()) return
+
+        val realLineIdx = lineList.indices.firstOrNull { idx ->
+            idx != _currentChannelLineIdx && !lineList[idx].url.startsWith("webview://")
+        }
+
+        when {
+            realLineIdx != null -> changeCurrentChannel(_currentChannel, realLineIdx)
+            _currentChannelLineIdx < lineList.size - 1 ->
+                changeCurrentChannel(_currentChannel, _currentChannelLineIdx + 1)
+
+            else -> Snackbar.show(
+                "该频道网页线路无法播放",
+                type = SnackbarType.ERROR,
+            )
         }
     }
 

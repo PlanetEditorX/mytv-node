@@ -22,7 +22,7 @@ fun WebViewPlaceholder(
             .background(Color.Black.copy(0.8f)),
     ) {
         Text(
-            text = "混合模式（webview）",
+            text = "正在打开网页源…",
             modifier = Modifier.align(Alignment.Center),
             style = MaterialTheme.typography.titleLarge,
         )

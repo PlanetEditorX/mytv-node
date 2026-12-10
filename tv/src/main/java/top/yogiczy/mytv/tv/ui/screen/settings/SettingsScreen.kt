@@ -150,6 +150,7 @@ fun SettingsScreen(
                 composable(SettingsCategories.IPTV.name) {
                     SettingsIptvScreen(
                         channelGroupListProvider = channelGroupListProvider,
+                        onReload = onReload,
                         toIptvSourceScreen = { navController.navigateSingleTop(SettingsSubCategories.IPTV_SOURCE.name) },
                         toIptvSourceCacheTimeScreen = {
                             navController.navigateSingleTop(SettingsSubCategories.IPTV_SOURCE_CACHE_TIME.name)
@@ -340,7 +341,9 @@ fun SettingsScreen(
                         hybridModeProvider = { settingsViewModel.iptvHybridMode },
                         onHybridModeChanged = {
                             settingsViewModel.iptvHybridMode = it
-                            navController.navigateUp()
+                            // 线路是在建列表时拼进去的，改完必须重新抓一遍，
+                            // 否则用户会看到「选完了还是一条线路」。
+                            onReload()
                         },
                         onBackPressed = { navController.navigateUp() },
                     )
