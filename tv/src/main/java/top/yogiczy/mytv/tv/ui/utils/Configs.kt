@@ -591,9 +591,15 @@ object Configs {
      *   不分通道，对应 [top.yogiczy.mytv.core.data.repositories.git.parser.GithubGitReleaseParser]。
      *
      * 留空表示「没配更新源」，检查更新直接跳过，不发请求也不报错。
+     *
+     * 默认值指向本 fork 自己的 Release（不随通道分），用户仍可在设置里改成别的地址覆盖。
+     * 注意 GitHub 未认证接口按 IP 限流 60 次/小时，超限时检查更新会失败，可配 [githubProxy] 缓解。
      */
+    private const val DEFAULT_UPDATE_RELEASE_BASE_URL =
+        "https://api.github.com/repos/PlanetEditorX/mytv-node/releases/latest"
+
     var updateReleaseBaseUrl: String
-        get() = SP.getString(KEY.UPDATE_RELEASE_BASE_URL.name, "")
+        get() = SP.getString(KEY.UPDATE_RELEASE_BASE_URL.name, DEFAULT_UPDATE_RELEASE_BASE_URL)
         set(value) = SP.putString(KEY.UPDATE_RELEASE_BASE_URL.name, value.trim())
 
     /** 应用代码仓库地址，留空则不显示入口 */
