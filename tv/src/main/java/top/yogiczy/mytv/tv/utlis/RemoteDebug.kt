@@ -42,18 +42,29 @@ object RemoteDebug {
         log.i("远程调试已${if (enabled) "开启" else "关闭"}")
     }
 
-    /** 允许执行的 input keyevent 键码（TV 导航够用，不接受任意码） */
+    /**
+     * 允许执行的 input keyevent 键码（TV 导航够用，不接受任意码）。
+     *
+     * 键码含义按 Android KeyEvent：19=上 20=下 21=左 22=右 23=确认。早先这张表把
+     * 20/21/22/23 的注释写错成了「左/上/右/下」，远程遥控点「上」实际发的是 DPAD_DOWN，
+     * 排查问题时很容易把人带偏；顺手补上切台（87/88）与播放暂停（85）、静音（164）。
+     */
     private val ALLOWED_KEYS = setOf(
         3,   // HOME
         4,   // BACK
-        20,  // DPAD_LEFT
-        21,  // DPAD_UP
+        19,  // DPAD_UP
+        20,  // DPAD_DOWN
+        21,  // DPAD_LEFT
         22,  // DPAD_RIGHT
-        23,  // DPAD_DOWN / CENTER（方向键下与确认同码 23，input keyevent 23 是 DPAD_CENTER）
-        66,  // ENTER
-        82,  // MENU
+        23,  // DPAD_CENTER（确认）
         24,  // VOLUME_UP
         25,  // VOLUME_DOWN
+        66,  // ENTER
+        82,  // MENU
+        85,  // MEDIA_PLAY_PAUSE
+        87,  // CHANNEL_UP
+        88,  // CHANNEL_DOWN
+        164, // VOLUME_MUTE
     )
 
     /** 命令执行结果 */

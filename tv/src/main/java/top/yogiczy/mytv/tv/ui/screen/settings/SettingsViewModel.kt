@@ -434,6 +434,15 @@ class SettingsViewModel : ViewModel() {
             afterSetWhenCloudSyncAutoPull()
         }
 
+    /** 管理页是否要求令牌。刻意不走云同步：这是本机安全开关 */
+    private var _httpTokenRequired by mutableStateOf(true)
+    var httpTokenRequired: Boolean
+        get() = _httpTokenRequired
+        set(value) {
+            _httpTokenRequired = value
+            Configs.httpTokenRequired = value
+        }
+
     private var _updateAuto by mutableStateOf(false)
     var updateAuto: Boolean
         get() = _updateAuto
@@ -868,6 +877,7 @@ class SettingsViewModel : ViewModel() {
         _uiFocusOptimize = Configs.uiFocusOptimize
         _uiScreenAutoCloseDelay = Configs.uiScreenAutoCloseDelay
         _uiTempChannelScreenShowSec = Configs.uiTempChannelScreenShowSec
+        _httpTokenRequired = Configs.httpTokenRequired
         _updateAuto = Configs.updateAuto
         _updateForceRemind = Configs.updateForceRemind
         _updateReleaseBaseUrl = Configs.updateReleaseBaseUrl

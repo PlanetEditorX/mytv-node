@@ -150,6 +150,24 @@ fun SettingsAppScreen(
         }
 
         item {
+            val required = settingsViewModel.httpTokenRequired
+
+            SettingsListItem(
+                headlineContent = "管理页需要密钥",
+                supportingContent = if (required) {
+                    "默认开启：地址要带 ?t=令牌。调试嫌麻烦可关掉，同网段直接打开"
+                } else {
+                    "已关闭：同网段任何人可直接打开管理页、调用接口（仅调试）"
+                },
+                trailingContent = { Switch(required, null) },
+                onSelect = {
+                    settingsViewModel.httpTokenRequired = !required
+                    Snackbar.show(if (required) "已关闭密钥校验" else "已恢复密钥校验")
+                },
+            )
+        }
+
+        item {
             val context = LocalContext.current
             var proxy by remember { mutableStateOf("") }
             var ruleCount by remember { mutableIntStateOf(0) }

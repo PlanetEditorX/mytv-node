@@ -1,0 +1,532 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>天光云影 · 管理台</title>
+<style>
+:root{
+  --bg:#f5f4fb; --card:#ffffff; --fg:#1a1a20; --muted:#6c6c7a; --line:#e7e6f0;
+  --brand:#6d4aff; --brand-weak:#efeaff; --ok:#127a45; --warn:#8a5b00; --err:#b3261e;
+  --ok-bg:#e3f6ec; --warn-bg:#fdf1dc; --err-bg:#fdeceb;
+  --radius:16px;
+}
+[data-theme="dark"]{
+  --bg:#141419; --card:#1d1d25; --fg:#ececf2; --muted:#9b9baa; --line:#2c2c37;
+  --brand:#9a8bff; --brand-weak:#251f3f; --ok:#7ad4a2; --warn:#e0b877; --err:#ff9b93;
+  --ok-bg:#16301f; --warn-bg:#302619; --err-bg:#3a1f1e;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);
+  font:400 14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  -webkit-font-smoothing:antialiased}
+h1,h2,h3{font-weight:500;margin:0}
+a{color:inherit;text-decoration:none}
+button,input,select,textarea{font:inherit;color:inherit}
+.app{display:grid;grid-template-columns:236px 1fr;min-height:100vh}
+.side{border-right:1px solid var(--line);background:var(--card);padding:18px 14px;position:sticky;top:0;height:100vh;overflow:auto}
+.brand{display:flex;align-items:center;gap:10px;padding:6px 8px 16px}
+.logo{width:32px;height:32px;border-radius:9px;background:var(--brand);display:grid;place-items:center;flex:0 0 auto}
+.logo i{width:12px;height:12px;border-radius:3px;background:#fff;display:block}
+.brand b{display:block;font-weight:500;font-size:15px;line-height:1.2}
+.brand small{color:var(--muted);font-size:12px}
+.group{color:var(--muted);font-size:12px;padding:14px 10px 6px}
+.nav{display:block;padding:9px 12px;border-radius:10px;color:var(--fg);cursor:pointer}
+.nav:hover{background:var(--brand-weak)}
+.nav.active{background:var(--brand-weak);color:var(--brand);font-weight:500}
+main{padding:22px 26px 60px;max-width:1040px}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:18px;flex-wrap:wrap}
+header h1{font-size:20px}
+.hd-right{display:flex;align-items:center;gap:8px}
+.pill{background:var(--card);border:1px solid var(--line);border-radius:999px;padding:6px 12px;font-size:12px;color:var(--muted)}
+.pill b{color:var(--fg);font-weight:500}
+.btn{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 14px;cursor:pointer}
+.btn:hover{border-color:var(--brand);color:var(--brand)}
+.btn.primary{background:var(--brand);border-color:var(--brand);color:#fff}
+.btn.primary:hover{filter:brightness(1.05);color:#fff}
+.btn.ghost{background:transparent}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:20px;margin-bottom:16px}
+.card h2{font-size:15px;margin-bottom:4px}
+.card .sub{color:var(--muted);font-size:12px;margin-bottom:16px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media(max-width:860px){.grid2{grid-template-columns:1fr}}
+.kv{display:grid;grid-template-columns:110px 1fr;gap:8px 12px;font-size:13px}
+.kv span{color:var(--muted)}
+.kv b{font-weight:500;word-break:break-all}
+.badge{display:inline-block;border-radius:8px;padding:2px 8px;font-size:12px}
+.badge.ok{background:var(--ok-bg);color:var(--ok)}
+.badge.off{background:var(--warn-bg);color:var(--warn)}
+.field{margin-bottom:12px}
+.field label{display:block;font-size:12px;color:var(--muted);margin-bottom:6px}
+.field input,.field select,.field textarea{
+  width:100%;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px;outline:none}
+.field input:focus,.field textarea:focus,.field select:focus{border-color:var(--brand)}
+.field textarea{min-height:110px;resize:vertical;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;margin-bottom:14px}
+.seg button{background:transparent;border:0;padding:8px 16px;cursor:pointer;color:var(--muted)}
+.seg button.on{background:var(--brand-weak);color:var(--brand);font-weight:500}
+.pad{display:grid;grid-template-columns:repeat(3,72px);gap:10px;justify-content:center;margin:6px 0 18px}
+.pad button{height:56px;border-radius:14px;border:1px solid var(--line);background:var(--card);cursor:pointer;font-size:13px}
+.pad button:active{background:var(--brand-weak);border-color:var(--brand)}
+.pad .ok{background:var(--brand);border-color:var(--brand);color:#fff}
+.keys{display:flex;flex-wrap:wrap;gap:8px}
+.keys button{border:1px solid var(--line);background:var(--card);border-radius:10px;padding:9px 14px;cursor:pointer}
+.keys button:hover{border-color:var(--brand);color:var(--brand)}
+pre{margin:0;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:12px;
+  font:400 12px/1.55 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;word-break:break-all;
+  max-height:52vh;overflow:auto}
+.nodes{max-height:38vh;overflow:auto;border:1px solid var(--line);border-radius:12px}
+.node{display:flex;gap:10px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line);cursor:pointer;font-size:13px}
+.node:last-child{border-bottom:0}
+.node:hover{background:var(--brand-weak)}
+.node .t{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.node .b{color:var(--muted);font-size:12px;flex:0 0 auto}
+.toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%) translateY(20px);opacity:0;
+  background:var(--fg);color:var(--bg);padding:10px 18px;border-radius:12px;font-size:13px;
+  transition:.2s;pointer-events:none;max-width:88vw}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+.mask{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;place-items:center;padding:20px;z-index:9}
+.mask.show{display:grid}
+.dialog{background:var(--card);border-radius:var(--radius);padding:22px;width:min(420px,92vw);border:1px solid var(--line)}
+.dialog h3{font-size:15px;margin-bottom:6px}
+.dialog p{color:var(--muted);font-size:12px;margin:0 0 14px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.hint{color:var(--muted);font-size:12px;margin-top:10px}
+section{display:none}
+section.on{display:block}
+@media(max-width:860px){
+  .app{grid-template-columns:1fr}
+  .side{position:static;height:auto;border-right:0;border-bottom:1px solid var(--line);padding:12px}
+  .side nav{display:flex;gap:6px;overflow:auto;padding-bottom:4px}
+  .group{display:none}
+  .nav{white-space:nowrap;padding:8px 12px}
+  .brand{padding-bottom:10px}
+  main{padding:16px 14px 48px}
+  .pad{grid-template-columns:repeat(3,64px)}
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="side">
+    <div class="brand"><span class="logo"><i></i></span><div><b>天光云影</b><small id="brandSub">管理台</small></div></div>
+    <nav>
+      <div class="group">概览</div>
+      <a class="nav active" data-tab="home">首页</a>
+      <div class="group">观看</div>
+      <a class="nav" data-tab="remote">遥控</a>
+      <a class="nav" data-tab="screen">界面元素</a>
+      <div class="group">诊断</div>
+      <a class="nav" data-tab="log">日志</a>
+      <a class="nav" data-tab="debug">调试状态</a>
+      <div class="group">数据</div>
+      <a class="nav" data-tab="source">订阅源</a>
+      <a class="nav" data-tab="epg">节目单源</a>
+      <a class="nav" href="/push">经典面板</a>
+    </nav>
+  </aside>
+
+  <main>
+    <header>
+      <h1 id="pageTitle">首页</h1>
+      <div class="hd-right">
+        <span class="pill" id="pillVersion">连接中…</span>
+        <button class="btn" id="themeBtn">深色</button>
+      </div>
+    </header>
+
+    <section id="tab-home" class="on">
+      <div class="card">
+        <h2>关于应用</h2>
+        <div class="sub">本页由设备上的管理服务提供，同网段设备均可访问</div>
+        <div class="grid2">
+          <div class="kv">
+            <span>应用</span><b id="fTitle">—</b>
+            <span>包名</span><b id="fPkg">—</b>
+            <span>版本</span><b id="fVersion">—</b>
+            <span>设备</span><b id="fDevice">—</b>
+            <span>系统</span><b id="fAndroid">—</b>
+          </div>
+          <div class="kv">
+            <span>仓库</span><b id="fRepo">—</b>
+            <span>服务地址</span><b id="fServer">—</b>
+            <span>远程调试</span><b id="fDebug">—</b>
+            <span>密钥校验</span><b id="fToken">—</b>
+          </div>
+        </div>
+      </div>
+      <div class="card">
+        <h2>快捷入口</h2>
+        <div class="sub">常用操作，避免在电视遥控器上敲字</div>
+        <div class="row">
+          <button class="btn primary" data-goto="remote">遥控器</button>
+          <button class="btn" data-goto="log">看日志</button>
+          <button class="btn" data-goto="source">换直播源</button>
+          <a class="btn" href="/push">经典面板</a>
+          <a class="btn" href="/node">代理 / 流规则</a>
+        </div>
+      </div>
+      <div class="card">
+        <h2>最近应用日志</h2>
+        <div class="sub">取最近 40 条，完整系统日志去「日志」页</div>
+        <pre id="homeLog">加载中…</pre>
+      </div>
+    </section>
+
+    <section id="tab-remote">
+      <div class="card">
+        <h2>遥控器</h2>
+        <div class="sub">发的是 keyevent，等效于真实遥控器按键；网页全屏时可能被页面吃掉</div>
+        <div class="pad">
+          <span></span><button data-key="19">上</button><span></span>
+          <button data-key="21">左</button><button class="ok" data-key="23">确定</button><button data-key="22">右</button>
+          <span></span><button data-key="20">下</button><span></span>
+        </div>
+        <div class="keys">
+          <button data-key="4">返回</button>
+          <button data-key="3">主页</button>
+          <button data-key="82">菜单</button>
+          <button data-key="87">频道 +</button>
+          <button data-key="88">频道 −</button>
+          <button data-key="24">音量 +</button>
+          <button data-key="25">音量 −</button>
+          <button data-key="164">静音</button>
+          <button data-key="85">播放 / 暂停</button>
+        </div>
+        <div class="hint">点按屏幕坐标（用于点网页里的按钮）：</div>
+        <div class="row" style="margin-top:8px">
+          <input id="tapX" type="number" placeholder="x" style="width:110px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 10px">
+          <input id="tapY" type="number" placeholder="y" style="width:110px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 10px">
+          <button class="btn" id="tapBtn">点击</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="tab-screen">
+      <div class="card">
+        <h2>界面元素</h2>
+        <div class="sub">抓当前界面层级，点任意节点即按坐标点击（比盲猜坐标可靠）</div>
+        <div class="row" style="margin-bottom:12px">
+          <button class="btn primary" id="uiDump">抓取界面</button>
+          <span class="hint" id="uiHint"></span>
+        </div>
+        <div class="nodes" id="uiNodes"></div>
+      </div>
+    </section>
+
+    <section id="tab-log">
+      <div class="card">
+        <h2>日志</h2>
+        <div class="seg">
+          <button class="on" data-log="sys">系统 logcat</button>
+          <button data-log="app">应用日志</button>
+        </div>
+        <div class="row" style="margin-bottom:12px">
+          <input id="logLines" type="number" value="300" min="50" max="3000" style="width:110px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 10px">
+          <input id="logFilter" placeholder="过滤关键字（tag / 文本）" style="flex:1;min-width:160px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 10px">
+          <button class="btn" id="logRefresh">刷新</button>
+          <button class="btn" id="logAuto">自动 5s</button>
+        </div>
+        <pre id="logBox">点「刷新」拉取日志</pre>
+      </div>
+    </section>
+
+    <section id="tab-debug">
+      <div class="card">
+        <h2>调试状态</h2>
+        <div class="sub">这两项要在电视上改，网页只能看状态</div>
+        <div class="kv">
+          <span>远程调试</span><b id="dDebug">—</b>
+          <span>密钥校验</span><b id="dToken">—</b>
+        </div>
+        <div class="hint">
+          远程调试：电视 → 设置 → 网页源播放 → 远程控制与日志。<br>
+          密钥校验：电视 → 设置 → 应用 → 管理页需要密钥。
+        </div>
+      </div>
+    </section>
+
+    <section id="tab-source">
+      <div class="card">
+        <h2>订阅源</h2>
+        <div class="sub">推送后立即写入并切换为当前源，支持 m3u / txt</div>
+        <div class="seg">
+          <button class="on" data-src="url">远程链接</button>
+          <button data-src="content">静态内容</button>
+        </div>
+        <div class="field"><label>名称</label><input id="srcName" placeholder="例如 我的源"></div>
+        <div class="field" id="srcUrlWrap"><label>链接</label><input id="srcUrl" placeholder="http://…/iptv.m3u"></div>
+        <div class="field" id="srcContentWrap" style="display:none"><label>内容</label><textarea id="srcContent" placeholder="直接粘贴 m3u/txt 内容"></textarea></div>
+        <button class="btn primary" id="srcPush">推送</button>
+      </div>
+    </section>
+
+    <section id="tab-epg">
+      <div class="card">
+        <h2>节目单源</h2>
+        <div class="sub">EPG 地址，推送后写入并切换为当前</div>
+        <div class="field"><label>名称</label><input id="epgName" placeholder="例如 EPG"></div>
+        <div class="field"><label>链接</label><input id="epgUrl" placeholder="http://…/epg.xml"></div>
+        <button class="btn primary" id="epgPush">推送</button>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div class="toast" id="toast"></div>
+<div class="mask" id="tokenMask">
+  <div class="dialog">
+    <h3>需要访问令牌</h3>
+    <p>地址栏里带 <code>?t=令牌</code> 打开即可（电视：设置 → 数据推送页可扫码）。也可在电视上关掉「管理页需要密钥」。</p>
+    <div class="field"><label>令牌</label><input id="tokenInput" placeholder="32 位令牌"></div>
+    <div class="row"><button class="btn primary" id="tokenGo">打开</button></div>
+  </div>
+</div>
+
+<script>
+(function(){
+  var state = { tab: 'home', logMode: 'sys', autoTimer: null, info: null, srcType: 'url' };
+
+  function $(id){ return document.getElementById(id); }
+  function toast(msg){
+    var el = $('toast'); el.textContent = msg; el.classList.add('show');
+    clearTimeout(el._t); el._t = setTimeout(function(){ el.classList.remove('show'); }, 2200);
+  }
+  function fail(res){
+    if (res && res.status === 401) { $('tokenMask').classList.add('show'); return Promise.reject(new Error('unauthorized')); }
+    return Promise.reject(new Error('HTTP ' + (res ? res.status : '?')));
+  }
+  function api(path, opts){
+    opts = opts || {};
+    opts.credentials = 'same-origin';
+    if (opts.body && typeof opts.body !== 'string') {
+      opts.headers = {'Content-Type':'application/json'};
+      opts.body = JSON.stringify(opts.body);
+    }
+    return fetch(path, opts).then(function(r){ return r.ok ? r : fail(r); });
+  }
+  function apiJson(path, opts){
+    return api(path, opts).then(function(r){ return r.json(); });
+  }
+  function esc(s){
+    return String(s == null ? '' : s).replace(/[&<>"]/g, function(c){
+      return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];
+    });
+  }
+
+  // ---- 主题 ----
+  var saved = localStorage.getItem('mytv-admin-theme');
+  if (saved) document.documentElement.dataset.theme = saved;
+  function syncThemeBtn(){
+    $('themeBtn').textContent = document.documentElement.dataset.theme === 'dark' ? '浅色' : '深色';
+  }
+  $('themeBtn').onclick = function(){
+    var dark = document.documentElement.dataset.theme === 'dark';
+    document.documentElement.dataset.theme = dark ? 'light' : 'dark';
+    localStorage.setItem('mytv-admin-theme', document.documentElement.dataset.theme);
+    syncThemeBtn();
+  };
+  syncThemeBtn();
+
+  // ---- 导航 ----
+  var titles = {home:'首页', remote:'遥控', screen:'界面元素', log:'日志', debug:'调试状态', source:'订阅源', epg:'节目单源'};
+  function go(tab){
+    if (!titles[tab]) tab = 'home';
+    state.tab = tab;
+    document.querySelectorAll('.nav[data-tab]').forEach(function(a){
+      a.classList.toggle('active', a.dataset.tab === tab);
+    });
+    document.querySelectorAll('section').forEach(function(s){ s.classList.remove('on'); });
+    var el = $('tab-' + tab); if (el) el.classList.add('on');
+    $('pageTitle').textContent = titles[tab];
+    if (location.hash !== '#' + tab) history.replaceState(null, '', '#' + tab);
+    if (tab === 'log') loadLog();
+  }
+  document.querySelectorAll('.nav[data-tab]').forEach(function(a){
+    a.onclick = function(){ go(a.dataset.tab); };
+  });
+  document.querySelectorAll('[data-goto]').forEach(function(b){
+    b.onclick = function(){ go(b.dataset.goto); };
+  });
+  window.addEventListener('hashchange', function(){ go(location.hash.slice(1)); });
+
+  // ---- 首页 ----
+  function loadInfo(){
+    return apiJson('/api/info').then(function(d){
+      state.info = d;
+      $('brandSub').textContent = d.appVersion ? '管理台 · ' + d.appVersion : '管理台';
+      $('fTitle').textContent = d.appTitle || '—';
+      $('fPkg').textContent = 'com.mytvnode.app';
+      $('fVersion').textContent = d.appVersion ? d.appVersion + ' (' + d.appVersionCode + ')' : '—';
+      $('fDevice').textContent = d.deviceModel || '—';
+      $('fAndroid').textContent = d.androidVersion || '—';
+      $('fRepo').textContent = d.appRepo || '—';
+      $('fServer').textContent = location.origin;
+      $('fDebug').innerHTML = d.remoteDebugEnabled
+        ? '<span class="badge ok">已开启</span>' : '<span class="badge off">已关闭</span>';
+      $('fToken').innerHTML = d.tokenRequired
+        ? '<span class="badge ok">需要</span>' : '<span class="badge off">已关闭</span>';
+      $('dDebug').innerHTML = d.remoteDebugEnabled ? '已开启' : '已关闭（日志/遥控/界面接口不可用）';
+      $('dToken').textContent = d.tokenRequired ? '需要令牌' : '免令牌';
+      $('pillVersion').textContent = (d.appVersion || '') + (d.deviceModel ? ' · ' + d.deviceModel : '');
+      var hist = (d.logHistory || []).slice(-40).map(function(it){
+        return (it.time || '') + ' ' + (it.level || '') + ' ' + (it.tag || '') + ': ' + (it.message || '');
+      }).join('\n');
+      $('homeLog').textContent = hist || '（暂无应用日志）';
+    }).catch(function(e){ if (e.message !== 'unauthorized') toast('读取应用信息失败：' + e.message); });
+  }
+
+  // ---- 遥控 ----
+  function sendKey(code){
+    api('/api/debug/keyevent?code=' + code, {method:'POST'}).then(function(r){ return r.json(); })
+      .then(function(d){ toast(d.ok ? '已发送 ' + code : '失败：' + (d.output || '')); })
+      .catch(function(e){ if (e.message !== 'unauthorized') toast('发送失败：' + e.message); });
+  }
+  document.querySelectorAll('[data-key]').forEach(function(b){
+    b.onclick = function(){ sendKey(b.dataset.key); };
+  });
+  $('tapBtn').onclick = function(){
+    var x = $('tapX').value, y = $('tapY').value;
+    if (!x || !y) { toast('先填 x / y'); return; }
+    api('/api/debug/tap?x=' + x + '&y=' + y, {method:'POST'})
+      .then(function(r){ return r.json(); })
+      .then(function(d){ toast(d.ok ? '已点击 ' + x + ',' + y : '失败：' + (d.output || '')); })
+      .catch(function(e){ if (e.message !== 'unauthorized') toast('点击失败：' + e.message); });
+  };
+
+  // ---- 界面元素 ----
+  function parseNodes(xml){
+    var out = [], re = /<node\b([^>]*)\/?>/g, m;
+    while ((m = re.exec(xml))) {
+      var attrs = m[1] || '';
+      var text = (attrs.match(/text="([^"]*)"/) || [, ''])[1];
+      var desc = (attrs.match(/content-desc="([^"]*)"/) || [, ''])[1];
+      var cls  = (attrs.match(/class="([^"]*)"/) || [, ''])[1];
+      var bounds = (attrs.match(/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/) || null);
+      if (!bounds) continue;
+      var x1 = +bounds[1], y1 = +bounds[2], x2 = +bounds[3], y2 = +bounds[4];
+      if (x2 - x1 <= 0 || y2 - y1 <= 0) continue;
+      var label = text || desc || cls.split('.').pop();
+      if (!label) continue;
+      out.push({label: label, x: Math.round((x1 + x2) / 2), y: Math.round((y1 + y2) / 2), w: x2 - x1, h: y2 - y1});
+    }
+    return out;
+  }
+  $('uiDump').onclick = function(){
+    $('uiHint').textContent = '抓取中…';
+    api('/api/debug/ui').then(function(r){ return r.json(); }).then(function(d){
+      if (!d.ok) { $('uiHint').textContent = '失败：' + (d.output || ''); return; }
+      var nodes = parseNodes(d.output);
+      $('uiHint').textContent = '共 ' + nodes.length + ' 个可点节点';
+      $('uiNodes').innerHTML = nodes.map(function(n, i){
+        return '<div class="node" data-i="' + i + '"><span class="t">' + esc(n.label) + '</span>' +
+               '<span class="b">' + n.x + ',' + n.y + '</span></div>';
+      }).join('') || '<div class="node">没有可点节点</div>';
+      $('uiNodes').querySelectorAll('.node[data-i]').forEach(function(el){
+        el.onclick = function(){
+          var n = nodes[+el.dataset.i];
+          api('/api/debug/tap?x=' + n.x + '&y=' + n.y, {method:'POST'}).then(function(r){ return r.json(); })
+            .then(function(res){ toast(res.ok ? '已点击「' + n.label + '」' : '失败'); });
+        };
+      });
+    }).catch(function(e){
+      $('uiHint').textContent = e.message === 'unauthorized' ? '需要令牌' : ('失败：' + e.message);
+    });
+  };
+
+  // ---- 日志 ----
+  document.querySelectorAll('[data-log]').forEach(function(b){
+    b.onclick = function(){
+      state.logMode = b.dataset.log;
+      document.querySelectorAll('[data-log]').forEach(function(x){ x.classList.toggle('on', x === b); });
+      loadLog();
+    };
+  });
+  function loadLog(){
+    if (state.logMode === 'app') {
+      var hist = ((state.info && state.info.logHistory) || []).slice(-200).map(function(it){
+        return (it.time || '') + ' ' + (it.level || '') + ' ' + (it.tag || '') + ': ' + (it.message || '');
+      }).join('\n');
+      renderLog(hist);
+      return;
+    }
+    var lines = $('logLines').value || 300;
+    $('logBox').textContent = '拉取中…';
+    api('/api/debug/logcat?lines=' + lines).then(function(r){ return r.json(); }).then(function(d){
+      renderLog(d.ok ? d.output : ('失败：' + (d.output || '')));
+    }).catch(function(e){
+      renderLog(e.message === 'unauthorized' ? '需要令牌' : ('拉取失败：' + e.message + '\n（远程调试开关是否已打开？）'));
+    });
+  }
+  function renderLog(text){
+    var filter = ($('logFilter').value || '').trim();
+    if (filter) {
+      text = String(text || '').split('\n').filter(function(l){ return l.indexOf(filter) >= 0; }).join('\n');
+    }
+    $('logBox').textContent = text || '（空）';
+  }
+  $('logRefresh').onclick = loadLog;
+  $('logFilter').oninput = function(){ if (state.logMode === 'app') loadLog(); };
+  $('logAuto').onclick = function(){
+    if (state.autoTimer) {
+      clearInterval(state.autoTimer); state.autoTimer = null; $('logAuto').textContent = '自动 5s';
+    } else {
+      state.autoTimer = setInterval(loadLog, 5000); $('logAuto').textContent = '停止自动';
+    }
+  };
+
+  // ---- 订阅源 ----
+  document.querySelectorAll('[data-src]').forEach(function(b){
+    b.onclick = function(){
+      state.srcType = b.dataset.src;
+      document.querySelectorAll('[data-src]').forEach(function(x){ x.classList.toggle('on', x === b); });
+      $('srcUrlWrap').style.display = state.srcType === 'url' ? '' : 'none';
+      $('srcContentWrap').style.display = state.srcType === 'content' ? '' : 'none';
+    };
+  });
+  $('srcPush').onclick = function(){
+    var name = $('srcName').value.trim() || ('管理台推送 ' + new Date().toLocaleTimeString());
+    var body = { name: name, type: state.srcType, url: '', filePath: '', content: '' };
+    if (state.srcType === 'url') {
+      body.url = $('srcUrl').value.trim();
+      if (!body.url) { toast('先填链接'); return; }
+    } else {
+      body.content = $('srcContent').value;
+      if (!body.content.trim()) { toast('先贴内容'); return; }
+    }
+    $('srcPush').disabled = true;
+    api('/api/iptv-source/push', {method:'POST', body: body}).then(function(r){ return r.json(); })
+      .then(function(d){ toast(d.code === 200 || d.success || d.ok ? '推送成功，电视上会自动生效' : '已提交'); })
+      .catch(function(e){ if (e.message !== 'unauthorized') toast('推送失败：' + e.message); })
+      .then(function(){ $('srcPush').disabled = false; });
+  };
+
+  // ---- 节目单源 ----
+  $('epgPush').onclick = function(){
+    var name = $('epgName').value.trim() || ('EPG ' + new Date().toLocaleTimeString());
+    var url = $('epgUrl').value.trim();
+    if (!url) { toast('先填链接'); return; }
+    api('/api/epg-source/push', {method:'POST', body: {name: name, url: url}}).then(function(r){ return r.json(); })
+      .then(function(){ toast('已推送'); })
+      .catch(function(e){ if (e.message !== 'unauthorized') toast('推送失败：' + e.message); });
+  };
+
+  // ---- 令牌 ----
+  $('tokenGo').onclick = function(){
+    var t = $('tokenInput').value.trim();
+    if (!t) return;
+    location.href = '/?t=' + encodeURIComponent(t) + (location.hash || '');
+  };
+
+  // ---- 启动 ----
+  go(location.hash.slice(1) || 'home');
+  loadInfo();
+  setInterval(function(){
+    // 首页的远程调试/密钥状态会随电视上设置变化，低频刷新
+    if (state.tab === 'home' || state.tab === 'debug') loadInfo();
+  }, 15000);
+})();
+</script>
+</body>
+</html>

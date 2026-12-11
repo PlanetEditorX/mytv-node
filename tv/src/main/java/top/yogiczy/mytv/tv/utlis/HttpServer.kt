@@ -83,8 +83,21 @@ object HttpServer : Loggable("HttpServer") {
 
                 server.get("/") page@{ request, response ->
                     if (!gatePage(request, response)) return@page
+                    handleRawResource(response, context, "text/html; charset=utf-8", R.raw.admin_panel)
+                }
+
+                // 老的管理面板（天光云影 Vue/vant 那套，源推送 + 高级配置）保留在这里。
+                // 根路径换成了新的管理台，旧入口不能直接删——书签和习惯都还在。
+                server.get("/push") page@{ request, response ->
+                    if (!gatePage(request, response)) return@page
                     handleRawResource(response, context, "text/html", R.raw.web_push)
                 }
+
+                server.get("/admin") page@{ request, response ->
+                    if (!gatePage(request, response)) return@page
+                    handleRawResource(response, context, "text/html; charset=utf-8", R.raw.admin_panel)
+                }
+
                 server.get("/web_push_css.css") { _, response ->
                     handleRawResource(response, context, "text/css", R.raw.web_push_css)
                 }
@@ -121,7 +134,7 @@ object HttpServer : Loggable("HttpServer") {
                 }
 
                 server.getGuarded("/api/info") { _, response ->
-                    handleGetInfo(response)
+                    handleGetInfo(response, context)
                 }
 
                 server.postGuarded("/api/iptv-source/push") { request, response ->
@@ -292,6 +305,9 @@ object HttpServer : Loggable("HttpServer") {
         request: AsyncHttpServerRequest,
         response: AsyncHttpServerResponse,
     ): Boolean {
+        // 设置里关掉「管理页需要密钥」后整站免令牌（仅调试用，见 Configs.httpTokenRequired）
+        if (!Configs.httpTokenRequired) return true
+
         val granted = AccessToken.matches(headerToken(request)) ||
             AccessToken.matches(queryToken(request)) ||
             AccessToken.matches(cookieToken(request))
@@ -345,6 +361,9 @@ object HttpServer : Loggable("HttpServer") {
         request: AsyncHttpServerRequest,
         response: AsyncHttpServerResponse,
     ): Boolean {
+        // 免密钥模式：页面直接放行，也不再发 Cookie
+        if (!Configs.httpTokenRequired) return true
+
         if (AccessToken.matches(queryToken(request))) {
             wrapResponse(response).apply {
                 headers.set(
@@ -426,7 +445,19 @@ object HttpServer : Loggable("HttpServer") {
         }
     }
 
-    private fun handleGetInfo(response: AsyncHttpServerResponse) {
+    private fun handleGetInfo(response: AsyncHttpServerResponse, context: Context) {
+        // 管理台首页要显示「版本 / 设备 / 免密钥状态」，这些取本机即可，不必再开接口
+        val pkgInfo = runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0)
+        }.getOrNull()
+        val versionName = pkgInfo?.versionName ?: ""
+        val versionCode = if (android.os.Build.VERSION.SDK_INT >= 28) {
+            pkgInfo?.longVersionCode ?: 0L
+        } else {
+            @Suppress("DEPRECATION")
+            pkgInfo?.versionCode?.toLong() ?: 0L
+        }
+
         wrapResponse(response).apply {
             setContentType("application/json")
             send(
@@ -435,6 +466,12 @@ object HttpServer : Loggable("HttpServer") {
                         appTitle = Constants.APP_TITLE,
                         appRepo = Configs.appRepoUrl,
                         logHistory = Logger.history,
+                        appVersion = versionName,
+                        appVersionCode = versionCode,
+                        deviceModel = "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}".trim(),
+                        androidVersion = "Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})",
+                        tokenRequired = Configs.httpTokenRequired,
+                        remoteDebugEnabled = RemoteDebug.isEnabled(context),
                     )
                 )
             )
@@ -815,6 +852,12 @@ private data class AppInfo(
     val appTitle: String,
     val appRepo: String,
     val logHistory: List<Logger.HistoryItem>,
+    val appVersion: String,
+    val appVersionCode: Long,
+    val deviceModel: String,
+    val androidVersion: String,
+    val tokenRequired: Boolean,
+    val remoteDebugEnabled: Boolean,
 )
 
 @Serializable

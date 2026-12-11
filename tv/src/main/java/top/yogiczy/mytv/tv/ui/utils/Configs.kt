@@ -190,6 +190,15 @@ object Configs {
         /** 频道信息条（切台时那层临时界面）显示时长，单位秒 */
         UI_TEMP_CHANNEL_SCREEN_SHOW_SEC,
 
+        /**
+         * 管理页是否要求访问令牌。
+         *
+         * 默认 true（安全）。调试时每换一台手机/电脑、每次清 Cookie 都要重输令牌，
+         * 很折腾；关掉后同网段可直接打开管理页与接口。**不进云同步** —— 这是本机
+         * 安全开关，不该被配置同步带到别的设备上。
+         */
+        HTTP_TOKEN_REQUIRED,
+
         /** ==================== 更新 ==================== */
         /** 自动更新（启动检测到新版本后自动下载安装） */
         UPDATE_AUTO,
@@ -662,6 +671,17 @@ object Configs {
         get() = SP.getInt(KEY.UI_TEMP_CHANNEL_SCREEN_SHOW_SEC.name, 3)
             .coerceIn(1, 30)
         set(value) = SP.putInt(KEY.UI_TEMP_CHANNEL_SCREEN_SHOW_SEC.name, value.coerceIn(1, 30))
+
+    /**
+     * 管理页是否要求访问令牌，默认要求。
+     *
+     * 关闭后页面与全部接口都免令牌，方便调试；生产环境请保持开启。
+     * 刻意不写进 [ConfigsData]，避免云同步把「免密钥」推到别的设备。
+     * 注意：注释里别写「斜杠 + 星号」这种组合，Kotlin 的块注释可嵌套，会吞掉后面的代码。
+     */
+    var httpTokenRequired: Boolean
+        get() = SP.getBoolean(KEY.HTTP_TOKEN_REQUIRED.name, true)
+        set(value) = SP.putBoolean(KEY.HTTP_TOKEN_REQUIRED.name, value)
 
     /** ==================== 更新 ==================== */
     /** 自动更新：启动检查到新版本后自动下载并安装（仍需系统确认安装权限） */
