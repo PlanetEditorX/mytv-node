@@ -1036,9 +1036,10 @@ object Configs {
         val userAgent: String?
             get() = when (this) {
                 SYSTEM -> null
-                WINDOWS -> WEBVIEW_UA_WINDOWS
-                MACOS -> WEBVIEW_UA_MACOS
-                IPAD -> WEBVIEW_UA_IPAD
+                // 嵌套类里不依赖外层 object 的隐式接收者，显式带上 Configs 前缀
+                WINDOWS -> Configs.WEBVIEW_UA_WINDOWS
+                MACOS -> Configs.WEBVIEW_UA_MACOS
+                IPAD -> Configs.WEBVIEW_UA_IPAD
             }
 
         companion object {

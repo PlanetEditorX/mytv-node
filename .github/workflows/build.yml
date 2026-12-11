@@ -134,6 +134,8 @@ jobs:
 
       - name: 编译 ${{ matrix.name }}
         run: |
+          # 同时留一份 build.log：失败后要靠它把编译错误贴到提交评论（见下一步）。
+          set -o pipefail
           # --no-build-cache：签名配置变更不属于某些 task 的缓存键，历史 debug 产物可能被
           # FROM-CACHE 直接端上来（页面看着编译过，APK 却是旧的 debug 签名）。tag 构建禁用缓存。
           CACHE_FLAG=""
@@ -144,7 +146,7 @@ jobs:
             SIGNING_PROP="-PreleaseSigning=true"
           fi
           bash ./gradlew ":${MODULE}:assemble${FLAVOR}" --stacktrace $CACHE_FLAG $SIGNING_PROP \
-            --no-daemon -Dorg.gradle.jvmargs="-Xmx4g"
+            --no-daemon -Dorg.gradle.jvmargs="-Xmx4g" 2>&1 | tee build.log
         env:
           MODULE: ${{ matrix.module }}
           FLAVOR: ${{ matrix.flavor }}
@@ -153,6 +155,47 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+
+      # 为什么要有这一步：仓库没有存 PAT，Actions 日志接口对匿名请求一律 403
+      # （"Must have admin rights to Repository"），编译失败时只能看到「编译 tv 失败」六个字，
+      # 真正的 Kotlin 报错全在黑盒里，只能靠猜改代码。把错误行贴成提交评论后，
+      # 提交页面直接能看，重跑构建也不用再去翻日志。
+      - name: 把编译错误报到提交评论
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MATRIX_NAME: ${{ matrix.name }}
+        run: |
+          set -euo pipefail
+          if [ ! -f build.log ]; then
+            echo "没有 build.log（编译步骤没跑到），跳过"
+            exit 0
+          fi
+          # Kotlin 报错形如 "e: file:///.../Foo.kt:12:5 Unresolved reference: bar"
+          # 配置阶段失败则只有 FAILURE: / What went wrong 段落，两种都捞。
+          {
+            grep -E '^e: |^w: .*(deprecat|error)|^FAILURE: |^\* What went wrong|^Execution failed for task' build.log \
+              | head -80 || true
+          } > /tmp/errs.txt
+          if [ ! -s /tmp/errs.txt ]; then
+            tail -100 build.log > /tmp/errs.txt
+          fi
+          python3 - > /tmp/comment.json <<'PY'
+          import json, os
+          body = open('/tmp/errs.txt', encoding='utf-8', errors='replace').read()
+          body = body[-60000:]
+          text = (
+              f"CI 编译失败（{os.environ.get('GITHUB_SHA','')[:7]}，job: {os.environ.get('MATRIX_NAME','')}）\n\n"
+              "```\n" + body + "\n```\n"
+          )
+          print(json.dumps({"body": text}))
+          PY
+          curl -fsS -X POST \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/comments" \
+            -d @/tmp/comment.json > /dev/null
+          echo "编译错误已贴到提交 ${GITHUB_SHA} 的评论"
 
       - name: 收集产物
         run: |
