@@ -187,9 +187,14 @@ object X5CoreManager {
             message = "正在从本地文件安装内核…"
             log.i("本地安装 X5：$path version=$version")
 
+            // TBS 用 AssetManager.addAssetPath 打开内核包，sdcard 公共目录会报
+            // "Failed to open APK ... I/O error"，必须先复制进应用私有目录。
+            val privateFile = File(app.filesDir, "x5core.apk")
             runCatching {
+                File(path).copyTo(privateFile, overwrite = true)
+                log.i("内核已复制到私有目录：${privateFile.absolutePath} (${privateFile.length()} bytes)")
                 QbSdk.reset(app)
-                QbSdk.installLocalTbsCore(app, version, path)
+                QbSdk.installLocalTbsCore(app, version, privateFile.absolutePath)
             }.onFailure {
                 log.e("本地安装调用失败", it)
                 phase = Phase.FAILED
