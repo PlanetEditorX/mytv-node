@@ -566,6 +566,69 @@ class SettingsViewModel : ViewModel() {
             afterSetWhenCloudSyncAutoPull()
         }
 
+    private var _webviewCore by mutableStateOf(Configs.WebviewCore.SYSTEM)
+    var webviewCore: Configs.WebviewCore
+        get() = _webviewCore
+        set(value) {
+            _webviewCore = value
+            Configs.webviewCore = value
+            afterSetWhenCloudSyncAutoPull()
+        }
+
+    private var _webviewLoadTimeoutSec by mutableStateOf(Configs.DEFAULT_WEBVIEW_LOAD_TIMEOUT_SEC)
+    var webviewLoadTimeoutSec: Int
+        get() = _webviewLoadTimeoutSec
+        set(value) {
+            _webviewLoadTimeoutSec = value
+            Configs.webviewLoadTimeoutSec = value
+            afterSetWhenCloudSyncAutoPull()
+        }
+
+    private var _webviewLoadingStyle by mutableStateOf(Configs.WebviewLoadingStyle.DEFAULT)
+    var webviewLoadingStyle: Configs.WebviewLoadingStyle
+        get() = _webviewLoadingStyle
+        set(value) {
+            _webviewLoadingStyle = value
+            Configs.webviewLoadingStyle = value
+            afterSetWhenCloudSyncAutoPull()
+        }
+
+    private var _webviewScale by mutableStateOf(0)
+    var webviewScale: Int
+        get() = _webviewScale
+        set(value) {
+            _webviewScale = value
+            Configs.webviewScale = value
+            afterSetWhenCloudSyncAutoPull()
+        }
+
+    private var _webviewUserAgentPreset by mutableStateOf(Configs.WebviewUaPreset.SYSTEM)
+    var webviewUserAgentPreset: Configs.WebviewUaPreset
+        get() = _webviewUserAgentPreset
+        set(value) {
+            _webviewUserAgentPreset = value
+            Configs.webviewUserAgentPreset = value
+            afterSetWhenCloudSyncAutoPull()
+        }
+
+    private var _webviewLoadImage by mutableStateOf(true)
+    var webviewLoadImage: Boolean
+        get() = _webviewLoadImage
+        set(value) {
+            _webviewLoadImage = value
+            Configs.webviewLoadImage = value
+            afterSetWhenCloudSyncAutoPull()
+        }
+
+    private var _webviewLayerAcceleration by mutableStateOf(Configs.WebviewLayerAcceleration.OFF)
+    var webviewLayerAcceleration: Configs.WebviewLayerAcceleration
+        get() = _webviewLayerAcceleration
+        set(value) {
+            _webviewLayerAcceleration = value
+            Configs.webviewLayerAcceleration = value
+            afterSetWhenCloudSyncAutoPull()
+        }
+
     private var _videoPlayerDisplayMode by mutableStateOf(VideoPlayerDisplayMode.ORIGINAL)
     var videoPlayerDisplayMode: VideoPlayerDisplayMode
         get() = _videoPlayerDisplayMode
@@ -784,6 +847,13 @@ class SettingsViewModel : ViewModel() {
         _videoPlayerLoadTimeout = Configs.videoPlayerLoadTimeout
         _videoPlayerStuckReconnectSec = Configs.videoPlayerStuckReconnectSec
         _videoPlayerBlackScreenOnSwitch = Configs.videoPlayerBlackScreenOnSwitch
+        _webviewCore = Configs.webviewCore
+        _webviewLoadTimeoutSec = Configs.webviewLoadTimeoutSec
+        _webviewLoadingStyle = Configs.webviewLoadingStyle
+        _webviewScale = Configs.webviewScale
+        _webviewUserAgentPreset = Configs.webviewUserAgentPreset
+        _webviewLoadImage = Configs.webviewLoadImage
+        _webviewLayerAcceleration = Configs.webviewLayerAcceleration
         _videoPlayerDisplayMode = Configs.videoPlayerDisplayMode
         _videoPlayerForceAudioSoftDecode = Configs.videoPlayerForceAudioSoftDecode
         _videoPlayerStopPreviousMediaItem = Configs.videoPlayerStopPreviousMediaItem

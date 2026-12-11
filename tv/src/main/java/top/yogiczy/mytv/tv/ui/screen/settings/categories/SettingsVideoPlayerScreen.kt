@@ -145,8 +145,8 @@ fun SettingsVideoPlayerScreen(
 
         item {
             SettingsListItem(
-                headlineContent = "网页内核",
-                supportingContent = "网页源播放用的 WebView，系统版本太老时需手动装 X5",
+                headlineContent = "网页源播放",
+                supportingContent = "网页内核、加载样式、缩放与 UA",
                 trailingContent = if (X5CoreManager.installedVersion > 0) "X5 ${X5CoreManager.installedVersion}"
                 else "系统",
                 onSelect = toWebViewCoreScreen,

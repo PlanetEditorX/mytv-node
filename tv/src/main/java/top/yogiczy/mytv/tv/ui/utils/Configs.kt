@@ -23,6 +23,17 @@ import top.yogiczy.mytv.tv.ui.screensold.videoplayer.VideoPlayerDisplayMode
 object Configs {
     /** 开机自启延迟默认值（秒）：需大于桌面抢占前台的窗口（实测在 boot 后 4s 内），留足余量 */
     const val DEFAULT_BOOT_LAUNCH_DELAY_SEC = 20
+
+    /** 网页加载超时默认 10 秒 */
+    const val DEFAULT_WEBVIEW_LOAD_TIMEOUT_SEC = 10
+
+    /** 网页 UA 预设表。桌面版 UA 能绕开一部分只给手机/桌面出播放器的页面 */
+    const val WEBVIEW_UA_WINDOWS =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36 Edg/126.0.0.0"
+    const val WEBVIEW_UA_MACOS =
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15"
+    const val WEBVIEW_UA_IPAD =
+        "Mozilla/5.0 (iPad; CPU OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1"
     const val MIN_BOOT_LAUNCH_DELAY_SEC = 0
     const val MAX_BOOT_LAUNCH_DELAY_SEC = 300
 
@@ -216,6 +227,27 @@ object Configs {
 
         /** 播放器 换台时先黑屏 */
         VIDEO_PLAYER_BLACK_SCREEN_ON_SWITCH,
+
+        /** 网页内核（系统 WebView / TBS X5） */
+        WEBVIEW_CORE,
+
+        /** 网页加载超时（秒） */
+        WEBVIEW_LOAD_TIMEOUT_SEC,
+
+        /** 网页加载风格 */
+        WEBVIEW_LOADING_STYLE,
+
+        /** 网页缩放 */
+        WEBVIEW_SCALE,
+
+        /** 网页 UA 预设 */
+        WEBVIEW_UA_PRESET,
+
+        /** 网页是否加载图片 */
+        WEBVIEW_LOAD_IMAGE,
+
+        /** 网页图层加速 */
+        WEBVIEW_LAYER_ACCELERATION,
 
         /** 播放器 显示模式 */
         VIDEO_PLAYER_DISPLAY_MODE,
@@ -764,6 +796,52 @@ object Configs {
         )
         set(value) = SP.putInt(KEY.VIDEO_PLAYER_DISPLAY_MODE.name, value.value)
 
+    // ---------------- 网页源播放 ----------------
+
+    /** 网页内核：系统 WebView 还是腾讯 X5（X5 需先在设置里下载） */
+    var webviewCore: WebviewCore
+        get() = WebviewCore.fromValue(SP.getInt(KEY.WEBVIEW_CORE.name, WebviewCore.SYSTEM.value))
+        set(value) = SP.putInt(KEY.WEBVIEW_CORE.name, value.value)
+
+    /** 网页加载超时（秒）：超过这个时间还没起来就按播不了处理 */
+    var webviewLoadTimeoutSec: Int
+        get() = SP.getInt(KEY.WEBVIEW_LOAD_TIMEOUT_SEC.name, DEFAULT_WEBVIEW_LOAD_TIMEOUT_SEC)
+        set(value) = SP.putInt(KEY.WEBVIEW_LOAD_TIMEOUT_SEC.name, value.coerceIn(5, 60))
+
+    /** 网页加载风格：默认网页 / 只显示百分比 / 只显示黑屏 */
+    var webviewLoadingStyle: WebviewLoadingStyle
+        get() = WebviewLoadingStyle.fromValue(
+            SP.getInt(KEY.WEBVIEW_LOADING_STYLE.name, WebviewLoadingStyle.DEFAULT.value)
+        )
+        set(value) = SP.putInt(KEY.WEBVIEW_LOADING_STYLE.name, value.value)
+
+    /** 网页缩放：0 = 自适应，其余为百分比 */
+    var webviewScale: Int
+        get() = SP.getInt(KEY.WEBVIEW_SCALE.name, 0)
+        set(value) = SP.putInt(KEY.WEBVIEW_SCALE.name, value)
+
+    /** 网页 UA：系统默认，或伪装成常见桌面/平板浏览器 */
+    var webviewUserAgentPreset: WebviewUaPreset
+        get() = WebviewUaPreset.fromValue(
+            SP.getInt(KEY.WEBVIEW_UA_PRESET.name, WebviewUaPreset.SYSTEM.value)
+        )
+        set(value) = SP.putInt(KEY.WEBVIEW_UA_PRESET.name, value.value)
+
+    /** 网页是否加载图片：关掉能明显加快加载、省流量 */
+    var webviewLoadImage: Boolean
+        get() = SP.getBoolean(KEY.WEBVIEW_LOAD_IMAGE.name, true)
+        set(value) = SP.putBoolean(KEY.WEBVIEW_LOAD_IMAGE.name, value)
+
+    /** 网页图层加速：关 / 硬件 / 软件 */
+    var webviewLayerAcceleration: WebviewLayerAcceleration
+        get() = WebviewLayerAcceleration.fromValue(
+            SP.getInt(
+                KEY.WEBVIEW_LAYER_ACCELERATION.name,
+                WebviewLayerAcceleration.OFF.value
+            )
+        )
+        set(value) = SP.putInt(KEY.WEBVIEW_LAYER_ACCELERATION.name, value.value)
+
     /** 播放器 强制音频软解 */
     var videoPlayerForceAudioSoftDecode: Boolean
         get() = SP.getBoolean(KEY.VIDEO_PLAYER_FORCE_AUDIO_SOFT_DECODE.name, false)
@@ -910,6 +988,85 @@ object Configs {
         }
     }
 
+    /** 网页内核 */
+    enum class WebviewCore(val value: Int, val label: String) {
+        /** 系统自带 WebView */
+        SYSTEM(0, "Android"),
+
+        /** 腾讯 X5（TBS） */
+        X5(1, "TBS X5");
+
+        companion object {
+            fun fromValue(value: Int): WebviewCore =
+                entries.firstOrNull { it.value == value } ?: SYSTEM
+        }
+    }
+
+    /** 网页加载风格 */
+    enum class WebviewLoadingStyle(val value: Int, val label: String) {
+        /** 显示网页本身（加载过程中能看到页面骨架） */
+        DEFAULT(0, "默认网页"),
+
+        /** 只显示百分比 */
+        PERCENT(1, "只显示百分比"),
+
+        /** 只显示黑屏 */
+        BLACK(2, "只显示黑屏");
+
+        companion object {
+            fun fromValue(value: Int): WebviewLoadingStyle =
+                entries.firstOrNull { it.value == value } ?: DEFAULT
+        }
+    }
+
+    /** 网页 UA 预设 */
+    enum class WebviewUaPreset(val value: Int, val label: String) {
+        /** 系统默认 */
+        SYSTEM(0, "系统默认"),
+
+        /** Windows 桌面 Chrome/Edge */
+        WINDOWS(1, "Windows"),
+
+        /** macOS Safari */
+        MACOS(2, "macOS"),
+
+        /** iPad Safari */
+        IPAD(3, "iPad");
+
+        val userAgent: String?
+            get() = when (this) {
+                SYSTEM -> null
+                WINDOWS -> WEBVIEW_UA_WINDOWS
+                MACOS -> WEBVIEW_UA_MACOS
+                IPAD -> WEBVIEW_UA_IPAD
+            }
+
+        companion object {
+            fun fromValue(value: Int): WebviewUaPreset =
+                entries.firstOrNull { it.value == value } ?: SYSTEM
+        }
+    }
+
+    /** 网页图层加速 */
+    enum class WebviewLayerAcceleration(val value: Int, val label: String) {
+        /** 跟随系统默认（不开额外开关） */
+        OFF(0, "关"),
+
+        /** 强制硬件加速 */
+        HARDWARE(1, "硬件"),
+
+        /** 强制软件渲染 */
+        SOFTWARE(2, "软件");
+
+        companion object {
+            fun fromValue(value: Int): WebviewLayerAcceleration =
+                entries.firstOrNull { it.value == value } ?: OFF
+        }
+    }
+
+    /** 网页缩放可选值，0 = 自适应 */
+    val webviewScaleOptions = listOf(0, 100, 75, 50)
+
     enum class VideoPlayerCore(val value: Int, val label: String) {        /** Media3 */
         MEDIA3(0, "Media3"),
 
@@ -999,6 +1156,13 @@ object Configs {
             videoPlayerLoadTimeout = videoPlayerLoadTimeout,
             videoPlayerStuckReconnectSec = videoPlayerStuckReconnectSec,
             videoPlayerBlackScreenOnSwitch = videoPlayerBlackScreenOnSwitch,
+            webviewCore = webviewCore,
+            webviewLoadTimeoutSec = webviewLoadTimeoutSec,
+            webviewLoadingStyle = webviewLoadingStyle,
+            webviewScale = webviewScale,
+            webviewUserAgentPreset = webviewUserAgentPreset,
+            webviewLoadImage = webviewLoadImage,
+            webviewLayerAcceleration = webviewLayerAcceleration,
             videoPlayerDisplayMode = videoPlayerDisplayMode,
             videoPlayerForceAudioSoftDecode = videoPlayerForceAudioSoftDecode,
             videoPlayerStopPreviousMediaItem = videoPlayerStopPreviousMediaItem,
@@ -1082,6 +1246,13 @@ object Configs {
         configs.videoPlayerLoadTimeout?.let { videoPlayerLoadTimeout = it }
         configs.videoPlayerStuckReconnectSec?.let { videoPlayerStuckReconnectSec = it }
         configs.videoPlayerBlackScreenOnSwitch?.let { videoPlayerBlackScreenOnSwitch = it }
+        configs.webviewCore?.let { webviewCore = it }
+        configs.webviewLoadTimeoutSec?.let { webviewLoadTimeoutSec = it }
+        configs.webviewLoadingStyle?.let { webviewLoadingStyle = it }
+        configs.webviewScale?.let { webviewScale = it }
+        configs.webviewUserAgentPreset?.let { webviewUserAgentPreset = it }
+        configs.webviewLoadImage?.let { webviewLoadImage = it }
+        configs.webviewLayerAcceleration?.let { webviewLayerAcceleration = it }
         configs.videoPlayerDisplayMode?.let { videoPlayerDisplayMode = it }
         configs.videoPlayerForceAudioSoftDecode?.let { videoPlayerForceAudioSoftDecode = it }
         configs.videoPlayerStopPreviousMediaItem?.let { videoPlayerStopPreviousMediaItem = it }
@@ -1162,6 +1333,13 @@ object Configs {
         val videoPlayerLoadTimeout: Long? = null,
         val videoPlayerStuckReconnectSec: Int? = null,
         val videoPlayerBlackScreenOnSwitch: Boolean? = null,
+        val webviewCore: WebviewCore? = null,
+        val webviewLoadTimeoutSec: Int? = null,
+        val webviewLoadingStyle: WebviewLoadingStyle? = null,
+        val webviewScale: Int? = null,
+        val webviewUserAgentPreset: WebviewUaPreset? = null,
+        val webviewLoadImage: Boolean? = null,
+        val webviewLayerAcceleration: WebviewLayerAcceleration? = null,
         val videoPlayerDisplayMode: VideoPlayerDisplayMode? = null,
         val videoPlayerForceAudioSoftDecode: Boolean? = null,
         val videoPlayerStopPreviousMediaItem: Boolean? = null,

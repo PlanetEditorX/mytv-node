@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
 import android.view.MotionEvent
+import android.view.View
 import android.view.ViewGroup
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
@@ -25,11 +26,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.tv.material3.Text
 import com.tencent.smtt.export.external.interfaces.WebResourceResponse
 import com.tencent.smtt.sdk.WebView
 import top.yogiczy.mytv.core.data.utils.Logger
 import top.yogiczy.mytv.tv.ui.material.Visibility
 import top.yogiczy.mytv.tv.ui.utils.X5CoreManager
+import top.yogiczy.mytv.tv.ui.utils.Configs
 import top.yogiczy.mytv.tv.ui.screensold.webview.components.WebViewPlaceholder
 import java.io.ByteArrayInputStream
 
@@ -50,9 +53,15 @@ fun WebViewScreen(
     // 判断完成前只显示「正在打开网页源」，避免先建一个系统 WebView 再拆掉重来。
     var useX5 by remember { mutableStateOf(false) }
     var coreChecked by remember { mutableStateOf(false) }
+    var loadProgress by remember { mutableStateOf(0) }
     LaunchedEffect(Unit) {
-        X5CoreManager.prepare(context) { ready ->
-            useX5 = ready
+        if (Configs.webviewCore == Configs.WebviewCore.X5) {
+            X5CoreManager.prepare(context) { ready ->
+                useX5 = ready
+                coreChecked = true
+            }
+        } else {
+            // 用户选的就是系统 WebView，不用等 TBS
             coreChecked = true
         }
     }
@@ -70,6 +79,11 @@ fun WebViewScreen(
                             onPageStarted = { placeholderVisible = true },
                             onPageFinished = { placeholderVisible = false },
                         )
+                        webChromeClient = object : com.tencent.smtt.sdk.WebChromeClient() {
+                            override fun onProgressChanged(view: com.tencent.smtt.sdk.WebView?, p: Int) {
+                                loadProgress = p
+                            }
+                        }
 
                         setBackgroundColor(Color.Black.toArgb())
                         layoutParams = ViewGroup.LayoutParams(
@@ -82,11 +96,13 @@ fun WebViewScreen(
                         settings.loadWithOverviewMode = true
                         settings.domStorageEnabled = true
                         settings.cacheMode = WebSettings.LOAD_CACHE_ELSE_NETWORK
-                        settings.loadsImagesAutomatically = false
-                        settings.blockNetworkImage = true
+                        settings.loadsImagesAutomatically = Configs.webviewLoadImage
+                        settings.blockNetworkImage = !Configs.webviewLoadImage
                         settings.userAgentString =
-                            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36 Edg/126.0.0.0"
+                            (Configs.webviewUserAgentPreset.userAgent ?: Configs.WEBVIEW_UA_WINDOWS)
                         settings.cacheMode = WebSettings.LOAD_DEFAULT
+                        // 0 = 自适应（交给页面自己撑满）；其余按百分比缩放
+                        if (Configs.webviewScale > 0) settings.setInitialScale(Configs.webviewScale)
                         settings.javaScriptCanOpenWindowsAutomatically = true
                         settings.setSupportZoom(false)
                         settings.displayZoomControls = false
@@ -105,6 +121,16 @@ fun WebViewScreen(
                                 onVideoResolutionChanged = onVideoResolutionChanged,
                                 onPlaybackFailed = onPlaybackFailed,
                             ), "Android"
+                        )
+
+                        // 图层加速：部分盒子上硬件加速会花屏，给个手动开关
+                        setLayerType(
+                            when (Configs.webviewLayerAcceleration) {
+                                Configs.WebviewLayerAcceleration.HARDWARE -> View.LAYER_TYPE_HARDWARE
+                                Configs.WebviewLayerAcceleration.SOFTWARE -> View.LAYER_TYPE_SOFTWARE
+                                Configs.WebviewLayerAcceleration.OFF -> View.LAYER_TYPE_NONE
+                            },
+                            null
                         )
                     }
                 },
@@ -122,6 +148,11 @@ fun WebViewScreen(
                             onPageStarted = { placeholderVisible = true },
                             onPageFinished = { placeholderVisible = false },
                         )
+                        webChromeClient = object : android.webkit.WebChromeClient() {
+                            override fun onProgressChanged(view: android.webkit.WebView?, p: Int) {
+                                loadProgress = p
+                            }
+                        }
 
                         setBackgroundColor(Color.Black.toArgb())
                         layoutParams = ViewGroup.LayoutParams(
@@ -134,11 +165,13 @@ fun WebViewScreen(
                         settings.loadWithOverviewMode = true
                         settings.domStorageEnabled = true
                         settings.cacheMode = WebSettings.LOAD_CACHE_ELSE_NETWORK
-                        settings.loadsImagesAutomatically = false
-                        settings.blockNetworkImage = true
+                        settings.loadsImagesAutomatically = Configs.webviewLoadImage
+                        settings.blockNetworkImage = !Configs.webviewLoadImage
                         settings.userAgentString =
-                            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36 Edg/126.0.0.0"
+                            (Configs.webviewUserAgentPreset.userAgent ?: Configs.WEBVIEW_UA_WINDOWS)
                         settings.cacheMode = WebSettings.LOAD_DEFAULT
+                        // 0 = 自适应（交给页面自己撑满）；其余按百分比缩放
+                        if (Configs.webviewScale > 0) settings.setInitialScale(Configs.webviewScale)
                         settings.javaScriptCanOpenWindowsAutomatically = true
                         settings.setSupportZoom(false)
                         settings.displayZoomControls = false
@@ -158,13 +191,46 @@ fun WebViewScreen(
                                 onPlaybackFailed = onPlaybackFailed,
                             ), "Android"
                         )
+
+                        // 图层加速：部分盒子上硬件加速会花屏，给个手动开关
+                        setLayerType(
+                            when (Configs.webviewLayerAcceleration) {
+                                Configs.WebviewLayerAcceleration.HARDWARE -> View.LAYER_TYPE_HARDWARE
+                                Configs.WebviewLayerAcceleration.SOFTWARE -> View.LAYER_TYPE_SOFTWARE
+                                Configs.WebviewLayerAcceleration.OFF -> View.LAYER_TYPE_NONE
+                            },
+                            null
+                        )
                     }
                 },
                 update = { it.loadUrl(url) },
             )
         }
 
-        Visibility({ placeholderVisible || !coreChecked }) { WebViewPlaceholder() }
+        // 加载风格：默认直接看网页骨架；另外两种盖黑，差别是要不要显示百分比
+        val loading = placeholderVisible || !coreChecked
+        when (Configs.webviewLoadingStyle) {
+            Configs.WebviewLoadingStyle.DEFAULT -> {
+                Visibility({ loading }) { WebViewPlaceholder() }
+            }
+
+            Configs.WebviewLoadingStyle.PERCENT -> {
+                Visibility({ loading }) {
+                    Box(
+                        modifier = Modifier.fillMaxSize().background(Color.Black),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("$loadProgress%", color = Color.White)
+                    }
+                }
+            }
+
+            Configs.WebviewLoadingStyle.BLACK -> {
+                Visibility({ loading }) {
+                    Box(modifier = Modifier.fillMaxSize().background(Color.Black))
+                }
+            }
+        }
     }
 }
 
@@ -472,7 +538,7 @@ object WebViewManager {
             }.getOrNull()
         }
 
-    val preload = """
+    private val preloadTemplate = """
 function delay(ms) {
   return new Promise(resolve => setTimeout(resolve, ms))
 }
@@ -707,5 +773,17 @@ setTimeout(() => {
   }
 }, 25000)
         """.trimIndent()
+
+    /**
+     * 页面脚本 + 兜底超时。
+     *
+     * 超时时长跟着「WebView 加载超时」配置走，不再写死 25 秒：
+     * 慢源可以放宽，快源能收紧，免得黑屏干等。
+     */
+    val preload: String
+        get() = preloadTemplate.replace(
+            "}, 25000)",
+            "}, ${Configs.webviewLoadTimeoutSec * 1000})"
+        )
 
 }

@@ -1,5 +1,6 @@
 package top.yogiczy.mytv.tv.ui.screen.settings.subcategories
 
+import android.content.Context
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -9,53 +10,84 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Switch
 import androidx.tv.material3.Text
+import top.yogiczy.mytv.tv.ui.screen.settings.SettingsViewModel
 import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsCategoryScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsListItem
+import top.yogiczy.mytv.tv.ui.screen.settings.settingsVM
 import top.yogiczy.mytv.tv.ui.theme.MyTvTheme
+import top.yogiczy.mytv.tv.ui.utils.Configs
 import top.yogiczy.mytv.tv.ui.utils.X5CoreManager
 
 /**
- * 网页内核（X5）的手动管理页。
+ * 网页源播放设置。
  *
- * 网页源播放依赖页面里的播放器脚本，系统 WebView 版本太老时脚本直接报错，
- * 用户看到的就是「线路能列出来、点开永远黑屏」。这里给一个显式的入口：
- * 需要的人自己下载内核，不需要的人不占体积。
+ * 网页线路走 WebView 跑各个台的播放器脚本，能不能播很大程度取决于两件事：
+ * 用的是哪套内核，以及页面被喂了什么参数。这里把这两类都摊开给用户调。
+ *
+ * 系统 WebView 在不少电视盒子上还停在 Chromium 60 出头，脚本直接语法报错，
+ * 所以另给一条 X5（腾讯 TBS）的路子 —— 内核不随包发布，用的人自己下。
  */
 @Composable
 fun SettingsWebViewCoreScreen(
     modifier: Modifier = Modifier,
+    settingsViewModel: SettingsViewModel = settingsVM,
     onBackPressed: () -> Unit = {},
 ) {
     val context = LocalContext.current
 
     LaunchedEffect(Unit) { X5CoreManager.refresh(context) }
 
-    // 读的是 X5CoreManager 里的快照状态，下载进度变化会自然重组
     val phase = X5CoreManager.phase
     val progressValue = X5CoreManager.progress
     val message = X5CoreManager.message
     val x5Version = X5CoreManager.installedVersion
+    val core = settingsViewModel.webviewCore
 
     SettingsCategoryScreen(
         modifier = modifier,
-        header = { Text("设置 / 播放器 / 网页内核") },
+        header = { Text("设置 / 播放器 / 网页源播放") },
         onBackPressed = onBackPressed,
     ) { firstItemFocusRequester ->
         item {
             SettingsListItem(
                 modifier = Modifier.focusRequester(firstItemFocusRequester),
-                headlineContent = "当前内核",
+                headlineContent = "网页内核",
+                supportingContent = "页面播放脚本用哪套内核跑",
+                trailingContent = core.label,
+            )
+        }
+
+        item {
+            SettingsListItem(
+                headlineContent = "  Android（系统 WebView）",
+                supportingContent = "免下载；版本 ${X5CoreManager.systemWebViewVersion()}，太老时页面会报错黑屏",
+                trailingContent = if (core == Configs.WebviewCore.SYSTEM) "使用中" else "",
+                onSelect = { settingsViewModel.webviewCore = Configs.WebviewCore.SYSTEM },
+            )
+        }
+
+        item {
+            SettingsListItem(
+                headlineContent = "  TBS X5",
                 supportingContent = if (x5Version > 0) {
-                    "网页线路用 X5 内核加载，播放器脚本能跑起来"
+                    "已装版本 $x5Version，Blink 内核较新，页面兼容性更好"
                 } else {
-                    "系统自带 WebView 版本偏老，网页线路多半是黑屏"
+                    "需先在下方下载内核（约 60MB），装好后再选它"
                 },
-                trailingContent = {
-                    Text(
-                        if (x5Version > 0) "X5 $x5Version"
-                        else "WebView ${X5CoreManager.systemWebViewVersion()}"
-                    )
+                trailingContent = when {
+                    core == Configs.WebviewCore.X5 -> "使用中"
+                    x5Version > 0 -> ""
+                    else -> "未安装"
+                },
+                onSelect = {
+                    // 没装内核就点选，给个明确提示而不是静默退回系统内核
+                    if (x5Version > 0) {
+                        settingsViewModel.webviewCore = Configs.WebviewCore.X5
+                    } else {
+                        X5CoreManager.download(context)
+                    }
                 },
             )
         }
@@ -73,23 +105,18 @@ fun SettingsWebViewCoreScreen(
                     X5CoreManager.Phase.FAILED -> "重试下载 X5 内核"
                 },
                 supportingContent = when (phase) {
-                    X5CoreManager.Phase.IDLE -> "约 60MB，从腾讯服务器下载，装好网页源才播得出来"
+                    X5CoreManager.Phase.IDLE -> "从腾讯服务器下载，装到应用私有目录，不写系统分区"
                     X5CoreManager.Phase.DOWNLOADING -> "已下载 $progressValue%，请勿退出"
                     X5CoreManager.Phase.INSTALLING -> "正在解压安装，请稍候"
-                    X5CoreManager.Phase.READY -> "内核可用，随时可以清掉重装"
+                    X5CoreManager.Phase.READY -> "内核可用，可随时清掉重装"
                     X5CoreManager.Phase.FAILED -> message.ifBlank { "上次下载没有成功" }
                 },
-                trailingContent = {
-                    Text(
-                        when (phase) {
-                            X5CoreManager.Phase.DOWNLOADING -> "$progressValue%"
-                            X5CoreManager.Phase.INSTALLING -> "安装中"
-                            X5CoreManager.Phase.READY -> "已完成"
-                            else -> ""
-                        }
-                    )
+                trailingContent = when (phase) {
+                    X5CoreManager.Phase.DOWNLOADING -> "$progressValue%"
+                    X5CoreManager.Phase.INSTALLING -> "安装中"
+                    X5CoreManager.Phase.READY -> "已完成"
+                    else -> ""
                 },
-                // 下载/安装期间不给点，避免重复排队
                 onSelect = if (busy) null else ({ X5CoreManager.download(context) }),
             )
         }
@@ -104,14 +131,119 @@ fun SettingsWebViewCoreScreen(
             }
         }
 
-        if (x5Version > 0 || phase == X5CoreManager.Phase.READY) {
+        if (x5Version > 0) {
             item {
                 SettingsListItem(
                     headlineContent = "清除 X5 内核",
-                    supportingContent = "删掉已装内核，网页线路退回系统 WebView",
-                    onSelect = { X5CoreManager.clear(context) },
+                    supportingContent = "删掉已装内核；正选着 X5 的话会自动退回系统 WebView",
+                    onSelect = {
+                        X5CoreManager.clear(context)
+                        settingsViewModel.webviewCore = Configs.WebviewCore.SYSTEM
+                    },
                 )
             }
+        }
+
+        // ---------------- 加载与显示 ----------------
+
+        item {
+            Text(
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
+                text = "加载与显示",
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+            )
+        }
+
+        item {
+            val options = listOf(5, 10, 15, 20, 30)
+            val current = settingsViewModel.webviewLoadTimeoutSec
+
+            SettingsListItem(
+                headlineContent = "WebView 加载超时",
+                supportingContent = "超过这个时间还起不来就当这条网页线路播不了，自动切回直播源",
+                trailingContent = "${current} 秒",
+                onSelect = {
+                    settingsViewModel.webviewLoadTimeoutSec =
+                        options.nextOf(current)
+                },
+            )
+        }
+
+        item {
+            val current = settingsViewModel.webviewLoadingStyle
+
+            SettingsListItem(
+                headlineContent = "加载风格",
+                supportingContent = "加载过程中盖住页面：直接看网页骨架 / 只看百分比 / 只留黑屏",
+                trailingContent = current.label,
+                onSelect = {
+                    settingsViewModel.webviewLoadingStyle =
+                        Configs.WebviewLoadingStyle.entries.nextOf(current)
+                },
+            )
+        }
+
+        item {
+            val current = settingsViewModel.webviewScale
+
+            SettingsListItem(
+                headlineContent = "网页缩放",
+                supportingContent = "页面太大或太小、按钮点不到时调",
+                trailingContent = if (current <= 0) "自适应" else "$current%",
+                onSelect = {
+                    settingsViewModel.webviewScale =
+                        Configs.webviewScaleOptions.nextOf(current)
+                },
+            )
+        }
+
+        item {
+            val current = settingsViewModel.webviewUserAgentPreset
+
+            SettingsListItem(
+                headlineContent = "网页 UA",
+                supportingContent = "部分台只给桌面浏览器出播放器，伪装成桌面更容易起来",
+                trailingContent = current.label,
+                onSelect = {
+                    settingsViewModel.webviewUserAgentPreset =
+                        Configs.WebviewUaPreset.entries.nextOf(current)
+                },
+            )
+        }
+
+        item {
+            SettingsListItem(
+                headlineContent = "加载网页图片",
+                supportingContent = "关掉后不加载页面图片，加载更快、更省流量",
+                trailingContent = {
+                    Switch(settingsViewModel.webviewLoadImage, null)
+                },
+                onSelect = {
+                    settingsViewModel.webviewLoadImage = !settingsViewModel.webviewLoadImage
+                },
+            )
+        }
+
+        item {
+            val current = settingsViewModel.webviewLayerAcceleration
+
+            SettingsListItem(
+                headlineContent = "图层加速",
+                supportingContent = "硬件加速在部分盒子上会花屏或黑块，可切软件渲染试试",
+                trailingContent = current.label,
+                onSelect = {
+                    settingsViewModel.webviewLayerAcceleration =
+                        Configs.WebviewLayerAcceleration.entries.nextOf(current)
+                },
+            )
+        }
+
+        item {
+            SettingsListItem(
+                headlineContent = "清除 WebView 缓存",
+                supportingContent = "清内核缓存与本地存储，Cookie 保留，不会掉登录态",
+                onSelect = { clearWebViewCache(context) },
+            )
         }
 
         item {
@@ -119,12 +251,45 @@ fun SettingsWebViewCoreScreen(
                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
                 text = buildString {
                     appendLine("· 内核装在应用私有目录，不写系统分区，卸载应用即一并清除。")
-                    appendLine("· 首次安装完成后建议重启应用，让新内核彻底生效。")
-                    appendLine("· 下载走腾讯的服务器，失败时上面会显示具体错误码，可据此判断是网络还是服务端问题。")
-                    append("· 不用网页源的话不需要装它，装了也只影响网页线路，直播源线路照旧走播放器内核。")
+                    appendLine("· 换了内核或图层加速后，退出重进一次播放页即可生效。")
+                    append("· 不用网页源的话这些都不用管，直播源线路走播放器内核，与此无关。")
                 },
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
             )
+        }
+    }
+}
+
+/** 循环取值：TV 上一直按右键就能挨个试，比进子页快 */
+private fun <T> List<T>.nextOf(current: T): T {
+    if (isEmpty()) return current
+    val idx = indexOf(current)
+    return this[if (idx < 0) 0 else (idx + 1) % size]
+}
+
+/**
+ * 清缓存但保留 Cookie。
+ *
+ * 网页源的登录态/偏好多数存在 Cookie 里，上游也明确只清缓存与本地存储，
+ * 这里跟着来：清掉的是一堆过期页面和 localStorage，不是账号。
+ */
+private fun clearWebViewCache(context: Context) {
+    runCatching {
+        android.webkit.WebStorage.getInstance().deleteAllData()
+        android.webkit.WebView(context).apply {
+            clearCache(true)
+            clearFormData()
+            clearHistory()
+            destroy()
+        }
+    }
+
+    runCatching {
+        com.tencent.smtt.sdk.WebView(context).apply {
+            clearCache(true)
+            clearFormData()
+            clearHistory()
+            destroy()
         }
     }
 }
