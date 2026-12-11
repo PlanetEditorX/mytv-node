@@ -10,6 +10,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import top.yogiczy.mytv.core.data.utils.Logger
 import java.io.File
+import java.util.concurrent.TimeUnit
 
 /**
  * 进程内替换系统 WebView 内核。
@@ -46,7 +47,18 @@ object WebViewUpgradeManager {
     /** 小于这个大小基本是下载失败留下的半截文件 */
     private const val MIN_VALID_SIZE = 20L * 1024 * 1024
 
-    private val http by lazy { OkHttpClient() }
+    // 默认的 10 秒读超时下不动：GitHub 会先 302 到 objects.githubusercontent.com，
+    // 再传 53MB，实测在电视盒子网络上直接报 timeout。
+    private val http by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(30, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
+            .writeTimeout(60, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .retryOnConnectionFailure(true)
+            .build()
+    }
 
     fun apkFile(context: Context): File = File(File(context.filesDir, "webview"), APK_NAME)
 
