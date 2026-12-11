@@ -224,8 +224,9 @@ object X5CoreManager {
                 // 再没动静就直说，别让用户盯着 0% 干等
                 main.postDelayed({
                     if (phase == Phase.DOWNLOADING && progress == 0) {
-                        message = "20 秒没有任何进度：内置 TBS SDK 是 2017 年的 4.3.x，" +
-                                "腾讯可能已停止为这个版本下发内核，点「停止下载」后可以再试一次"
+                        message = "20 秒没有任何进度：服务端没有下发内核。" +
+                                "可点「停止下载」再试一次；连续失败说明这台设备拿不到 X5 内核，" +
+                                "请在「网页内核」里切回 Android"
                     }
                 }, 20_000L)
             }.onFailure {
@@ -251,7 +252,8 @@ object X5CoreManager {
             QbSdk.setDownloadWithoutWifi(true)
             TbsDownloader.startDownload(app)
         }.onSuccess {
-            log.i("已触发下载（$from）")
+            val canLoad = runCatching { QbSdk.canLoadX5(app) }.getOrDefault(false)
+            log.i("已触发下载（$from）version=$version canLoadX5=$canLoad")
         }.onFailure {
             log.e("触发下载失败（$from）", it)
             phase = Phase.FAILED
