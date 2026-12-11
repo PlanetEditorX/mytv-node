@@ -28,6 +28,8 @@ import top.yogiczy.mytv.tv.ui.theme.MyTvTheme
 import top.yogiczy.mytv.tv.ui.utils.Configs
 import top.yogiczy.mytv.tv.ui.utils.WebViewUpgradeManager
 import top.yogiczy.mytv.tv.ui.utils.X5CoreManager
+import top.yogiczy.mytv.tv.utlis.RemoteDebug
+import top.yogiczy.mytv.tv.utlis.HttpServer
 import kotlinx.coroutines.launch
 
 /**
@@ -57,6 +59,7 @@ fun SettingsWebViewCoreScreen(
 
     // 替换系统 WebView：内核 APK 放私有目录，重启应用后在 Application 里挂上去
     var apkPresent by remember { mutableStateOf(WebViewUpgradeManager.hasApk(context)) }
+    var remoteDebugEnabled by remember { mutableStateOf(RemoteDebug.isEnabled(context)) }
     var downloading by remember { mutableStateOf(false) }
     var downloadPercent by remember { mutableIntStateOf(0) }
     var downloadMessage by remember { mutableStateOf("") }
@@ -388,6 +391,36 @@ fun SettingsWebViewCoreScreen(
                 headlineContent = "清除 WebView 缓存",
                 supportingContent = "清内核缓存与本地存储，Cookie 保留，不会掉登录态",
                 onSelect = { clearWebViewCache(context) },
+            )
+        }
+
+        // ---------------- 远程调试 ----------------
+
+        item {
+            Text(
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
+                text = "远程调试",
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+            )
+        }
+
+        item {
+            SettingsListItem(
+                headlineContent = "远程控制与日志",
+                supportingContent = if (remoteDebugEnabled) {
+                    "已开启。同网段用设置里的令牌访问 ${HttpServer.serverUrl}/api/debug/*；" +
+                            "可读系统日志/界面文字、发按键。不用时请关掉"
+                } else {
+                    "默认关闭。开启后无需 adb 就能读日志、看界面、发按键；" +
+                            "仍需令牌鉴权，仅本设备生效、不随云同步"
+                },
+                trailingContent = {
+                    Switch(remoteDebugEnabled, null)
+                },
+                onSelect = {
+                    remoteDebugEnabled = !remoteDebugEnabled
+                    RemoteDebug.setEnabled(context, remoteDebugEnabled)
+                },
             )
         }
 

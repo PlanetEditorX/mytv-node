@@ -184,6 +184,55 @@ object HttpServer : Loggable("HttpServer") {
                     handleUploadAllInOne(request, response)
                 }
 
+                // ---------------- 远程调试（需令牌 + 设置页开关双门槛） ----------------
+                server.getGuarded("/api/debug/status") { _, response ->
+                    sendDebugJson(response, "{\"enabled\":${RemoteDebug.isEnabled(context)}}")
+                }
+                server.getGuarded("/api/debug/logcat") { request, response ->
+                    if (!debugAllowed(response, context)) return@getGuarded
+                    val lines = request.query.getString("lines")?.toIntOrNull()?.coerceIn(1, 5000) ?: 500
+                    val result = RemoteDebug.logcat(lines)
+                    sendDebugJson(response, result.toJson())
+                }
+                server.getGuarded("/api/debug/ui") { _, response ->
+                    if (!debugAllowed(response, context)) return@getGuarded
+                    val result = RemoteDebug.uiDump()
+                    sendDebugJson(response, result.toJson())
+                }
+                server.postGuarded("/api/debug/keyevent") { request, response ->
+                    if (!debugAllowed(response, context)) return@postGuarded
+                    val code = request.query.getString("code")?.toIntOrNull()
+                    if (code == null) {
+                        sendDebugJson(response, RemoteDebug.Result(false, "missing code").toJson())
+                    } else {
+                        sendDebugJson(response, RemoteDebug.keyevent(code).toJson())
+                    }
+                }
+                server.postGuarded("/api/debug/tap") { request, response ->
+                    if (!debugAllowed(response, context)) return@postGuarded
+                    val x = request.query.getString("x")?.toIntOrNull()
+                    val y = request.query.getString("y")?.toIntOrNull()
+                    if (x == null || y == null) {
+                        sendDebugJson(response, RemoteDebug.Result(false, "missing x/y").toJson())
+                    } else {
+                        sendDebugJson(response, RemoteDebug.tap(x, y).toJson())
+                    }
+                }
+                server.postGuarded("/api/debug/swipe") { request, response ->
+                    if (!debugAllowed(response, context)) return@postGuarded
+                    val q = request.query
+                    val x1 = q.getString("x1")?.toIntOrNull()
+                    val y1 = q.getString("y1")?.toIntOrNull()
+                    val x2 = q.getString("x2")?.toIntOrNull()
+                    val y2 = q.getString("y2")?.toIntOrNull()
+                    val dur = q.getString("dur")?.toIntOrNull() ?: 300
+                    if (listOf(x1, y1, x2, y2).any { it == null }) {
+                        sendDebugJson(response, RemoteDebug.Result(false, "missing coords").toJson())
+                    } else {
+                        sendDebugJson(response, RemoteDebug.swipe(x1!!, y1!!, x2!!, y2!!, dur).toJson())
+                    }
+                }
+
                 log.i("设置服务已启动: $serverUrl")
             } catch (ex: Exception) {
                 log.e("设置服务启动失败: ${ex.message}", ex)
@@ -256,6 +305,36 @@ object HttpServer : Loggable("HttpServer") {
         }
 
         return granted
+    }
+
+    // ------------------------------------------------------------------ 远程调试
+
+    /** 调试接口双门槛：令牌已由 getGuarded/postGuarded 校验，这里再查本地开关 */
+    private fun debugAllowed(
+        response: AsyncHttpServerResponse,
+        context: Context,
+    ): Boolean {
+        if (RemoteDebug.isEnabled(context)) return true
+        wrapResponse(response).apply {
+            code(403)
+            setContentType("application/json")
+            send("{\"code\":403,\"message\":\"remote debug disabled\"}")
+        }
+        return false
+    }
+
+    private fun sendDebugJson(response: AsyncHttpServerResponse, json: String) {
+        wrapResponse(response).apply {
+            setContentType("application/json; charset=utf-8")
+            send(json)
+        }
+    }
+
+    /** RemoteDebug.Result 转 JSON，手工转义避免序列化器生成问题 */
+    private fun RemoteDebug.Result.toJson(): String {
+        val escaped = output.replace("\\", "\\\\").replace("\"", "\\\"")
+            .replace("\n", "\\n").replace("\r", "")
+        return "{\"ok\":$ok,\"output\":\"$escaped\"}"
     }
 
     /**
