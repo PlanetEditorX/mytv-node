@@ -64,6 +64,25 @@ class MainContentState(
 
     private var _tempChannelScreenHideJob: Job? = null
 
+    /**
+     * 排一次「频道信息条自动收起」。
+     *
+     * 真实线路靠 [VideoPlayerState.onIsBuffering] 的缓冲结束回调来排；网页线路走的是
+     * WebView、压根不碰播放器（play() 里直接 stop），那个回调永远不会来，信息条就一直
+     * 压在画面底部不走。所以两条路都得能主动排一次。
+     */
+    private fun scheduleHideTempChannelScreen() {
+        _tempChannelScreenHideJob?.cancel()
+        _tempChannelScreenHideJob = coroutineScope.launch {
+            val name = _currentChannel.name
+            val lineIdx = _currentChannelLineIdx
+            delay(Constants.UI_TEMP_CHANNEL_SCREEN_SHOW_DURATION)
+            if (name == _currentChannel.name && lineIdx == _currentChannelLineIdx) {
+                _isTempChannelScreenVisible = false
+            }
+        }
+    }
+
     private var _isTempChannelScreenVisible by mutableStateOf(false)
     var isTempChannelScreenVisible
         get() = _isTempChannelScreenVisible
@@ -169,15 +188,7 @@ class MainContentState(
             if (isBuffering) {
                 _isTempChannelScreenVisible = true
             } else {
-                _tempChannelScreenHideJob?.cancel()
-                _tempChannelScreenHideJob = coroutineScope.launch {
-                    val name = _currentChannel.name
-                    val lineIdx = _currentChannelLineIdx
-                    delay(Constants.UI_TEMP_CHANNEL_SCREEN_SHOW_DURATION)
-                    if (name == _currentChannel.name && lineIdx == _currentChannelLineIdx) {
-                        _isTempChannelScreenVisible = false
-                    }
-                }
+                scheduleHideTempChannelScreen()
             }
         }
     }
@@ -304,6 +315,9 @@ class MainContentState(
         if (line.url.startsWith("webview://")) {
             videoPlayerState.metadata = VideoPlayer.Metadata()
             videoPlayerState.stop()
+            // 网页线路不走播放器，收不到「缓冲结束」回调，这里主动排一次收起信息条，
+            // 否则底部节目信息会一直挂着（用户反馈的那个问题）。
+            scheduleHideTempChannelScreen()
         } else {
             videoPlayerState.prepare(line)
         }

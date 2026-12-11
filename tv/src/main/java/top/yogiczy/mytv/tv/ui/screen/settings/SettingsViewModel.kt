@@ -611,6 +611,15 @@ class SettingsViewModel : ViewModel() {
             afterSetWhenCloudSyncAutoPull()
         }
 
+    private var _webviewResolution by mutableStateOf(Configs.WebviewResolution.SUPER)
+    var webviewResolution: Configs.WebviewResolution
+        get() = _webviewResolution
+        set(value) {
+            _webviewResolution = value
+            Configs.webviewResolution = value
+            afterSetWhenCloudSyncAutoPull()
+        }
+
     private var _webviewScale by mutableStateOf(0)
     var webviewScale: Int
         get() = _webviewScale
@@ -870,6 +879,7 @@ class SettingsViewModel : ViewModel() {
         _webviewReplaceSystem = Configs.webviewReplaceSystem
         _webviewLoadTimeoutSec = Configs.webviewLoadTimeoutSec
         _webviewLoadingStyle = Configs.webviewLoadingStyle
+        _webviewResolution = Configs.webviewResolution
         _webviewScale = Configs.webviewScale
         _webviewUserAgentPreset = Configs.webviewUserAgentPreset
         _webviewLoadImage = Configs.webviewLoadImage

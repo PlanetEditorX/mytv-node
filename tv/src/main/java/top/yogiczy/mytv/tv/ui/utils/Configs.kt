@@ -242,6 +242,9 @@ object Configs {
         /** 网页加载风格 */
         WEBVIEW_LOADING_STYLE,
 
+        /** 网页源默认清晰度（央视网等站点按此选码率） */
+        WEBVIEW_RESOLUTION,
+
         /** 网页缩放 */
         WEBVIEW_SCALE,
 
@@ -835,6 +838,17 @@ object Configs {
         )
         set(value) = SP.putInt(KEY.WEBVIEW_LOADING_STYLE.name, value.value)
 
+    /**
+     * 网页源默认清晰度。央视网页源会在播放器里提供超清/高清/标清/流畅/自动，
+     * 这里指定的值会拼进 webview:// 线路的 resolution 参数，由注入脚本写进
+     * localStorage 让页面默认选中，避免盒子默认落到最低码率导致画面模糊。
+     */
+    var webviewResolution: WebviewResolution
+        get() = WebviewResolution.fromValue(
+            SP.getInt(KEY.WEBVIEW_RESOLUTION.name, WebviewResolution.SUPER.value)
+        )
+        set(value) = SP.putInt(KEY.WEBVIEW_RESOLUTION.name, value.value)
+
     /** 网页缩放：0 = 自适应，其余为百分比 */
     var webviewScale: Int
         get() = SP.getInt(KEY.WEBVIEW_SCALE.name, 0)
@@ -1022,6 +1036,23 @@ object Configs {
         }
     }
 
+    /**
+     * 网页源默认清晰度。label 与央视网播放器菜单文字一致，
+     * scriptValue 是拼进 URL 的 resolution 参数值，auto 表示交给站点自己决定。
+     */
+    enum class WebviewResolution(val value: Int, val label: String, val scriptValue: String) {
+        SUPER(0, "超清", "超清"),
+        HIGH(1, "高清", "高清"),
+        STANDARD(2, "标清", "标清"),
+        SMOOTH(3, "流畅", "流畅"),
+        AUTO(4, "自动", "auto");
+
+        companion object {
+            fun fromValue(value: Int): WebviewResolution =
+                entries.firstOrNull { it.value == value } ?: SUPER
+        }
+    }
+
     /** 网页加载风格 */
     enum class WebviewLoadingStyle(val value: Int, val label: String) {
         /** 显示网页本身（加载过程中能看到页面骨架） */
@@ -1182,6 +1213,7 @@ object Configs {
             webviewReplaceSystem = webviewReplaceSystem,
             webviewLoadTimeoutSec = webviewLoadTimeoutSec,
             webviewLoadingStyle = webviewLoadingStyle,
+            webviewResolution = webviewResolution,
             webviewScale = webviewScale,
             webviewUserAgentPreset = webviewUserAgentPreset,
             webviewLoadImage = webviewLoadImage,
@@ -1274,6 +1306,7 @@ object Configs {
         configs.webviewReplaceSystem?.let { webviewReplaceSystem = it }
         configs.webviewLoadTimeoutSec?.let { webviewLoadTimeoutSec = it }
         configs.webviewLoadingStyle?.let { webviewLoadingStyle = it }
+        configs.webviewResolution?.let { webviewResolution = it }
         configs.webviewScale?.let { webviewScale = it }
         configs.webviewUserAgentPreset?.let { webviewUserAgentPreset = it }
         configs.webviewLoadImage?.let { webviewLoadImage = it }
@@ -1363,6 +1396,7 @@ object Configs {
         val webviewReplaceSystem: Boolean? = null,
         val webviewLoadTimeoutSec: Int? = null,
         val webviewLoadingStyle: WebviewLoadingStyle? = null,
+        val webviewResolution: WebviewResolution? = null,
         val webviewScale: Int? = null,
         val webviewUserAgentPreset: WebviewUaPreset? = null,
         val webviewLoadImage: Boolean? = null,

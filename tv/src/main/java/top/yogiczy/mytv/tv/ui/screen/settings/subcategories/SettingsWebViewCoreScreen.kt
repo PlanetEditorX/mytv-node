@@ -347,6 +347,20 @@ fun SettingsWebViewCoreScreen(
         }
 
         item {
+            val current = settingsViewModel.webviewResolution
+
+            SettingsListItem(
+                headlineContent = "网页清晰度",
+                supportingContent = "网页源画面模糊时调高；自动交给站点自己选码率",
+                trailingContent = current.label,
+                onSelect = {
+                    settingsViewModel.webviewResolution =
+                        Configs.WebviewResolution.entries.nextOf(current)
+                },
+            )
+        }
+
+        item {
             val current = settingsViewModel.webviewScale
 
             SettingsListItem(

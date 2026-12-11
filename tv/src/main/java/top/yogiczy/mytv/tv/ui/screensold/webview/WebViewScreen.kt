@@ -44,7 +44,9 @@ fun WebViewScreen(
     onVideoResolutionChanged: (width: Int, height: Int) -> Unit = { _, _ -> },
     onPlaybackFailed: () -> Unit = {},
 ) {
-    val url = urlProvider().removePrefix("webview://")
+    // 央视 / 央视频的网页播放器认 URL 上的 resolution 参数，拼上去让页面默认选到这个清晰度，
+    // 不然盒子会落到站点默认（往往是低码率），画面看起来糊。
+    val url = WebViewManager.withResolution(urlProvider().removePrefix("webview://"))
     var placeholderVisible by remember { mutableStateOf(true) }
 
     val context = LocalContext.current
@@ -335,6 +337,17 @@ private class WebViewInterface(
     fun playbackFailed() {
         onPlaybackFailed()
     }
+
+    /**
+     * 页面脚本把关键状态回写到 logcat。
+     *
+     * 注入脚本在网页里跑，出问题（找不到 video、被 iframe 挡住、样式没打上）时
+     * 从原生侧完全看不见，只能黑盒猜。留一个只写日志的通道，排查时直接用。
+     */
+    @JavascriptInterface
+    fun log(message: String) {
+        Logger.create("WebViewJS").d(message)
+    }
 }
 
 object WebViewManager {
@@ -540,9 +553,37 @@ object WebViewManager {
             }.getOrNull()
         }
 
+    /**
+     * 把用户选的清晰度拼进网页源 URL。
+     *
+     * 央视（tv.cctv.com）的播放器会读 resolution 参数写进 `localStorage.cctv_live_resolution`，
+     * 央视频（yangshipin.cn）会拿它去点清晰度菜单里的对应文字。只对这两类站点生效，
+     * 其它台原样返回，避免给不认识的站点塞无用参数。
+     */
+    fun withResolution(url: String): String {
+        val target = Configs.webviewResolution
+        if (target == Configs.WebviewResolution.AUTO) return url
+
+        val supported = url.contains("tv.cctv.com/live/") || url.contains("yangshipin.cn")
+        if (!supported) return url
+        if (url.contains("resolution=")) return url
+
+        val separator = if (url.contains("?")) "&" else "?"
+        val value = java.net.URLEncoder.encode(target.scriptValue, "UTF-8")
+        return "$url$separator" + "resolution=$value"
+    }
+
     private val preloadTemplate = """
 function delay(ms) {
   return new Promise(resolve => setTimeout(resolve, ms))
+}
+
+// 把页面里的关键状态回写到 logcat（原生侧看不到网页内部，只能靠这个排查）
+function mytvLog(message) {
+  try {
+    if (window.Android && window.Android.log) window.Android.log(String(message))
+  } catch (e) {
+  }
 }
 
 var WebviewVideoPlayerImpl = {
@@ -558,7 +599,10 @@ var WebviewVideoPlayerImpl = {
   _reportFailed() {
     if (this._failedReported) return
     this._failedReported = true
-    window.Android?.playbackFailed()
+    // 注意：这里不能用可选链 `?.` —— 本机内核是 Chromium 75（V8 7.5），
+    // 可选链 / 空值合并是 Chrome 80 才有的语法，写在这里会让整段脚本语法报错、
+    // 一行都不执行（注入后全屏、清晰度、失败上报全部静默失效）。
+    if (window.Android && window.Android.playbackFailed) window.Android.playbackFailed()
   },
 
   _resetCss() {
@@ -576,40 +620,95 @@ var WebviewVideoPlayerImpl = {
   },
 
   async _waitVideoReady() {
-    while (true) {
+    let waited = 0
+    while (waited < 15000) {
       const videoEl = this._getVideoEl()
       if (videoEl) return videoEl
       await delay(100)
+      waited += 100
     }
+    // 15 秒还拿不到 video：要么播放器在 iframe 里（顶层 document 查不到），
+    // 要么页面根本没起播。把这个状态回写，免得黑盒猜。
+    mytvLog('waitVideo timeout; iframes=' + document.querySelectorAll('iframe').length)
+    return null
   },
 
   _fullscreenVideo() {
     const videoEl = this._getVideoEl()
-    videoEl.style = 'position: fixed; left: -1px; top: -1px; height: calc(100vh + 2px); width: calc(100vw + 2px); z-index: 99999; background: black;'
+    if (!videoEl) return
 
-    for (const child of document.body.children) {
-      child.style['z-index'] = -1
+    // 逐层把「不含 video 的兄弟节点」藏掉：底部节目信息条、推荐位、网页自带播放器控件
+    // 都在这里。只按 body 直接子节点藏是不够的 —— 很多站点把整页包在一个 #app 里，
+    // 那样一个都不会被隐藏，节目信息就一直挂在画面上。
+    let node = videoEl
+    while (node && node !== document.body) {
+      const parent = node.parentElement
+      if (!parent) break
+
+      for (const sibling of Array.from(parent.children)) {
+        if (sibling === node) continue
+        sibling.style.setProperty('display', 'none', 'important')
+      }
+
+      // 祖先容器有 transform / filter / overflow 时，position:fixed 会相对它定位，
+      // 表现为「画面位置错了、只占一角」，这里一并抹平。
+      parent.style.setProperty('transform', 'none', 'important')
+      parent.style.setProperty('filter', 'none', 'important')
+      parent.style.setProperty('contain', 'none', 'important')
+      parent.style.setProperty('overflow', 'visible', 'important')
+      parent.style.setProperty('padding', '0', 'important')
+      parent.style.setProperty('margin', '0', 'important')
+      parent.style.setProperty('width', '100vw', 'important')
+      parent.style.setProperty('height', '100vh', 'important')
+
+      node = parent
     }
+
+    // 老内核（Chromium 75）上 `videoEl.style = '字符串'` 不生效（CSSStyleDeclaration 不接受
+    // 整体赋值），必须逐条 setProperty，否则全屏样式根本没打上。
+    videoEl.style.setProperty('position', 'fixed', 'important')
+    videoEl.style.setProperty('left', '0', 'important')
+    videoEl.style.setProperty('top', '0', 'important')
+    videoEl.style.setProperty('width', '100vw', 'important')
+    videoEl.style.setProperty('height', '100vh', 'important')
+    videoEl.style.setProperty('z-index', '2147483647', 'important')
+    videoEl.style.setProperty('background', '#000', 'important')
+    videoEl.style.setProperty('object-fit', 'contain', 'important')
+    videoEl.setAttribute('data-mytv-fullscreen', '1')
   },
 
   _isVideoFullscreen() {
     const videoEl = this._getVideoEl()
-    return videoEl && videoEl.style.position === 'fixed' && videoEl.style.left === '-1px' && videoEl.style.top === '-1px'
+    // 用标记位判断：读 style 在老内核上序列化不一致（比如 'fixed' 带空格），
+    // 会误判成「没全屏」→ 每秒重跑初始化 → 反复隐藏/还原元素，画面一直抖。
+    return !!videoEl && videoEl.getAttribute('data-mytv-fullscreen') === '1'
   },
 
   async _initialize() {
-    await WebviewVideoPlayerImpl_hostBeforeInitialize[location.host]?.()
-    await this._waitVideoReady()
+    mytvLog('init start host=' + location.host + ' url=' + location.href)
 
-    const error = await WebviewVideoPlayerImpl_hostInitialize[location.host]?.()
+    const beforeInit = WebviewVideoPlayerImpl_hostBeforeInitialize[location.host]
+    if (beforeInit) await beforeInit()
+    if (!(await this._waitVideoReady())) return
+
+    const hostInit = WebviewVideoPlayerImpl_hostInitialize[location.host]
+    const error = hostInit ? await hostInit() : undefined
+    mytvLog('init hostInitialize error=' + error)
     if (error) {
       this._reportFailed()
       return
     }
 
-    await this._waitVideoReady()
-    this._resetCss()
+    if (!(await this._waitVideoReady())) return
+    // 正常播放时不再 _resetCss()。那一步会把页面所有 stylesheet 和内联样式删光，
+    // 播放器布局直接散架（实测表现就是「画面位置错误」）；全屏交给 _fullscreenVideo
+    // 用逐层隐藏 + fixed 定位解决，不需要破坏页面。
     this._fullscreenVideo()
+    const fsVideoEl = this._getVideoEl()
+    mytvLog(
+      'init fullscreen attr=' + (fsVideoEl ? fsVideoEl.getAttribute('data-mytv-fullscreen') : 'null') +
+      ' size=' + window.innerWidth + 'x' + window.innerHeight
+    )
 
     const videoEl = this._getVideoEl()
 
@@ -630,7 +729,9 @@ var WebviewVideoPlayerImpl = {
       if (videoWidth != 0 && videoHeight != 0 && (videoWidth !== this._videoWidth || videoHeight !== this._videoHeight)) {
         this._videoWidth = videoWidth
         this._videoHeight = videoHeight
-        window.Android?.changeVideoResolution(videoWidth, videoHeight)
+        if (window.Android && window.Android.changeVideoResolution) {
+          window.Android.changeVideoResolution(videoWidth, videoHeight)
+        }
       }
     }, 500)
   },
@@ -639,6 +740,11 @@ var WebviewVideoPlayerImpl = {
     while (true) {
       if (!this._isVideoFullscreen()) {
         await this._initialize()
+      } else {
+        // 已经全屏也要周期性再压一次：网页会自己重新渲染出底部节目信息条、
+        // 播放器控件这些节点，压一次之后又被它自己加回来，画面就不干净了。
+        // 这些操作都是幂等的，每秒一遍开销可以忽略。
+        this._fullscreenVideo()
       }
       await delay(1000)
     }
@@ -676,7 +782,8 @@ var WebviewVideoPlayerImpl_hostInitialize = {
     }
 
     while (true) {
-      if (document.querySelector('video')?.videoWidth) break
+      const ysVideoEl = document.querySelector('video')
+      if (ysVideoEl && ysVideoEl.videoWidth) break
 
       const errorMsgEl = document.querySelector('.bright-text')
       if (errorMsgEl) {
@@ -707,10 +814,12 @@ var WebviewVideoPlayerImpl_hostInitialize = {
     const urlParams = new URLSearchParams(window.location.search)
     const channel = urlParams.get('channel')
 
-    let liList = document.querySelector('#programMain')?.querySelectorAll('.swiper-slide') || []
+    const programMain = document.querySelector('#programMain')
+    let liList = (programMain && programMain.querySelectorAll('.swiper-slide')) || []
     for (const li of liList) {
       if (li.innerText.includes(channel)) {
-        li.querySelector('.imgBox')?.click()
+        const imgBox = li.querySelector('.imgBox')
+        if (imgBox) imgBox.click()
         break
       }
     }
@@ -744,7 +853,8 @@ var WebviewVideoPlayerImpl_hostInitialize = {
 
   "web.guangdianyun.tv": async () => {
     while (true) {
-      if (WebviewVideoPlayerImpl._getVideoEl()?.videoWidth) break
+      const gdVideoEl = WebviewVideoPlayerImpl._getVideoEl()
+      if (gdVideoEl && gdVideoEl.videoWidth) break
       await delay(100)
     }
   },
@@ -770,7 +880,8 @@ WebviewVideoPlayerImpl.initialize()
 // 兜底：页面脚本可能一声不响地停在那儿（老 WebView 上很常见），
 // 25 秒还没拿到视频分辨率就当这条网页线路播不了。
 setTimeout(() => {
-  if (!WebviewVideoPlayerImpl._getVideoEl()?.videoWidth) {
+  const timeoutVideoEl = WebviewVideoPlayerImpl._getVideoEl()
+  if (!timeoutVideoEl || !timeoutVideoEl.videoWidth) {
     WebviewVideoPlayerImpl._reportFailed()
   }
 }, 25000)
