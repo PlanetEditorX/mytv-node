@@ -89,6 +89,15 @@ jobs:
             echo "main/PR 构建未配 keystore：debug 签名兜底，仅供测试"
           fi
 
+      # 聚合服务是靠 npm install 装依赖的，跑在 runner 预装的 Node 上。镜像里的 Node
+      # 版本会随 ubuntu-latest 更新漂移（v1.0.16 就栽在这：前一天同样代码能过，之后
+      # npm install 突然失败）。这里钉 18 —— 和内置的 nodejs-mobile 18.20.4 同大版本，
+      # 依赖按同一套运行时解析，避免 CI 和构建机产物分叉。
+      - name: 准备 Node（npm 供聚合服务装依赖）
+        uses: actions/setup-node@v4
+        with:
+          node-version: '18'
+
       - name: 准备 Node 运行时与聚合服务（钉 tag + 重放补丁）
         run: bash scripts/fetch-deps.sh
 

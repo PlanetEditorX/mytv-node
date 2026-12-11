@@ -161,9 +161,22 @@ if [[ -d "$WORK/nm" ]]; then
   mv "$WORK/nm" "$DEST/node_modules"
 elif [[ $REUSE_NM -eq 0 ]]; then
   echo "    正在 npm install（跳过 puppeteer 的 Chromium）"
-  ( cd "$DEST" && PUPPETEER_SKIP_DOWNLOAD=1 PUPPETEER_SKIP_CHROMIUM_DOWNLOAD=1 \
-      npm install --omit=dev --no-audit --no-fund >/dev/null 2>&1 ) \
-    || echo "    !! npm install 失败，请在构建机上重跑"
+  # 不要把 npm 输出丢进 /dev/null：v1.0.16 的 CI 就是被这行静默的 `|| echo` 坑的——
+  # 构建日志里只剩「npm install 失败，请在构建机上重跑」，真实原因（缺 npm？registry
+  # 拉不动？node 版本不符？）全被吞掉，只能靠人肉猜。现在失败即打诊断并中止，
+  # 因为少了 node_modules 的产物压进 APK 后内置服务必崩，不能让它带着错往下走。
+  NPM_LOG="$WORK/npm-install.log"
+  if ! ( cd "$DEST" && PUPPETEER_SKIP_DOWNLOAD=1 PUPPETEER_SKIP_CHROMIUM_DOWNLOAD=1 \
+          npm install --omit=dev --no-audit --no-fund >"$NPM_LOG" 2>&1 ); then
+    echo "    !! npm install 失败"
+    echo "       node : $(command -v node || echo '<未安装>') $(node -v 2>/dev/null)"
+    echo "       npm  : $(command -v npm || echo '<未安装>') $(npm -v 2>/dev/null)"
+    echo "       registry: $( ( cd "$DEST" && npm config get registry ) 2>/dev/null || echo '<读取失败>')"
+    echo "       ---- npm 输出最后 40 行 ----"
+    tail -n 40 "$NPM_LOG" 2>/dev/null | sed 's/^/       /' || echo "       <无输出>"
+    echo "       ---- 完整日志：$NPM_LOG ----"
+    exit 1
+  fi
 fi
 
 # node_modules 是 npm install 的产物，源码补丁轮不到它；必须在装完后单独改写，
