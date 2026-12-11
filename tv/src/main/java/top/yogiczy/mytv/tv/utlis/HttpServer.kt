@@ -15,6 +15,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
+import org.json.JSONArray
+import org.json.JSONObject
 import top.yogiczy.mytv.core.data.entities.epgsource.EpgSource
 import top.yogiczy.mytv.core.data.entities.epgsource.EpgSourceList
 import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSource
@@ -35,6 +37,7 @@ import top.yogiczy.mytv.tv.sync.CloudSync
 import top.yogiczy.mytv.tv.sync.CloudSyncData
 import top.yogiczy.mytv.tv.ui.material.Snackbar
 import top.yogiczy.mytv.tv.ui.material.SnackbarType
+import top.yogiczy.mytv.tv.ui.screen.components.AppThemeDef
 import top.yogiczy.mytv.tv.ui.utils.Configs
 import java.io.File
 import java.net.Inet4Address
@@ -159,6 +162,30 @@ object HttpServer : Loggable("HttpServer") {
 
                 server.postGuarded("/api/configs") { request, response ->
                     handleConfigsPush(request, response, context)
+                }
+
+                // 免密钥开关不在 ConfigsData 里（刻意不进云同步），网页要能单独读写它
+                server.getGuarded("/api/admin-guard") { _, response ->
+                    handleAdminGuardGet(response)
+                }
+
+                server.postGuarded("/api/admin-guard") { request, response ->
+                    handleAdminGuardPush(request, response)
+                }
+
+                // 主题：内置主题表（带 base64 缩略图）与当前选中的那一个
+                server.getGuarded("/api/themes") { _, response ->
+                    handleGetThemes(response, context)
+                }
+
+                // 恢复默认主题：Partial 的 fromPartial 只认非空值，清空得单独开一路
+                server.postGuarded("/api/theme") { request, response ->
+                    handleThemePush(request, response)
+                }
+
+                // 网页改完设置要有办法让改动落地：重启进程最干净（Compose 里的状态不会自己刷新）
+                server.postGuarded("/api/app/restart") { _, response ->
+                    handleAppRestart(response, context)
                 }
 
                 server.postGuarded("/api/upload/apk") { request, response ->
@@ -574,6 +601,113 @@ object HttpServer : Loggable("HttpServer") {
         runCatching { NodeIntegration.applyProxy(context) }
 
         responseSuccess(response)
+    }
+
+    private fun handleAdminGuardGet(response: AsyncHttpServerResponse) {
+        wrapResponse(response).apply {
+            setContentType("application/json")
+            send(
+                JSONObject().apply {
+                    put("tokenRequired", Configs.httpTokenRequired)
+                    // 令牌本身也给出来：免密钥模式下用户换设备不用再回电视上看
+                    put("token", AccessToken.value)
+                }.toString()
+            )
+        }
+    }
+
+    private fun handleAdminGuardPush(
+        request: AsyncHttpServerRequest,
+        response: AsyncHttpServerResponse,
+    ) {
+        val body = request.getBody<JSONObjectBody>().get()
+        if (body.has("tokenRequired")) {
+            Configs.httpTokenRequired = body.optBoolean("tokenRequired", true)
+            log.i("管理页免密开关：${Configs.httpTokenRequired}")
+        }
+        responseSuccess(response)
+    }
+
+    /**
+     * 重启应用进程。
+     *
+     * 网页上改的设置是直接写 SharedPreferences 的，Compose 里已经读进 state 的值不会自己刷新，
+     * 与其逐个做「热生效」不如给一个明确的重启按钮。先发响应，再用闹钟在进程退出后把
+     * 启动 Activity 拉起来（不能只 kill 进程，否则就停在桌面了）。
+     */
+    private fun handleGetThemes(
+        response: AsyncHttpServerResponse,
+        context: Context,
+    ) {
+        val raw = runCatching {
+            context.resources.openRawResource(R.raw.app_themes).bufferedReader().use { it.readText() }
+        }.getOrElse {
+            log.e("读取内置主题失败", it)
+            "[]"
+        }
+
+        wrapResponse(response).apply {
+            setContentType("application/json")
+            send(
+                JSONObject().apply {
+                    put("groups", runCatching { JSONArray(raw) }.getOrElse { JSONArray("[]") })
+                    put(
+                        "current",
+                        Configs.themeAppCurrent?.let {
+                            runCatching { JSONObject(Globals.json.encodeToString(it)) }.getOrNull()
+                        } ?: JSONObject.NULL
+                    )
+                }.toString()
+            )
+        }
+    }
+
+    private fun handleThemePush(
+        request: AsyncHttpServerRequest,
+        response: AsyncHttpServerResponse,
+    ) {
+        val body = request.getBody<JSONObjectBody>().get()
+        if (body.optBoolean("reset", false)) {
+            Configs.themeAppCurrent = null
+            log.i("主题：恢复默认")
+        } else {
+            runCatching {
+                Configs.themeAppCurrent =
+                    Globals.json.decodeFromString<AppThemeDef>(body.toString())
+            }.onFailure { log.e("写入主题失败", it) }
+        }
+        responseSuccess(response)
+    }
+
+    private fun handleAppRestart(
+        response: AsyncHttpServerResponse,
+        context: Context,
+    ) {
+        responseSuccess(response)
+        runCatching {
+            val launch = context.packageManager.getLaunchIntentForPackage(context.packageName)
+            if (launch != null) {
+                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                val alarm =
+                    context.getSystemService(Context.ALARM_SERVICE) as android.app.AlarmManager
+                val pending = android.app.PendingIntent.getActivity(
+                    context,
+                    0x5157,
+                    launch,
+                    android.app.PendingIntent.FLAG_UPDATE_CURRENT or
+                        android.app.PendingIntent.FLAG_IMMUTABLE
+                )
+                alarm.setExactAndAllowWhileIdle(
+                    android.app.AlarmManager.RTC,
+                    System.currentTimeMillis() + 900,
+                    pending
+                )
+            }
+        }.onFailure { log.e("重启应用失败", it) }
+
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+            android.os.Process.killProcess(android.os.Process.myPid())
+        }, 400)
     }
 
     private fun handleUploadApk(

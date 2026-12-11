@@ -93,6 +93,46 @@ pre{margin:0;background:var(--bg);border:1px solid var(--line);border-radius:12p
 .dialog p{color:var(--muted);font-size:12px;margin:0 0 14px}
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 .hint{color:var(--muted);font-size:12px;margin-top:10px}
+/* ---- 设置表单 ---- */
+.setrow{display:grid;grid-template-columns:1fr 300px;gap:14px;align-items:center;
+  padding:12px 0;border-bottom:1px solid var(--line)}
+.setrow:last-child{border-bottom:0}
+.setrow .meta b{display:block;font-weight:500;font-size:13.5px}
+.setrow .meta small{display:block;color:var(--muted);font-size:12px;margin-top:3px;line-height:1.5}
+.setrow .ctl{display:flex;gap:8px;align-items:center;justify-content:flex-end;flex-wrap:wrap}
+.setrow .ctl input[type=text],.setrow .ctl input[type=number],.setrow .ctl input[type=password],.setrow .ctl select{
+  width:100%;max-width:300px;background:var(--bg);border:1px solid var(--line);border-radius:10px;
+  padding:9px 11px;outline:none;font-size:13px}
+.setrow .ctl input:focus,.setrow .ctl select:focus{border-color:var(--brand)}
+.setrow .ctl textarea{width:100%;max-width:300px;min-height:84px;background:var(--bg);border:1px solid var(--line);
+  border-radius:10px;padding:9px 11px;font:400 12px/1.5 ui-monospace,Menlo,Consolas,monospace;resize:vertical}
+.setrow.changed{padding-left:10px;box-shadow:inset 3px 0 0 var(--brand)}
+.sw{width:48px;height:26px;border-radius:999px;border:1px solid var(--line);background:var(--bg);
+  position:relative;cursor:pointer;flex:0 0 auto;padding:0}
+.sw::after{content:'';position:absolute;top:2px;left:2px;width:20px;height:20px;border-radius:50%;
+  background:var(--muted);transition:.16s}
+.sw.on{background:var(--brand);border-color:var(--brand)}
+.sw.on::after{left:24px;background:#fff}
+.setgroup{display:none}
+.setgroup.on{display:block}
+.tag{font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:6px;padding:1px 6px}
+.srcitem{border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:10px;background:var(--bg)}
+.srcitem .hd{display:flex;gap:8px;align-items:center;margin-bottom:8px}
+.srcitem .hd b{flex:1;font-weight:500;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.srcitem .g2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.srcitem input,.srcitem textarea{width:100%;background:var(--card);border:1px solid var(--line);
+  border-radius:9px;padding:8px 10px;font-size:12.5px;outline:none}
+.srcitem textarea{min-height:56px;font-family:ui-monospace,Menlo,Consolas,monospace}
+.srcitem .cur{color:var(--ok);font-size:12px}
+.theme-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:10px}
+.theme{border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--bg);
+  cursor:pointer;padding:0;text-align:left}
+.theme img,.theme div.thumb{width:100%;height:64px;object-fit:cover;display:block}
+.theme span{display:block;padding:8px 10px;font-size:12px;line-height:1.3}
+.theme.on{border-color:var(--brand);box-shadow:0 0 0 1px var(--brand)}
+.theme:hover{border-color:var(--brand)}
+@media(max-width:860px){.setrow{grid-template-columns:1fr}.setrow .ctl{justify-content:flex-start}
+  .setrow .ctl input,.setrow .ctl select,.setrow .ctl textarea{max-width:none}}
 section{display:none}
 section.on{display:block}
 @media(max-width:860px){
@@ -120,6 +160,8 @@ section.on{display:block}
       <div class="group">诊断</div>
       <a class="nav" data-tab="log">日志</a>
       <a class="nav" data-tab="debug">调试状态</a>
+      <div class="group">配置</div>
+      <a class="nav" data-tab="settings">设置</a>
       <div class="group">数据</div>
       <a class="nav" data-tab="source">订阅源</a>
       <a class="nav" data-tab="epg">节目单源</a>
@@ -160,7 +202,8 @@ section.on{display:block}
         <h2>快捷入口</h2>
         <div class="sub">常用操作，避免在电视遥控器上敲字</div>
         <div class="row">
-          <button class="btn primary" data-goto="remote">遥控器</button>
+          <button class="btn primary" data-goto="settings">全部设置</button>
+          <button class="btn" data-goto="remote">遥控器</button>
           <button class="btn" data-goto="log">看日志</button>
           <button class="btn" data-goto="source">换直播源</button>
           <a class="btn" href="/push">经典面板</a>
@@ -235,15 +278,45 @@ section.on{display:block}
     <section id="tab-debug">
       <div class="card">
         <h2>调试状态</h2>
-        <div class="sub">这两项要在电视上改，网页只能看状态</div>
+        <div class="sub">远程调试开关在电视上改；密钥校验在「设置 → 管理台」里可直接切</div>
         <div class="kv">
           <span>远程调试</span><b id="dDebug">—</b>
           <span>密钥校验</span><b id="dToken">—</b>
         </div>
+        <div class="row" style="margin-top:12px">
+          <button class="btn primary" data-goto="settings">去设置</button>
+        </div>
         <div class="hint">
           远程调试：电视 → 设置 → 网页源播放 → 远程控制与日志。<br>
-          密钥校验：电视 → 设置 → 应用 → 管理页需要密钥。
+          密钥校验：设置 → 管理台 → 管理页需要密钥（关掉后同网段直接打开，不用再带 ?t=）。
         </div>
+      </div>
+    </section>
+
+    <section id="tab-settings">
+      <div class="card">
+        <h2>设置</h2>
+        <div class="sub">与电视端设置项一一对应。保存写的是 SharedPreferences，多数项需要重启应用生效</div>
+        <div class="row" style="margin-bottom:12px">
+          <button class="btn primary" id="setSave">保存改动</button>
+          <button class="btn" id="setReload">重新读取</button>
+          <button class="btn" id="setRestart">重启应用</button>
+          <span class="hint" id="setHint" style="margin-top:0">改动 0 项</span>
+        </div>
+        <div class="seg" id="setTabs"></div>
+        <div id="setBody"><div class="hint">读取配置中…</div></div>
+      </div>
+      <div class="card">
+        <h2>高级 · 原始 JSON</h2>
+        <div class="sub">当前 Configs.Partial 全量快照；只提交你写进去的键，留空即不改</div>
+        <div class="row" style="margin-bottom:10px">
+          <button class="btn" id="rawFill">填入当前配置</button>
+          <button class="btn primary" id="rawPush">推送 JSON</button>
+          <button class="btn" id="rawDownload">导出为文件</button>
+          <span class="hint" style="margin-top:0">适合批量改 / 备份</span>
+        </div>
+        <textarea id="rawBox" spellcheck="false" style="min-height:260px;width:100%;background:var(--bg);
+          border:1px solid var(--line);border-radius:12px;padding:12px;font:400 12px/1.55 ui-monospace,Menlo,Consolas,monospace"></textarea>
       </div>
     </section>
 
@@ -330,8 +403,17 @@ section.on{display:block}
   syncThemeBtn();
 
   // ---- 导航 ----
-  var titles = {home:'首页', remote:'遥控', screen:'界面元素', log:'日志', debug:'调试状态', source:'订阅源', epg:'节目单源'};
+  var titles = {home:'首页', settings:'设置', remote:'遥控', screen:'界面元素', log:'日志', debug:'调试状态', source:'订阅源', epg:'节目单源'};
   function go(tab){
+    // 支持 #settings/iptv 这种「页 + 分组」的深链，方便直接分享到某个设置分组
+    if (typeof tab === 'string' && tab.indexOf('/') > 0) {
+      var parts = tab.split('/');
+      var sub = parts[1];
+      tab = parts[0];
+      state.setSub = sub;
+    } else if (titles[tab]) {
+      state.setSub = null;
+    }
     if (!titles[tab]) tab = 'home';
     state.tab = tab;
     document.querySelectorAll('.nav[data-tab]').forEach(function(a){
@@ -342,6 +424,7 @@ section.on{display:block}
     $('pageTitle').textContent = titles[tab];
     if (location.hash !== '#' + tab) history.replaceState(null, '', '#' + tab);
     if (tab === 'log') loadLog();
+    if (tab === 'settings' && !S.cfg) loadSettings();
   }
   document.querySelectorAll('.nav[data-tab]').forEach(function(a){
     a.onclick = function(){ go(a.dataset.tab); };
@@ -512,11 +595,533 @@ section.on{display:block}
       .catch(function(e){ if (e.message !== 'unauthorized') toast('推送失败：' + e.message); });
   };
 
+  // ---- 设置 ----
+  // 与 Configs.kt 的 Partial 字段对齐；值走 /api/configs（GET 全量、POST 只认出现的键）。
+  // t: bool | select | text | secret | textarea | lines | ms | num
+  var SETTINGS = [
+    {id:'app', name:'应用', items:[
+      {k:'appBootLaunch', t:'bool', label:'开机自启', desc:'部分定制 ROM 不支持，开完建议重启验证', restart:1},
+      {k:'appBootLaunchDelaySec', t:'select', label:'开机自启延迟', desc:'收到开机广播后等多久再拉起界面', unit:'秒',
+        opts:[[0,'立即'],[5,'5 秒'],[10,'10 秒'],[15,'15 秒'],[20,'20 秒'],[30,'30 秒'],[45,'45 秒'],[60,'60 秒'],[90,'90 秒']], restart:1},
+      {k:'appStartupScreen', t:'select', label:'打开直接进入', desc:'启动后落到哪个界面', 
+        opts:[['Dashboard','首页'],['Live','直播'],['Channels','频道'],['Favorites','收藏'],['Search','搜索']], restart:1},
+      {k:'appPipEnable', t:'bool', label:'画中画', desc:'退到桌面后继续小窗播放', restart:1}
+    ]},
+    {id:'iptv', name:'直播源', items:[
+      {k:'iptvSourceCacheTime', t:'ms', div:60000, label:'直播源缓存时间', desc:'多久重新拉一次订阅，太短会频繁请求', unit:'分钟',
+        opts:[[15,'15 分钟'],[30,'30 分钟'],[60,'1 小时'],[180,'3 小时'],[360,'6 小时'],[720,'12 小时'],[1440,'24 小时']]},
+      {k:'iptvHybridMode', t:'select', label:'自动添加网页源', desc:'直播源播不了时从频道网页提取链接补线路',
+        opts:[['DISABLE','关闭'],['IPTV_FIRST','直播源优先'],['HYBRID_FIRST','网页源优先']], restart:0},
+      {k:'subscriptionCompatMode', t:'select', label:'订阅兼容模式', desc:'导出给第三方播放器时才需要改',
+        opts:[['STANDARD','标准'],['RELAY','兼容（地址带 .m3u8）'],['RELAY_FULL','全代理（兼容老盒子）']], restart:0},
+      {k:'iptvSimilarChannelMerge', t:'bool', label:'相似频道合并', desc:'同台不同写法合成一项，不删线路'},
+      {k:'iptvChannelLogoProvider', t:'text', label:'频道图标提供', desc:'{name|uppercase} 会被替换成频道名'},
+      {k:'iptvChannelLogoOverride', t:'bool', label:'频道图标覆盖', desc:'用上面的图标地址盖掉源里定义的台标'},
+      {k:'iptvChannelFavoriteEnable', t:'bool', label:'频道收藏', desc:'允许把频道加入收藏'},
+      {k:'iptvChannelFavoriteListVisible', t:'bool', label:'显示收藏列表', desc:'在频道列表顶部单列一块收藏'},
+      {k:'iptvChannelChangeFlip', t:'bool', label:'换台反转', desc:'上下键方向反过来'},
+      {k:'iptvChannelNoSelectEnable', t:'bool', label:'数字选台', desc:'用数字键直接跳台'},
+      {k:'iptvChannelChangeListLoop', t:'bool', label:'换台首尾循环', desc:'最后一个台按下一个回到第一个'},
+      {k:'iptvChannelGroupHiddenList', t:'lines', label:'隐藏分组', desc:'一行一个分组名，整组不显示'},
+      {k:'iptvChannelHiddenList', t:'lines', label:'隐藏频道', desc:'一行一条，支持正则；正则非法时退化为“包含”匹配'},
+      {k:'nodeProxyUrl', t:'text', label:'聚合服务出站代理', desc:'写给内置聚合服务用，留空表示不改服务端配置'}
+    ]},
+    {id:'epg', name:'节目单', items:[
+      {k:'epgEnable', t:'bool', label:'节目单启用', desc:'首次加载可能较慢'},
+      {k:'epgSourceFollowIptv', t:'bool', label:'跟随直播源', desc:'优先用直播源里定义的节目单'},
+      {k:'epgRefreshTimeThreshold', t:'num', label:'刷新时间阈值', desc:'每天几点前不刷新节目单（0-23）', unit:'点', min:0, max:23, step:1}
+    ]},
+    {id:'ui', name:'界面', items:[
+      {k:'uiShowEpgProgrammeProgress', t:'bool', label:'节目进度', desc:'频道底部显示当前节目进度条'},
+      {k:'uiShowEpgProgrammePermanentProgress', t:'bool', label:'常驻节目进度', desc:'播放器底部常显进度条'},
+      {k:'uiShowChannelLogo', t:'bool', label:'台标显示'},
+      {k:'uiShowChannelPreview', t:'bool', label:'频道预览', desc:'选台时旁边出小窗预览'},
+      {k:'uiUseClassicPanelScreen', t:'bool', label:'经典选台界面', desc:'三段式结构：分组 / 频道 / 节目单'},
+      {k:'uiTimeShowMode', t:'select', label:'时间显示',
+        opts:[['HIDDEN','隐藏'],['ALWAYS','常显'],['EVERY_HOUR','整点'],['HALF_HOUR','半点']]},
+      {k:'uiTempChannelScreenShowSec', t:'select', label:'频道信息显示时长', desc:'切台后底部节目信息停留多久', unit:'秒',
+        opts:[[2,'2 秒'],[3,'3 秒'],[5,'5 秒'],[8,'8 秒'],[10,'10 秒']]},
+      {k:'uiScreenAutoCloseDelay', t:'ms', div:1000, label:'超时自动关闭界面', desc:'遥控器停手多久后收起界面，0 表示不收起', unit:'秒',
+        opts:[[0,'不关闭'],[5,'5 秒'],[10,'10 秒'],[15,'15 秒'],[20,'20 秒'],[30,'30 秒'],[60,'60 秒']]},
+      {k:'uiDensityScaleRatio', t:'num', label:'界面整体缩放比例', desc:'0 表示用屏幕自适应值', min:0, max:2, step:0.05},
+      {k:'uiFontScaleRatio', t:'num', label:'界面字体缩放比例', min:0.6, max:2, step:0.05},
+      {k:'uiFocusOptimize', t:'bool', label:'焦点优化', desc:'触摸设备闪退时关掉试试'}
+    ]},
+    {id:'player', name:'播放器', items:[
+      {k:'videoPlayerCore', t:'select', label:'内核', desc:'Media3 认不出裸 ID 地址，本机聚合源建议 IJK',
+        opts:[['MEDIA3','Media3'],['IJK','IjkPlayer']], restart:1},
+      {k:'videoPlayerRenderMode', t:'select', label:'渲染方式',
+        opts:[['SURFACE_VIEW','SurfaceView'],['TEXTURE_VIEW','TextureView']], restart:1},
+      {k:'videoPlayerDisplayMode', t:'select', label:'全局显示模式',
+        opts:[['ORIGINAL','原始'],['FILL','填充'],['CROP','裁剪']]},
+      {k:'videoPlayerLoadTimeout', t:'ms', div:1000, label:'加载超时', desc:'影响超时换源与断线重连', unit:'秒',
+        opts:[[5,'5 秒'],[10,'10 秒'],[15,'15 秒'],[20,'20 秒'],[30,'30 秒']]},
+      {k:'videoPlayerStuckReconnectSec', t:'select', label:'画面卡住自动重连', desc:'多久没出新帧就重载当前线路', unit:'秒',
+        opts:[[0,'关闭'],[3,'3 秒'],[5,'5 秒'],[8,'8 秒'],[10,'10 秒'],[15,'15 秒'],[20,'20 秒'],[30,'30 秒']]},
+      {k:'videoPlayerBlackScreenOnSwitch', t:'bool', label:'换台先黑屏', desc:'新画面出来前不显示上一台残影'},
+      {k:'videoPlayerAudioLoudnessEqualization', t:'bool', label:'音量均衡'},
+      {k:'videoPlayerForceAudioSoftDecode', t:'bool', label:'强制音频软解', desc:'数码爆音/无声时可试'},
+      {k:'videoPlayerStopPreviousMediaItem', t:'bool', label:'停止上一媒体项'},
+      {k:'videoPlayerSkipMultipleFramesOnSameVSync', t:'bool', label:'跳过多帧渲染'},
+      {k:'videoPlayerUserAgent', t:'text', label:'自定义 UA', desc:'留空用内置 okhttp'},
+      {k:'videoPlayerHeaders', t:'textarea', label:'自定义 Headers', desc:'一行一个：Key: Value'},
+      {k:'mediaStreamRules', t:'textarea', label:'流类型规则', desc:'一行一条「类型 正则」，类型取 hls / ts'}
+    ]},
+    {id:'webview', name:'网页源', items:[
+      {k:'webviewCore', t:'select', label:'网页内核', opts:[['SYSTEM','Android（系统 WebView）'],['X5','TBS X5']], restart:1},
+      {k:'webviewReplaceSystem', t:'bool', label:'替换系统 WebView', desc:'用私有目录里的内核 APK 顶替系统那份', restart:1},
+      {k:'webviewLoadTimeoutSec', t:'num', label:'WebView 加载超时', unit:'秒', min:5, max:60, step:1},
+      {k:'webviewLoadingStyle', t:'select', label:'加载风格',
+        opts:[['DEFAULT','默认网页'],['PERCENT','只显示百分比'],['BLACK','只显示黑屏']]},
+      {k:'webviewResolution', t:'select', label:'网页清晰度', desc:'拼进 webview:// 线路的 resolution 参数，画面模糊就调高',
+        opts:[['SUPER','超清'],['HIGH','高清'],['STANDARD','标清'],['SMOOTH','流畅'],['AUTO','自动']], restart:0},
+      {k:'webviewScale', t:'select', label:'网页缩放', desc:'0 表示自适应', unit:'%',
+        opts:[[0,'自适应'],[100,'100%'],[75,'75%'],[50,'50%']]},
+      {k:'webviewUserAgentPreset', t:'select', label:'网页 UA', desc:'部分台只给桌面浏览器出播放器',
+        opts:[['SYSTEM','系统默认'],['WINDOWS','Windows'],['MACOS','macOS'],['IPAD','iPad']]},
+      {k:'webviewLoadImage', t:'bool', label:'加载网页图片', desc:'关掉更快、更省流量'},
+      {k:'webviewLayerAcceleration', t:'select', label:'图层加速', desc:'硬件加速在部分盒子会花屏',
+        opts:[['OFF','关'],['HARDWARE','硬件'],['SOFTWARE','软件']]}
+    ]},
+    {id:'update', name:'更新', items:[
+      {k:'updateAuto', t:'bool', label:'自动更新'},
+      {k:'updateForceRemind', t:'bool', label:'更新强提醒'},
+      {k:'updateReleaseBaseUrl', t:'text', label:'更新源地址', desc:'留空 = 不检查更新；支持目录形式与 releases/latest 直链'},
+      {k:'updateDownloadMirror', t:'bool', label:'下载镜像回退', desc:'github.com 被污染时自动走加速镜像'},
+      {k:'appRepoUrl', t:'text', label:'代码仓库地址', desc:'留空则关于页不显示入口'},
+      {k:'githubProxy', t:'text', label:'GitHub 加速前缀', desc:'留空 = 直连'}
+    ]},
+    {id:'debug', name:'调试', items:[
+      {k:'debugDeveloperMode', t:'bool', label:'开发者模式'},
+      {k:'debugShowFps', t:'bool', label:'显示 FPS', desc:'左上角帧率与柱状图'},
+      {k:'debugShowVideoPlayerMetadata', t:'bool', label:'显示播放器信息', desc:'编码、解码器、采样率等'},
+      {k:'debugShowLayoutGrids', t:'bool', label:'显示布局网格'}
+    ]},
+    {id:'sync', name:'云同步', items:[
+      {k:'cloudSyncAutoPull', t:'bool', label:'自动拉取', desc:'启动时自动拉云端数据并应用'},
+      {k:'cloudSyncProvider', t:'select', label:'服务商',
+        opts:[['GITHUB_GIST','GitHub Gist'],['GITEE_GIST','Gitee 代码片段'],['NETWORK_URL','网络链接'],['LOCAL_FILE','本地文件'],['WEBDAV','WebDAV']]},
+      {k:'cloudSyncGithubGistId', t:'text', label:'Github Gist Id'},
+      {k:'cloudSyncGithubGistToken', t:'secret', label:'Github Gist Token'},
+      {k:'cloudSyncGiteeGistId', t:'text', label:'Gitee 代码片段 Id'},
+      {k:'cloudSyncGiteeGistToken', t:'secret', label:'Gitee 代码片段 Token'},
+      {k:'cloudSyncNetworkUrl', t:'text', label:'网络链接'},
+      {k:'cloudSyncLocalFilePath', t:'text', label:'本地文件路径'},
+      {k:'cloudSyncWebDavUrl', t:'text', label:'WebDAV 地址'},
+      {k:'cloudSyncWebDavUsername', t:'text', label:'WebDAV 用户名'},
+      {k:'cloudSyncWebDavPassword', t:'secret', label:'WebDAV 密码'},
+      {k:'feiyangAllInOneFilePath', t:'text', label:'肥羊 AllInOne 路径'}
+    ]},
+    {id:'theme', name:'主题', items:[], extra:'theme'},
+    {id:'admin', name:'管理台', items:[
+      {k:'__tokenRequired', t:'bool', label:'管理页需要密钥', desc:'关掉后同网段可直接打开管理页与全部接口；这是本机安全开关，不参与云同步。重新打开后要用 ?t=令牌 访问'},
+      {k:'__token', t:'readonly', label:'访问令牌'}
+    ], extra:'admin'}
+  ];
+
   // ---- 令牌 ----
   $('tokenGo').onclick = function(){
     var t = $('tokenInput').value.trim();
     if (!t) return;
     location.href = '/?t=' + encodeURIComponent(t) + (location.hash || '');
+  };
+
+  // ---- 设置：读取 / 渲染 / 保存 ----
+  var S = { cfg:null, guard:null, dirty:{}, tab:'app', src:{iptv:null, epg:null}, curPick:{iptv:null, epg:null}, themes:null };
+
+  function groupById(id){
+    for (var i = 0; i < SETTINGS.length; i++) if (SETTINGS[i].id === id) return SETTINGS[i];
+    return null;
+  }
+  function itemByKey(k){
+    for (var i = 0; i < SETTINGS.length; i++) {
+      var items = SETTINGS[i].items;
+      for (var j = 0; j < items.length; j++) if (items[j].k === k) return items[j];
+    }
+    return null;
+  }
+  function valOf(it){
+    if (it.k === '__tokenRequired') return S.guard ? !!S.guard.tokenRequired : false;
+    if (it.k === '__token') return S.guard ? (S.guard.token || '') : '';
+    var v = S.cfg ? S.cfg[it.k] : undefined;
+    if (v == null) v = '';
+    if (it.t === 'ms') return Math.round((Number(v) || 0) / (it.div || 1000));
+    return v;
+  }
+
+  function rowHtml(it){
+    var v = valOf(it), ctl = '';
+    if (it.t === 'bool') {
+      ctl = '<button class="sw' + (v ? ' on' : '') + '" data-k="' + it.k + '" data-role="bool"></button>';
+    } else if (it.t === 'select' || it.t === 'ms') {
+      ctl = '<select data-k="' + it.k + '" data-role="sel">' + (it.opts || []).map(function(o){
+        var on = String(o[0]) === String(v) ? ' selected' : '';
+        return '<option value="' + o[0] + '"' + on + '>' + esc(o[1]) + '</option>';
+      }).join('') + '</select>';
+    } else if (it.t === 'num') {
+      ctl = '<input type="number" data-k="' + it.k + '" data-role="num" value="' + esc(v) + '"' +
+        (it.min != null ? ' min="' + it.min + '"' : '') + (it.max != null ? ' max="' + it.max + '"' : '') +
+        ' step="' + (it.step || 1) + '">' + (it.unit ? '<span class="tag">' + esc(it.unit) + '</span>' : '');
+    } else if (it.t === 'textarea') {
+      ctl = '<textarea data-k="' + it.k + '" data-role="txt">' + esc(v) + '</textarea>';
+    } else if (it.t === 'lines') {
+      ctl = '<textarea data-k="' + it.k + '" data-role="lines">' + esc((v || []).join('\n')) + '</textarea>';
+    } else if (it.t === 'secret') {
+      ctl = '<input type="password" data-k="' + it.k + '" data-role="txt" value="' + esc(v) + '">' +
+        '<button class="btn" data-role="reveal">显示</button>';
+    } else if (it.t === 'readonly') {
+      ctl = '<input type="text" readonly value="' + esc(v) + '">' +
+        '<button class="btn" data-role="copy" data-copy="' + esc(v) + '">复制</button>';
+    } else {
+      ctl = '<input type="text" data-k="' + it.k + '" data-role="txt" value="' + esc(v) + '">';
+    }
+    return '<div class="setrow" data-row="' + it.k + '">' +
+      '<div class="meta"><b>' + esc(it.label) + '</b>' + (it.desc ? '<small>' + esc(it.desc) + '</small>' : '') +
+      '</div><div class="ctl">' + ctl + '</div></div>';
+  }
+
+  function coerce(it, raw){
+    if (it.t === 'bool') return !!raw;
+    if (it.t === 'lines') {
+      return String(raw).split('\n').map(function(s){ return s.trim(); }).filter(function(s){ return s; });
+    }
+    if (it.t === 'num') return Number(raw);
+    var orig = S.cfg ? S.cfg[it.k] : undefined;
+    if (typeof orig === 'number') {
+      var n = Number(raw);
+      if (!isFinite(n)) n = 0;
+      return it.t === 'ms' ? Math.round(n * (it.div || 1000)) : n;
+    }
+    return String(raw);
+  }
+
+  function markDirty(k, v){
+    S.dirty[k] = v;
+    var row = document.querySelector('[data-row="' + k + '"]');
+    if (row) row.classList.add('changed');
+    var base = S.cfg ? S.cfg[k] : undefined;
+    if (JSON.stringify(base) === JSON.stringify(v)) {
+      delete S.dirty[k];
+      if (row) row.classList.remove('changed');
+    }
+    var n = Object.keys(S.dirty).length;
+    var extra = (S.curPick.iptv ? 1 : 0) + (S.curPick.epg ? 1 : 0) + (S.srcChanged ? 1 : 0);
+    $('setHint').textContent = '改动 ' + (n + extra) + ' 项';
+  }
+
+  function bindRows(root){
+    root.querySelectorAll('[data-role="bool"]').forEach(function(b){
+      b.onclick = function(){
+        var it = itemByKey(b.dataset.k);
+        var on = !b.classList.contains('on');
+        b.classList.toggle('on', on);
+        markDirty(it.k, on);
+      };
+    });
+    root.querySelectorAll('[data-role="sel"],[data-role="num"],[data-role="txt"],[data-role="lines"]').forEach(function(el){
+      var ev = (el.dataset.role === 'sel') ? 'change' : 'input';
+      el.addEventListener(ev, function(){
+        var it = itemByKey(el.dataset.k);
+        if (it) markDirty(it.k, coerce(it, el.value));
+      });
+    });
+    root.querySelectorAll('[data-role="reveal"]').forEach(function(b){
+      b.onclick = function(){
+        var inp = b.parentNode.querySelector('input');
+        if (!inp) return;
+        var hidden = inp.type === 'password';
+        inp.type = hidden ? 'text' : 'password';
+        b.textContent = hidden ? '隐藏' : '显示';
+      };
+    });
+    root.querySelectorAll('[data-role="copy"]').forEach(function(b){
+      b.onclick = function(){
+        var t = b.dataset.copy || '';
+        if (navigator.clipboard) navigator.clipboard.writeText(t);
+        toast(t ? '已复制令牌' : '令牌为空');
+      };
+    });
+  }
+
+  // 直播源 / 节目单源：列表增删改 + 设为当前
+  function srcRowHtml(kind, s, idx){
+    var curK = kind === 'iptv' ? 'iptvSourceCurrent' : 'epgSourceCurrent';
+    var cur = S.cfg ? S.cfg[curK] : null;
+    var isCur = cur && cur.url === s.url && cur.name === s.name;
+    var h = '<div class="srcitem" data-src-idx="' + idx + '">';
+    h += '<div class="hd"><b>' + esc(s.name || '（未命名）') + '</b>';
+    h += isCur ? '<span class="cur">当前</span>' : '<button class="btn" data-role="pick">设为当前</button>';
+    h += '<button class="btn" data-role="del">删除</button></div>';
+    h += '<div class="g2"><input data-f="name" placeholder="名称" value="' + esc(s.name || '') + '">';
+    h += '<input data-f="url" placeholder="链接" value="' + esc(s.url || '') + '"></div>';
+    if (kind === 'iptv') {
+      h += '<div style="margin-top:8px"><textarea data-f="transformJs" placeholder="transformJs（可选，JS 代码）">' +
+        esc(s.transformJs || '') + '</textarea></div>';
+    }
+    h += '</div>';
+    return h;
+  }
+
+  function renderSources(kind){
+    var root = document.getElementById('srcbox-' + kind);
+    if (!root) return;
+    if (!S.src[kind]) S.src[kind] = [];
+    var arr = S.src[kind];
+    var html = arr.map(function(s, i){ return srcRowHtml(kind, s, i); }).join('');
+    html += '<button class="btn primary" data-role="add">＋ 新增' + (kind === 'iptv' ? '直播源' : '节目单源') + '</button>';
+    root.innerHTML = html;
+
+    root.querySelectorAll('.srcitem').forEach(function(card){
+      var idx = +card.dataset.srcIdx;
+      card.querySelectorAll('input,textarea').forEach(function(el){
+        el.addEventListener('input', function(){
+          S.src[kind][idx][el.dataset.f] = el.value;
+          S.srcChanged = true;
+          var n = Object.keys(S.dirty).length + (S.curPick.iptv ? 1 : 0) + (S.curPick.epg ? 1 : 0) + 1;
+          $('setHint').textContent = '改动 ' + n + ' 项';
+          card.querySelector('.hd b').textContent = S.src[kind][idx].name || '（未命名）';
+        });
+      });
+      card.querySelector('[data-role="del"]').onclick = function(){
+        S.src[kind].splice(idx, 1);
+        S.srcChanged = true;
+        renderSources(kind);
+      };
+      var pick = card.querySelector('[data-role="pick"]');
+      if (pick) pick.onclick = function(){
+        var s = S.src[kind][idx];
+        var obj = kind === 'iptv'
+          ? {name: s.name, url: s.url, isLocal: !!s.isLocal, transformJs: s.transformJs || null}
+          : {name: s.name, url: s.url};
+        S.curPick[kind] = obj;
+        S.srcChanged = true;
+        renderSources(kind);
+        toast('保存后切换为当前源');
+      };
+    });
+    root.querySelector('[data-role="add"]').onclick = function(){
+      S.src[kind].push(kind === 'iptv'
+        ? {name:'', url:'', isLocal:false, transformJs:null}
+        : {name:'', url:''});
+      S.srcChanged = true;
+      renderSources(kind);
+    };
+  }
+
+  function renderSettings(){
+    var tabs = SETTINGS.map(function(g){
+      return '<button data-stab="' + g.id + '"' + (g.id === S.tab ? ' class="on"' : '') + '>' + esc(g.name) + '</button>';
+    }).join('');
+    $('setTabs').innerHTML = tabs;
+    $('setTabs').querySelectorAll('[data-stab]').forEach(function(b){
+      b.onclick = function(){ S.tab = b.dataset.stab; renderSettings(); };
+    });
+
+    var g = groupById(S.tab) || SETTINGS[0];
+    var html = '<div class="setgroup on" id="setgroup-' + g.id + '">';
+    html += g.items.map(rowHtml).join('');
+    if (g.id === 'iptv') html += '<div class="hint">直播源列表（增删改、切换当前源）</div><div id="srcbox-iptv"></div>';
+    if (g.id === 'epg') html += '<div class="hint">节目单来源列表</div><div id="srcbox-epg"></div>';
+    if (g.extra === 'theme') {
+      html += '<div class="hint">点选主题后保存，重启应用生效</div>' +
+        '<div class="row" style="margin:8px 0 4px"><button class="btn" data-role="theme-reset">恢复默认主题</button></div>' +
+        '<div id="themebox"></div>';
+    }
+    if (g.extra === 'admin') {
+      html += '<div class="setrow"><div class="meta"><b>重启应用</b><small>改完设置后让改动落地</small></div>' +
+        '<div class="ctl"><button class="btn primary" data-role="restart">立即重启</button></div></div>';
+      html += '<div class="setrow"><div class="meta"><b>上传 APK 安装</b><small>选一个 apk，推给电视后弹安装</small></div>' +
+        '<div class="ctl"><input type="file" id="apkFile" accept=".apk"><button class="btn" data-role="upload">上传</button></div></div>';
+    }
+    html += '</div>';
+    $('setBody').innerHTML = html;
+
+    bindRows($('setBody'));
+    if (g.id === 'iptv') renderSources('iptv');
+    if (g.id === 'epg') renderSources('epg');
+    if (g.extra === 'theme') renderThemes();
+    var tReset = $('setBody').querySelector('[data-role="theme-reset"]');
+    if (tReset) tReset.onclick = function(){
+      if (!confirm('恢复默认主题？')) return;
+      api('/api/theme', {method:'POST', body:{reset:true}}).then(function(){
+        toast('已恢复默认主题，重启应用生效');
+        S.themes = null;
+        return loadSettings();
+      }).catch(function(e){ toast('操作失败：' + e.message); });
+    };
+    var rs = $('setBody').querySelector('[data-role="restart"]');
+    if (rs) rs.onclick = function(){ doRestart(); };
+    var up = $('setBody').querySelector('[data-role="upload"]');
+    if (up) up.onclick = uploadApk;
+
+    Object.keys(S.dirty).forEach(function(k){
+      var row = document.querySelector('[data-row="' + k + '"]');
+      if (row) row.classList.add('changed');
+    });
+    Object.keys(S.dirty).forEach(function(k){
+      var it = itemByKey(k), row = document.querySelector('[data-row="' + k + '"]');
+      if (!it || !row) return;
+      if (it.t === 'bool') row.querySelector('.sw').classList.toggle('on', !!S.dirty[k]);
+      else {
+        var el = row.querySelector('select,input,textarea');
+        if (el) {
+          var v = S.dirty[k];
+          if (it.t === 'ms') v = Math.round(Number(v) / (it.div || 1000));
+          if (it.t === 'lines') v = (v || []).join('\n');
+          if (el.type === 'checkbox') el.checked = !!v; else el.value = v;
+        }
+      }
+    });
+  }
+
+  // 主题：内置主题表带 base64 缩略图，直接铺图选
+  function renderThemes(){
+    var box = document.getElementById('themebox');
+    if (!box) return;
+    if (!S.themes) {
+      box.innerHTML = '<div class="hint">读取主题列表中…</div>';
+      apiJson('/api/themes').then(function(d){ S.themes = d; renderThemes(); })
+        .catch(function(e){ box.innerHTML = '<div class="hint">读取失败：' + esc(e.message) + '</div>'; });
+      return;
+    }
+    var cur = (S.dirty.themeAppCurrent !== undefined) ? S.dirty.themeAppCurrent : S.themes.current;
+    var html = '';
+    (S.themes.groups || []).forEach(function(g){
+      html += '<div class="hint" style="margin:14px 0 8px">' + esc(g.name) +
+        (g.description ? '　' + esc(g.description) : '') + '</div><div class="theme-grid">';
+      (g.list || []).forEach(function(t){
+        var on = cur && cur.name === t.name;
+        var bg = t.background || '';
+        var isColor = bg.charAt(0) === '#';
+        html += '<button class="theme' + (on ? ' on' : '') + '" data-tname="' + esc(t.name) + '">' +
+          (isColor ? '<div class="thumb" style="background:' + esc(bg) + '"></div>'
+                   : '<img src="data:image/png;base64,' + esc(bg) + '" alt="">') +
+          '<span>' + esc(t.name) + '</span></button>';
+      });
+      html += '</div>';
+    });
+    box.innerHTML = html;
+    box.querySelectorAll('[data-tname]').forEach(function(b){
+      b.onclick = function(){
+        var picked = null;
+        (S.themes.groups || []).forEach(function(g){
+          (g.list || []).forEach(function(x){ if (x.name === b.dataset.tname) picked = x; });
+        });
+        if (!picked) return;
+        var obj = {name:picked.name, background:picked.background, texture:picked.texture, textureAlpha:picked.textureAlpha};
+        markDirty('themeAppCurrent', obj);
+        renderThemes();
+        toast('已选「' + picked.name + '」，保存后重启生效');
+      };
+    });
+  }
+
+  function loadSettings(){
+    // 老版本没有 /api/admin-guard，取不到就退回首页 info 里的状态，设置列表照常显示
+    var guardReq = apiJson('/api/admin-guard').catch(function(){
+      return {tokenRequired: state.info ? !!state.info.tokenRequired : true, token:''};
+    });
+    return Promise.all([apiJson('/api/configs'), guardReq]).then(function(res){
+      S.cfg = res[0] || {};
+      S.guard = res[1] || {tokenRequired:true, token:''};
+      S.dirty = {};
+      S.curPick = {iptv:null, epg:null};
+      S.srcChanged = false;
+      S.src.iptv = ((S.cfg.iptvSourceList || {}).value || []).map(function(s){
+        return {name:s.name||'', url:s.url||'', isLocal:!!s.isLocal, transformJs:s.transformJs||''};
+      });
+      S.src.epg = ((S.cfg.epgSourceList || {}).value || []).map(function(s){
+        return {name:s.name||'', url:s.url||''};
+      });
+      $('setHint').textContent = '改动 0 项';
+      if (state.setSub && groupById(state.setSub)) { S.tab = state.setSub; state.setSub = null; }
+      renderSettings();
+      $('rawBox').value = JSON.stringify(S.cfg, null, 2);
+    }).catch(function(e){
+      if (e.message !== 'unauthorized') $('setBody').innerHTML = '<div class="hint">读取失败：' + esc(e.message) + '</div>';
+    });
+  }
+
+  function collectPayload(){
+    var payload = {}, guardVal = null, n = 0;
+    Object.keys(S.dirty).forEach(function(k){
+      if (k === '__tokenRequired') { guardVal = S.dirty[k]; n++; return; }
+      payload[k] = S.dirty[k];
+      n++;
+    });
+    if (S.srcChanged) {
+      payload.iptvSourceList = {value: S.src.iptv.map(function(s){
+        return {name:s.name, url:s.url, isLocal:!!s.isLocal, transformJs:(s.transformJs || null)};
+      })};
+      payload.epgSourceList = {value: S.src.epg.map(function(s){ return {name:s.name, url:s.url}; })};
+      n++;
+      if (S.curPick.iptv) { payload.iptvSourceCurrent = S.curPick.iptv; n++; }
+      if (S.curPick.epg) { payload.epgSourceCurrent = S.curPick.epg; n++; }
+    }
+    return {payload:payload, guard:guardVal, count:n};
+  }
+
+  function saveSettings(){
+    var c = collectPayload();
+    if (c.count === 0) { toast('没有改动'); return; }
+    var jobs = [];
+    if (Object.keys(c.payload).length) {
+      jobs.push(api('/api/configs', {method:'POST', body:c.payload}).then(function(r){ return r.json(); }));
+    }
+    if (c.guard !== null) {
+      jobs.push(api('/api/admin-guard', {method:'POST', body:{tokenRequired:c.guard}}).then(function(r){ return r.json(); }));
+    }
+    $('setSave').disabled = true;
+    Promise.all(jobs).then(function(){
+      toast('已保存 ' + c.count + ' 项' + (c.guard !== null ? '（免密钥开关立即生效）' : '') + '，多数设置需重启应用');
+      return loadSettings();
+    }).catch(function(e){
+      if (e.message !== 'unauthorized') toast('保存失败：' + e.message);
+    }).then(function(){ $('setSave').disabled = false; });
+  }
+
+  function doRestart(){
+    if (!confirm('重启应用？电视上正在播的频道会中断。')) return;
+    api('/api/app/restart', {method:'POST'}).then(function(){
+      toast('已发出重启指令，约 1 秒后重新拉起');
+    }).catch(function(e){ toast('重启失败：' + e.message); });
+  }
+
+  function uploadApk(){
+    var f = ($('apkFile') || {}).files;
+    if (!f || !f.length) { toast('先选一个 apk'); return; }
+    var fd = new FormData();
+    fd.append('file', f[0]);
+    toast('上传中，约需十几秒…');
+    fetch('/api/upload/apk', {method:'POST', body:fd, credentials:'same-origin'}).then(function(r){
+      toast(r.ok ? '已上传，电视上会弹安装' : '上传失败 HTTP ' + r.status);
+    }).catch(function(e){ toast('上传失败：' + e.message); });
+  }
+
+  $('setSave').onclick = saveSettings;
+  $('setReload').onclick = function(){ loadSettings(); toast('已重新读取'); };
+  $('setRestart').onclick = doRestart;
+  $('rawFill').onclick = function(){
+    if (!S.cfg) { toast('先读取配置'); return; }
+    $('rawBox').value = JSON.stringify(S.cfg, null, 2);
+  };
+  $('rawPush').onclick = function(){
+    var txt = $('rawBox').value.trim();
+    if (!txt) { toast('先填 JSON'); return; }
+    var obj;
+    try { obj = JSON.parse(txt); } catch (e) { toast('JSON 解析失败：' + e.message); return; }
+    api('/api/configs', {method:'POST', body:obj}).then(function(r){ return r.json(); })
+      .then(function(){ toast('已推送，重启应用后生效'); return loadSettings(); })
+      .catch(function(e){ if (e.message !== 'unauthorized') toast('推送失败：' + e.message); });
+  };
+  $('rawDownload').onclick = function(){
+    if (!S.cfg) { toast('先读取配置'); return; }
+    var blob = new Blob([JSON.stringify(S.cfg, null, 2)], {type:'application/json'});
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'mytv-configs.json';
+    a.click();
+    setTimeout(function(){ URL.revokeObjectURL(a.href); }, 3000);
   };
 
   // ---- 启动 ----
