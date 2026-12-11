@@ -60,6 +60,24 @@ fun SettingsWebViewCoreScreen(
     var downloadMessage by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
 
+    // 内核信息不要在组合阶段去问 WebViewUpgrade：它的静态方法会去碰 WebViewFactory，
+    // WebView 还没初始化时会抛，异常顺着 draw 阶段冒出来直接把进程干掉（v1.0.12 实测崩溃）。
+    // 统一在这里读一次，读失败就当作拿不到。
+    var systemKernel by remember { mutableStateOf("") }
+    var inUseKernel by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) {
+        systemKernel = runCatching {
+            val name = WebViewUpgradeManager.systemPackageName()
+            val version = WebViewUpgradeManager.systemVersion()
+            listOf(name, version).filter { it.isNotBlank() }.joinToString(" ")
+        }.getOrDefault("")
+        inUseKernel = runCatching {
+            val name = WebViewUpgradeManager.upgradedPackageName()
+            val version = WebViewUpgradeManager.upgradedVersion()
+            if (version.isBlank()) "" else listOf(name, version).filter { it.isNotBlank() }.joinToString(" ")
+        }.getOrDefault("")
+    }
+
     SettingsCategoryScreen(
         modifier = modifier,
         header = { Text("设置 / 播放器 / 网页源播放") },
@@ -188,20 +206,17 @@ fun SettingsWebViewCoreScreen(
         }
 
         item {
-            val systemVersion = WebViewUpgradeManager.systemVersion()
-            val inUseVersion = WebViewUpgradeManager.upgradedVersion()
-            val usingUpgraded = inUseVersion.isNotBlank() && settingsViewModel.webviewReplaceSystem
+            val usingUpgraded = inUseKernel.isNotBlank() && settingsViewModel.webviewReplaceSystem
 
             SettingsListItem(
                 headlineContent = "当前内核",
                 supportingContent = if (usingUpgraded) {
-                    "正在用 ${WebViewUpgradeManager.upgradedPackageName()} $inUseVersion" +
-                            "（系统自带 $systemVersion）"
+                    "正在用 $inUseKernel（系统自带 ${systemKernel.ifBlank { "未知" }}）"
                 } else {
-                    "系统自带 ${WebViewUpgradeManager.systemPackageName()} " +
-                            "$systemVersion；下载内核并开启替换后重启应用才生效"
+                    "系统自带 ${systemKernel.ifBlank { "未知" }}；" +
+                            "下载内核并开启替换后重启应用才生效"
                 },
-                trailingContent = if (usingUpgraded) inUseVersion else "系统",
+                trailingContent = if (usingUpgraded) "已替换" else "系统",
             )
         }
 
