@@ -194,7 +194,11 @@ object X5CoreManager {
             runCatching {
                 QbSdk.initX5Environment(app, object : QbSdk.PreInitCallback {
                     override fun onCoreInitFinished() {
-                        log.d("内核初始化结束")
+                        log.d("内核初始化结束，开始下载")
+                        // initX5Environment 是异步的，返回时内核初始化还没结束。
+                        // 在它后面立刻调 startDownload 会被初始化流程吞掉，一点动静都没有
+                        // （实测表现：进度永远 0%，连 TbsListener 都不回调）。所以在这里起下载。
+                        startDownloadIfNeeded(app, "初始化完成")
                     }
 
                     override fun onViewInitFinished(loaded: Boolean) {
@@ -213,16 +217,45 @@ object X5CoreManager {
                     }
                 })
 
-                // 本地没有内核时 initX5Environment 只会起一个后台任务，
-                // 这里显式点一次下载，走同一个下载队列。
-                if (runCatching { QbSdk.getTbsVersion(app) }.getOrDefault(0) == 0) {
-                    TbsDownloader.startDownload(app)
-                }
+                // 兜底：个别 ROM 上 onCoreInitFinished 不一定回调，3 秒后还没动静就自己催一次。
+                // 两次都是幂等的 —— TBS 内部对同一份内核只保留一个下载任务。
+                main.postDelayed({ startDownloadIfNeeded(app, "兜底重试") }, 3_000L)
+
+                // 再没动静就直说，别让用户盯着 0% 干等
+                main.postDelayed({
+                    if (phase == Phase.DOWNLOADING && progress == 0) {
+                        message = "20 秒没有任何进度：内置 TBS SDK 是 2017 年的 4.3.x，" +
+                                "腾讯可能已停止为这个版本下发内核，点「停止下载」后可以再试一次"
+                    }
+                }, 20_000L)
             }.onFailure {
                 log.e("启动 X5 下载失败", it)
                 phase = Phase.FAILED
                 message = "启动下载失败：${it.message ?: it.javaClass.simpleName}"
             }
+        }
+    }
+
+    /** 真正触发一次内核下载；已装内核或用户中途关掉时不再重复触发 */
+    private fun startDownloadIfNeeded(app: Context, from: String) {
+        if (phase != Phase.DOWNLOADING) return
+
+        val version = runCatching { QbSdk.getTbsVersion(app) }.getOrDefault(0)
+        if (version > 0) {
+            markReady(app)
+            return
+        }
+
+        runCatching {
+            // 电视盒子多走网线，TBS 会把这种网络判成「非 WiFi」而拒绝下载，每次触发前都放开
+            QbSdk.setDownloadWithoutWifi(true)
+            TbsDownloader.startDownload(app)
+        }.onSuccess {
+            log.i("已触发下载（$from）")
+        }.onFailure {
+            log.e("触发下载失败（$from）", it)
+            phase = Phase.FAILED
+            message = "触发下载失败：${it.message ?: it.javaClass.simpleName}"
         }
     }
 

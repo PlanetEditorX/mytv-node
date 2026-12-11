@@ -106,7 +106,10 @@ fun SettingsWebViewCoreScreen(
                 },
                 supportingContent = when (phase) {
                     X5CoreManager.Phase.IDLE -> "从腾讯服务器下载，装到应用私有目录，不写系统分区"
-                    X5CoreManager.Phase.DOWNLOADING -> "已下载 $progressValue%，请勿退出"
+                    // 卡在 0% 时把诊断信息显示出来，别让用户对着 0% 干等
+                    X5CoreManager.Phase.DOWNLOADING ->
+                        if (progressValue == 0 && message.isNotBlank()) message
+                        else "已下载 $progressValue%，请勿退出"
                     X5CoreManager.Phase.INSTALLING -> "正在解压安装，请稍候"
                     X5CoreManager.Phase.READY -> "内核可用，可随时清掉重装"
                     X5CoreManager.Phase.FAILED -> message.ifBlank { "上次下载没有成功" }
