@@ -52,6 +52,12 @@
 
         <activity android:name=".CrashHandlerActivity" />
 
+        <!-- 腾讯官方 TBS 调试页：走调试通道安装内核，绕开应用内下载被判空列表的问题 -->
+        <activity
+            android:name=".TbsDebuggingActivity"
+            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|keyboardHidden"
+            android:screenOrientation="sensorLandscape" />
+
         <receiver
             android:name=".BootReceiver"
             android:directBootAware="true"

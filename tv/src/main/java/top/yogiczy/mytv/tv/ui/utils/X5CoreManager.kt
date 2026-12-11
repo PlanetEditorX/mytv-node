@@ -171,6 +171,26 @@ object X5CoreManager {
     }
 
     /**
+     * 为腾讯官方调试页做初始化：只把 TBS SDK 的 JS bridge 挂到 X5 WebView 上，
+     * 不调用 startDownload —— 后者在这台盒子上会被服务端判成不下发内核（-124）。
+     * 真正的内核下载交给调试页里的「安装线上内核」按钮，走的是另一条服务端通道。
+     */
+    fun initForDebug(context: Context) {
+        val app = context.applicationContext
+        bindListener()
+        runCatching {
+            QbSdk.initX5Environment(app, object : QbSdk.PreInitCallback {
+                override fun onCoreInitFinished() = Unit
+                override fun onViewInitFinished(loaded: Boolean) {
+                    if (loaded) main.post { markReady(app) }
+                }
+            })
+        }.onFailure {
+            log.e("调试页初始化 TBS 失败", it)
+        }
+    }
+
+    /**
      * 下载并安装 X5 内核。
      *
      * 调用点必须在主线程（TBS 要求），这里统一 post 到主线程执行，

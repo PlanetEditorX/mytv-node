@@ -1,6 +1,7 @@
 package top.yogiczy.mytv.tv.ui.screen.settings.subcategories
 
 import android.content.Context
+import android.content.Intent
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -18,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Switch
 import androidx.tv.material3.Text
+import top.yogiczy.mytv.tv.TbsDebuggingActivity
 import top.yogiczy.mytv.tv.ui.screen.settings.SettingsViewModel
 import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsCategoryScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsListItem
@@ -165,6 +167,23 @@ fun SettingsWebViewCoreScreen(
                     onSelect = { X5CoreManager.stop() },
                 )
             }
+        }
+
+        item {
+            SettingsListItem(
+                headlineContent = "通过调试页安装 X5 内核",
+                supportingContent = if (x5Version > 0) {
+                    "打开腾讯官方调试页，可重装或换内核版本；装完重启应用生效"
+                } else {
+                    "应用内下载拿不到内核时走这条：进腾讯调试页点「安装线上内核」，装完重启"
+                },
+                trailingContent = "备用通道",
+                onSelect = {
+                    runCatching {
+                        context.startActivity(Intent(context, TbsDebuggingActivity::class.java))
+                    }
+                },
+            )
         }
 
         if (x5Version > 0) {
