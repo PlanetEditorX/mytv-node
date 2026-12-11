@@ -12,6 +12,7 @@ import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsCategoryScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsListItem
 import top.yogiczy.mytv.tv.ui.screen.settings.settingsVM
 import top.yogiczy.mytv.tv.ui.theme.MyTvTheme
+import top.yogiczy.mytv.tv.ui.utils.Configs
 import java.text.DecimalFormat
 
 @Composable
@@ -123,6 +124,21 @@ fun SettingsUiScreen(
                 },
                 onSelect = toUiScreenAutoCloseDelayScreen,
                 link = true,
+            )
+        }
+
+        item {
+            val sec = settingsViewModel.uiTempChannelScreenShowSec
+            val options = Configs.tempChannelScreenShowSecOptions
+
+            SettingsListItem(
+                headlineContent = "频道信息显示时长",
+                supportingContent = "切台后底部节目信息停留多久；网页源首帧慢，可调长",
+                trailingContent = "${sec}秒",
+                onSelect = {
+                    val idx = options.indexOf(sec).coerceAtLeast(0)
+                    settingsViewModel.uiTempChannelScreenShowSec = options[(idx + 1) % options.size]
+                },
             )
         }
 

@@ -156,7 +156,10 @@ fun MainContent(
                             height = height,
                         ),
                     )
-                    mainContentState.isTempChannelScreenVisible = false
+                    // 这里原来还有一行 `isTempChannelScreenVisible = false`：页面上报分辨率时
+                    // 直接把信息条关掉。那是「网页自带控件盖住信息条」时期留下的补丁，全屏修复后
+                    // 已无必要，反而让网页线路的信息条变成「约 1 秒就消失」（2 秒定时器被抢跑）。
+                    // 现在统一由 scheduleHideTempChannelScreen() 按时长设置收起。
                 },
                 onPlaybackFailed = { mainContentState.onCurrentLineFailed() },
             )

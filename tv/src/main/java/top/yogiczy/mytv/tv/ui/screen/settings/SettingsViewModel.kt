@@ -425,6 +425,15 @@ class SettingsViewModel : ViewModel() {
             afterSetWhenCloudSyncAutoPull()
         }
 
+    private var _uiTempChannelScreenShowSec by mutableIntStateOf(3)
+    var uiTempChannelScreenShowSec: Int
+        get() = _uiTempChannelScreenShowSec
+        set(value) {
+            _uiTempChannelScreenShowSec = value
+            Configs.uiTempChannelScreenShowSec = value
+            afterSetWhenCloudSyncAutoPull()
+        }
+
     private var _updateAuto by mutableStateOf(false)
     var updateAuto: Boolean
         get() = _updateAuto
@@ -858,6 +867,7 @@ class SettingsViewModel : ViewModel() {
         _uiTimeShowMode = Configs.uiTimeShowMode
         _uiFocusOptimize = Configs.uiFocusOptimize
         _uiScreenAutoCloseDelay = Configs.uiScreenAutoCloseDelay
+        _uiTempChannelScreenShowSec = Configs.uiTempChannelScreenShowSec
         _updateAuto = Configs.updateAuto
         _updateForceRemind = Configs.updateForceRemind
         _updateReleaseBaseUrl = Configs.updateReleaseBaseUrl

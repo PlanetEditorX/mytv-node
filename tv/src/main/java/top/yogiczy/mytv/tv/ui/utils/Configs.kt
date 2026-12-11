@@ -187,6 +187,9 @@ object Configs {
         /** 自动关闭界面延时 */
         UI_SCREEN_AUTO_CLOSE_DELAY,
 
+        /** 频道信息条（切台时那层临时界面）显示时长，单位秒 */
+        UI_TEMP_CHANNEL_SCREEN_SHOW_SEC,
+
         /** ==================== 更新 ==================== */
         /** 自动更新（启动检测到新版本后自动下载安装） */
         UPDATE_AUTO,
@@ -648,6 +651,17 @@ object Configs {
         get() =
             SP.getLong(KEY.UI_SCREEN_AUTO_CLOSE_DELAY.name, Constants.UI_SCREEN_AUTO_CLOSE_DELAY)
         set(value) = SP.putLong(KEY.UI_SCREEN_AUTO_CLOSE_DELAY.name, value)
+
+    /**
+     * 频道信息条（切台时那层临时界面）显示时长，单位秒。
+     *
+     * 原是写死的 `Constants.UI_TEMP_CHANNEL_SCREEN_SHOW_DURATION`（2 秒）。网页源线路第一帧
+     * 通常要 1 秒以上才出来，2 秒常常「刚出画面就没了」，所以改成可选并默认 3 秒。
+     */
+    var uiTempChannelScreenShowSec: Int
+        get() = SP.getInt(KEY.UI_TEMP_CHANNEL_SCREEN_SHOW_SEC.name, 3)
+            .coerceIn(1, 30)
+        set(value) = SP.putInt(KEY.UI_TEMP_CHANNEL_SCREEN_SHOW_SEC.name, value.coerceIn(1, 30))
 
     /** ==================== 更新 ==================== */
     /** 自动更新：启动检查到新版本后自动下载并安装（仍需系统确认安装权限） */
@@ -1119,6 +1133,9 @@ object Configs {
     /** 网页缩放可选值，0 = 自适应 */
     val webviewScaleOptions = listOf(0, 100, 75, 50)
 
+    /** 频道信息条显示时长可选值（秒） */
+    val tempChannelScreenShowSecOptions = listOf(2, 3, 5)
+
     enum class VideoPlayerCore(val value: Int, val label: String) {        /** Media3 */
         MEDIA3(0, "Media3"),
 
@@ -1194,6 +1211,7 @@ object Configs {
             uiTimeShowMode = uiTimeShowMode,
             uiFocusOptimize = uiFocusOptimize,
             uiScreenAutoCloseDelay = uiScreenAutoCloseDelay,
+            uiTempChannelScreenShowSec = uiTempChannelScreenShowSec,
             updateAuto = updateAuto,
             updateForceRemind = updateForceRemind,
             updateReleaseBaseUrl = updateReleaseBaseUrl,
@@ -1287,6 +1305,7 @@ object Configs {
         configs.uiTimeShowMode?.let { uiTimeShowMode = it }
         configs.uiFocusOptimize?.let { uiFocusOptimize = it }
         configs.uiScreenAutoCloseDelay?.let { uiScreenAutoCloseDelay = it }
+        configs.uiTempChannelScreenShowSec?.let { uiTempChannelScreenShowSec = it }
         configs.updateAuto?.let { updateAuto = it }
         configs.updateForceRemind?.let { updateForceRemind = it }
         configs.updateReleaseBaseUrl?.let { updateReleaseBaseUrl = it }
@@ -1377,6 +1396,7 @@ object Configs {
         val uiTimeShowMode: UiTimeShowMode? = null,
         val uiFocusOptimize: Boolean? = null,
         val uiScreenAutoCloseDelay: Long? = null,
+        val uiTempChannelScreenShowSec: Int? = null,
         val updateAuto: Boolean? = null,
         val updateForceRemind: Boolean? = null,
         val updateReleaseBaseUrl: String? = null,

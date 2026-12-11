@@ -27,7 +27,6 @@ import top.yogiczy.mytv.core.data.entities.epg.EpgProgramme
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgrammeReserve
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgrammeReserveList
 import top.yogiczy.mytv.core.data.utils.ChannelUtil
-import top.yogiczy.mytv.core.data.utils.Constants
 import top.yogiczy.mytv.core.data.utils.Loggable
 import top.yogiczy.mytv.core.util.utils.urlHost
 import top.yogiczy.mytv.tv.ui.material.Snackbar
@@ -76,9 +75,18 @@ class MainContentState(
         _tempChannelScreenHideJob = coroutineScope.launch {
             val name = _currentChannel.name
             val lineIdx = _currentChannelLineIdx
-            delay(Constants.UI_TEMP_CHANNEL_SCREEN_SHOW_DURATION)
+            // 时长走设置（默认 3 秒）：原来写死 Constants.UI_TEMP_CHANNEL_SCREEN_SHOW_DURATION=2s，
+            // 网页源首帧常常 1 秒多才出来，2 秒等于刚看到节目名就没了。
+            val showSec = settingsViewModel.uiTempChannelScreenShowSec.coerceAtLeast(1)
+            // 留一条日志：信息条什么时候该收、什么时候真收，用 logcat 时间差就能校准，
+            // 不用靠抓 UI（网页播放时 uiautomator 一次要好几秒，量不出 1s/3s 的差别）。
+            log.d("信息条：$name（线路${lineIdx + 1}）${showSec}s 后收起")
+            delay(showSec * 1000L)
             if (name == _currentChannel.name && lineIdx == _currentChannelLineIdx) {
                 _isTempChannelScreenVisible = false
+                log.d("信息条：已收起（$name）")
+            } else {
+                log.d("信息条：跳过收起（已切到 ${_currentChannel.name}）")
             }
         }
     }
