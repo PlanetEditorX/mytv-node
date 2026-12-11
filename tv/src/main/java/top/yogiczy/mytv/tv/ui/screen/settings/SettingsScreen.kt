@@ -54,6 +54,7 @@ import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsVideoPlayerC
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsVideoPlayerDisplayModeScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsVideoPlayerLoadTimeoutScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsVideoPlayerRenderModeScreen
+import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsWebViewCoreScreen
 import top.yogiczy.mytv.tv.ui.utils.navigateSingleTop
 
 object SettingsScreen {
@@ -215,6 +216,9 @@ fun SettingsScreen(
                         },
                         toVideoPlayerLoadTimeoutScreen = {
                             navController.navigateSingleTop(SettingsSubCategories.VIDEO_PLAYER_LOAD_TIMEOUT.name)
+                        },
+                        toWebViewCoreScreen = {
+                            navController.navigateSingleTop(SettingsSubCategories.WEBVIEW_CORE.name)
                         },
                         onBackPressed = { navController.navigateUp() },
                     )
@@ -446,6 +450,12 @@ fun SettingsScreen(
                             settingsViewModel.videoPlayerDisplayMode = it
                             navController.navigateUp()
                         },
+                        onBackPressed = { navController.navigateUp() },
+                    )
+                }
+
+                composable(SettingsSubCategories.WEBVIEW_CORE.name) {
+                    SettingsWebViewCoreScreen(
                         onBackPressed = { navController.navigateUp() },
                     )
                 }

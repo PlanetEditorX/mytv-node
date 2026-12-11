@@ -26,16 +26,12 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import com.tencent.smtt.export.external.interfaces.WebResourceResponse
-import com.tencent.smtt.sdk.QbSdk
 import com.tencent.smtt.sdk.WebView
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import top.yogiczy.mytv.core.data.utils.Globals
 import top.yogiczy.mytv.core.data.utils.Logger
 import top.yogiczy.mytv.tv.ui.material.Visibility
+import top.yogiczy.mytv.tv.ui.utils.X5CoreManager
 import top.yogiczy.mytv.tv.ui.screensold.webview.components.WebViewPlaceholder
 import java.io.ByteArrayInputStream
-import java.io.File
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -49,126 +45,126 @@ fun WebViewScreen(
     var placeholderVisible by remember { mutableStateOf(true) }
 
     val context = LocalContext.current
-    var isCoreReplaced by remember { mutableStateOf(false) }
+    // 装了 X5 就直接用，没装就走系统 WebView。
+    // 内核是不是可用要先问一次 TBS（已装但没加载时它自己也不知道），所以是异步的；
+    // 判断完成前只显示「正在打开网页源」，避免先建一个系统 WebView 再拆掉重来。
+    var useX5 by remember { mutableStateOf(false) }
+    var coreChecked by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        isCoreReplaced = WebViewManager.isCoreReplaced()
-
-        if (!isCoreReplaced) {
-            WebViewManager.replaceCore(context)
-            isCoreReplaced = WebViewManager.isCoreReplaced()
+        X5CoreManager.prepare(context) { ready ->
+            useX5 = ready
+            coreChecked = true
         }
     }
 
-    Visibility({ isCoreReplaced }) {
-        Box(modifier = modifier.fillMaxSize()) {
-            if (WebViewManager.existTbsX5()) {
-                AndroidView(
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .fillMaxHeight()
-                        .background(Color.Black),
-                    factory = {
-                        X5WebView(it).apply {
-                            webViewClient = X5WebviewClient(
-                                onPageStarted = { placeholderVisible = true },
-                                onPageFinished = { placeholderVisible = false },
-                            )
+    Box(modifier = modifier.fillMaxSize()) {
+        if (useX5 && coreChecked) {
+            AndroidView(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .fillMaxHeight()
+                    .background(Color.Black),
+                factory = {
+                    X5WebView(it).apply {
+                        webViewClient = X5WebviewClient(
+                            onPageStarted = { placeholderVisible = true },
+                            onPageFinished = { placeholderVisible = false },
+                        )
 
-                            setBackgroundColor(Color.Black.toArgb())
-                            layoutParams = ViewGroup.LayoutParams(
-                                ViewGroup.LayoutParams.MATCH_PARENT,
-                                ViewGroup.LayoutParams.MATCH_PARENT,
-                            )
+                        setBackgroundColor(Color.Black.toArgb())
+                        layoutParams = ViewGroup.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                        )
 
-                            settings.javaScriptEnabled = true
-                            settings.useWideViewPort = true
-                            settings.loadWithOverviewMode = true
-                            settings.domStorageEnabled = true
-                            settings.cacheMode = WebSettings.LOAD_CACHE_ELSE_NETWORK
-                            settings.loadsImagesAutomatically = false
-                            settings.blockNetworkImage = true
-                            settings.userAgentString =
-                                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36 Edg/126.0.0.0"
-                            settings.cacheMode = WebSettings.LOAD_DEFAULT
-                            settings.javaScriptCanOpenWindowsAutomatically = true
-                            settings.setSupportZoom(false)
-                            settings.displayZoomControls = false
-                            settings.builtInZoomControls = false
-                            settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-                            settings.mediaPlaybackRequiresUserGesture = false
+                        settings.javaScriptEnabled = true
+                        settings.useWideViewPort = true
+                        settings.loadWithOverviewMode = true
+                        settings.domStorageEnabled = true
+                        settings.cacheMode = WebSettings.LOAD_CACHE_ELSE_NETWORK
+                        settings.loadsImagesAutomatically = false
+                        settings.blockNetworkImage = true
+                        settings.userAgentString =
+                            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36 Edg/126.0.0.0"
+                        settings.cacheMode = WebSettings.LOAD_DEFAULT
+                        settings.javaScriptCanOpenWindowsAutomatically = true
+                        settings.setSupportZoom(false)
+                        settings.displayZoomControls = false
+                        settings.builtInZoomControls = false
+                        settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                        settings.mediaPlaybackRequiresUserGesture = false
 
-                            isHorizontalScrollBarEnabled = false
-                            isVerticalScrollBarEnabled = false
-                            isClickable = false
-                            isFocusable = false
-                            isFocusableInTouchMode = false
+                        isHorizontalScrollBarEnabled = false
+                        isVerticalScrollBarEnabled = false
+                        isClickable = false
+                        isFocusable = false
+                        isFocusableInTouchMode = false
 
-                            addJavascriptInterface(
-                                WebViewInterface(
-                                    onVideoResolutionChanged = onVideoResolutionChanged,
-                                    onPlaybackFailed = onPlaybackFailed,
-                                ), "Android"
-                            )
-                        }
-                    },
-                    update = { it.loadUrl(url) },
-                )
-            } else {
-                AndroidView(
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .fillMaxHeight()
-                        .background(Color.Black),
-                    factory = {
-                        SystemWebView(it).apply {
-                            webViewClient = SystemWebviewClient(
-                                onPageStarted = { placeholderVisible = true },
-                                onPageFinished = { placeholderVisible = false },
-                            )
+                        addJavascriptInterface(
+                            WebViewInterface(
+                                onVideoResolutionChanged = onVideoResolutionChanged,
+                                onPlaybackFailed = onPlaybackFailed,
+                            ), "Android"
+                        )
+                    }
+                },
+                update = { it.loadUrl(url) },
+            )
+        } else if (coreChecked) {
+            AndroidView(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .fillMaxHeight()
+                    .background(Color.Black),
+                factory = {
+                    SystemWebView(it).apply {
+                        webViewClient = SystemWebviewClient(
+                            onPageStarted = { placeholderVisible = true },
+                            onPageFinished = { placeholderVisible = false },
+                        )
 
-                            setBackgroundColor(Color.Black.toArgb())
-                            layoutParams = ViewGroup.LayoutParams(
-                                ViewGroup.LayoutParams.MATCH_PARENT,
-                                ViewGroup.LayoutParams.MATCH_PARENT,
-                            )
+                        setBackgroundColor(Color.Black.toArgb())
+                        layoutParams = ViewGroup.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                        )
 
-                            settings.javaScriptEnabled = true
-                            settings.useWideViewPort = true
-                            settings.loadWithOverviewMode = true
-                            settings.domStorageEnabled = true
-                            settings.cacheMode = WebSettings.LOAD_CACHE_ELSE_NETWORK
-                            settings.loadsImagesAutomatically = false
-                            settings.blockNetworkImage = true
-                            settings.userAgentString =
-                                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36 Edg/126.0.0.0"
-                            settings.cacheMode = WebSettings.LOAD_DEFAULT
-                            settings.javaScriptCanOpenWindowsAutomatically = true
-                            settings.setSupportZoom(false)
-                            settings.displayZoomControls = false
-                            settings.builtInZoomControls = false
-                            settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-                            settings.mediaPlaybackRequiresUserGesture = false
+                        settings.javaScriptEnabled = true
+                        settings.useWideViewPort = true
+                        settings.loadWithOverviewMode = true
+                        settings.domStorageEnabled = true
+                        settings.cacheMode = WebSettings.LOAD_CACHE_ELSE_NETWORK
+                        settings.loadsImagesAutomatically = false
+                        settings.blockNetworkImage = true
+                        settings.userAgentString =
+                            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36 Edg/126.0.0.0"
+                        settings.cacheMode = WebSettings.LOAD_DEFAULT
+                        settings.javaScriptCanOpenWindowsAutomatically = true
+                        settings.setSupportZoom(false)
+                        settings.displayZoomControls = false
+                        settings.builtInZoomControls = false
+                        settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                        settings.mediaPlaybackRequiresUserGesture = false
 
-                            isHorizontalScrollBarEnabled = false
-                            isVerticalScrollBarEnabled = false
-                            isClickable = false
-                            isFocusable = false
-                            isFocusableInTouchMode = false
+                        isHorizontalScrollBarEnabled = false
+                        isVerticalScrollBarEnabled = false
+                        isClickable = false
+                        isFocusable = false
+                        isFocusableInTouchMode = false
 
-                            addJavascriptInterface(
-                                WebViewInterface(
-                                    onVideoResolutionChanged = onVideoResolutionChanged,
-                                    onPlaybackFailed = onPlaybackFailed,
-                                ), "Android"
-                            )
-                        }
-                    },
-                    update = { it.loadUrl(url) },
-                )
-            }
-
-            Visibility({ placeholderVisible }) { WebViewPlaceholder() }
+                        addJavascriptInterface(
+                            WebViewInterface(
+                                onVideoResolutionChanged = onVideoResolutionChanged,
+                                onPlaybackFailed = onPlaybackFailed,
+                            ), "Android"
+                        )
+                    }
+                },
+                update = { it.loadUrl(url) },
+            )
         }
+
+        Visibility({ placeholderVisible || !coreChecked }) { WebViewPlaceholder() }
     }
 }
 
@@ -276,7 +272,6 @@ private class WebViewInterface(
 object WebViewManager {
 
     private val log = Logger.create("WebViewManager")
-    private var coreHasReplaced = false
 
     val requestBlocking = """
             // 央视网
@@ -713,35 +708,4 @@ setTimeout(() => {
 }, 25000)
         """.trimIndent()
 
-    fun existTbsX5(): Boolean {
-        val tbsX5File = File(Globals.nativeLibraryDir, "libtbs.libmttwebview.so.so")
-        return tbsX5File.exists()
-    }
-
-    fun isCoreReplaced() = coreHasReplaced
-
-    suspend fun replaceCore(context: Context) = withContext(Dispatchers.IO) {
-        log.d("Starting core replacement process")
-
-        if (coreHasReplaced) {
-            log.d("Core has already been replaced, skipping replacement")
-            return@withContext
-        }
-        coreHasReplaced = true
-
-        if (!existTbsX5()) {
-            log.e("TBS core file not found. Aborting core replacement.")
-            return@withContext
-        }
-
-        if (QbSdk.canLoadX5(context)) {
-            log.d("X5 core is already loaded. No replacement needed.")
-            return@withContext
-        }
-
-        log.w("X5 core is not loaded. Attempting to preinstall TBS.")
-
-        val ok = QbSdk.preinstallStaticTbs(context)
-        log.d("TBS core preinstallation initiated: $ok")
-    }
 }

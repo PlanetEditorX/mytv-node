@@ -3,8 +3,10 @@ package top.yogiczy.mytv.tv.ui.screen.settings.categories
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.tv.material3.Switch
 import androidx.tv.material3.Text
@@ -15,6 +17,7 @@ import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsCategoryScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsListItem
 import top.yogiczy.mytv.tv.ui.screen.settings.settingsVM
 import top.yogiczy.mytv.tv.ui.theme.MyTvTheme
+import top.yogiczy.mytv.tv.ui.utils.X5CoreManager
 
 @Composable
 fun SettingsVideoPlayerScreen(
@@ -24,8 +27,13 @@ fun SettingsVideoPlayerScreen(
     toVideoPlayerRenderModeScreen: () -> Unit = {},
     toVideoPlayerDisplayModeScreen: () -> Unit = {},
     toVideoPlayerLoadTimeoutScreen: () -> Unit = {},
+    toWebViewCoreScreen: () -> Unit = {},
     onBackPressed: () -> Unit = {},
 ) {
+    val context = LocalContext.current
+    // 网页内核状态要现问一次，否则首次进来看不到是不是已经装过
+    LaunchedEffect(Unit) { X5CoreManager.refresh(context) }
+
     SettingsCategoryScreen(
         modifier = modifier,
         header = { Text("设置 / 播放器") },
@@ -104,6 +112,17 @@ fun SettingsVideoPlayerScreen(
                 supportingContent = "影响超时换源、断线重连",
                 trailingContent = settingsViewModel.videoPlayerLoadTimeout.humanizeMs(),
                 onSelect = toVideoPlayerLoadTimeoutScreen,
+                link = true,
+            )
+        }
+
+        item {
+            SettingsListItem(
+                headlineContent = "网页内核",
+                supportingContent = "网页源播放用的 WebView，系统版本太老时需手动装 X5",
+                trailingContent = if (X5CoreManager.installedVersion > 0) "X5 ${X5CoreManager.installedVersion}"
+                else "系统",
+                onSelect = toWebViewCoreScreen,
                 link = true,
             )
         }
