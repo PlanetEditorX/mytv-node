@@ -25,7 +25,11 @@ import java.util.concurrent.TimeUnit
  *
  * 三个硬约束：
  * 1. 必须在 Application.onCreate 里、**任何 WebView 实例化之前** 调用，晚一步就无效；
- * 2. 只对调用它的进程生效（本应用主进程；node-service 是独立进程，不建 WebView 不受影响）；
+ * 2. **只能在主进程调用**。库本身不支持多进程，而 Application.onCreate 每个进程都会跑：
+ *    `:node` 进程（node-service）如果也去替换，它会在自己的进程里加载 bromite 的
+ *    libwebviewchromium.so，和 node 运行时抢地址空间 → SIGSEGV（实测 tombstone：
+ *    name tvnode.app:node，fault addr 0x1，pc 落在 libwebviewchromium.so）。
+ *    所以 applyEarly 里必须挡掉非主进程；
  * 3. release 开了 R8，反射会被裁掉且**静默回退系统内核**，proguard-rules.pro 里必须有
  *    `-keep class com.norman.webviewup.lib.** { *; }`。
  */
@@ -87,10 +91,29 @@ object WebViewUpgradeManager {
     fun isApplied(): Boolean = runCatching { WebViewUpgrade.isCompleted() }.getOrDefault(false)
 
     /**
+     * 当前进程名。`/proc/self/cmdline` 最准；读不到再退回 manifest 里声明的 processName。
+     * （不能用 Application.getProcessName()，那是 API 28 才有，本项目 minSdk 23。）
+     */
+    private fun currentProcessName(context: Context): String = runCatching {
+        File("/proc/self/cmdline").readText().substringBefore('\u0000').trim().ifEmpty {
+            context.applicationInfo.processName ?: context.packageName
+        }
+    }.getOrDefault(context.applicationInfo.processName ?: context.packageName)
+
+    /** 只有主进程能做替换，见类注释第 2 条 */
+    fun isMainProcess(context: Context): Boolean =
+        currentProcessName(context) == context.packageName
+
+    /**
      * 启动时调用：私有目录里有内核、且用户开着开关，就在任何 WebView 创建之前把它挂上去。
      * 必须放在 Application.onCreate 的最前面。
      */
     fun applyEarly(context: Context) {
+        // 挡在开关判断之前：非主进程连日志都不要多写，:node 进程每次启动都会走到这里
+        if (!isMainProcess(context)) {
+            log.d("非主进程（${currentProcessName(context)}），跳过内核替换")
+            return
+        }
         if (!Configs.webviewReplaceSystem) return
         if (!hasApk(context)) {
             log.d("已开启替换但私有目录没有内核 APK，跳过")
