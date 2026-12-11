@@ -165,6 +165,7 @@ section.on{display:block}
       <div class="group">数据</div>
       <a class="nav" data-tab="source">订阅源</a>
       <a class="nav" data-tab="epg">节目单源</a>
+      <a class="nav" data-tab="alias">频道别名</a>
       <a class="nav" href="/push">经典面板</a>
     </nav>
   </aside>
@@ -344,6 +345,30 @@ section.on{display:block}
         <button class="btn primary" id="epgPush">推送</button>
       </div>
     </section>
+    <section id="tab-alias">
+      <div class="card">
+        <h2>频道别名</h2>
+        <div class="sub">把「CCTV1高清」「CCTV-1 HD」这类同义写法归到同一个标准名；也是「相似频道合并」的依据。自定义表与内置表叠加生效，同名时自定义优先。</div>
+        <div class="kv">
+          <span>内置表</span><b id="aliasBuiltin">—</b>
+          <span>自定义表</span><b id="aliasCustom">—</b>
+          <span>后缀清理</span><b id="aliasSuffix">—</b>
+        </div>
+        <div class="hint" id="aliasHint">正在读取…</div>
+        <div class="field">
+          <label>自定义映射（JSON：键 = 标准名，值 = 别名数组）</label>
+          <textarea id="aliasText" spellcheck="false" style="min-height:280px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px"
+            placeholder='{"CCTV1": ["CCTV-1 综合", "CCTV1综合"], "__suffix": ["-高清", "-HD"]}'></textarea>
+        </div>
+        <div class="hint" id="aliasCount">—</div>
+        <div class="row">
+          <button class="btn primary" id="aliasSave">保存</button>
+          <button class="btn" id="aliasSeed">用内置表初始化</button>
+          <button class="btn" id="aliasClear">清空自定义</button>
+          <button class="btn" id="aliasReload">重新读取</button>
+        </div>
+      </div>
+    </section>
   </main>
 </div>
 
@@ -373,6 +398,11 @@ section.on{display:block}
   function api(path, opts){
     opts = opts || {};
     opts.credentials = 'same-origin';
+    // 需要密钥时地址栏带 ?t=，后续接口也得带着，否则 401
+    var TOKEN = new URLSearchParams(location.search).get('t');
+    if (TOKEN && path.indexOf('t=') < 0) {
+      path += (path.indexOf('?') < 0 ? '?' : '&') + 't=' + encodeURIComponent(TOKEN);
+    }
     if (opts.body && typeof opts.body !== 'string') {
       opts.headers = {'Content-Type':'application/json'};
       opts.body = JSON.stringify(opts.body);
@@ -403,7 +433,7 @@ section.on{display:block}
   syncThemeBtn();
 
   // ---- 导航 ----
-  var titles = {home:'首页', settings:'设置', remote:'遥控', screen:'界面元素', log:'日志', debug:'调试状态', source:'订阅源', epg:'节目单源'};
+  var titles = {home:'首页', settings:'设置', remote:'遥控', screen:'界面元素', log:'日志', debug:'调试状态', source:'订阅源', epg:'节目单源', alias:'频道别名'};
   function go(tab){
     // 支持 #settings/iptv 这种「页 + 分组」的深链，方便直接分享到某个设置分组
     if (typeof tab === 'string' && tab.indexOf('/') > 0) {
@@ -424,6 +454,7 @@ section.on{display:block}
     $('pageTitle').textContent = titles[tab];
     if (location.hash !== '#' + tab) history.replaceState(null, '', '#' + tab);
     if (tab === 'log') loadLog();
+    if (tab === 'alias') loadAlias();
     if (tab === 'settings') {
       if (!S.cfg) {
         loadSettings();
@@ -1135,6 +1166,75 @@ section.on{display:block}
     a.download = 'mytv-configs.json';
     a.click();
     setTimeout(function(){ URL.revokeObjectURL(a.href); }, 3000);
+  };
+
+  // ---- 频道别名 ----
+  function countAlias(text){
+    if (!text || !text.trim()) return '当前为空（只用内置表）';
+    try {
+      var o = JSON.parse(text);
+      var keys = Object.keys(o).filter(function(k){ return k !== '__suffix'; });
+      var n = 0;
+      keys.forEach(function(k){ if (Array.isArray(o[k])) n += o[k].length; });
+      var suf = Array.isArray(o['__suffix']) ? o['__suffix'].length : 0;
+      return '当前文本：' + keys.length + ' 个频道 / ' + n + ' 个别名 / ' + suf + ' 条后缀规则';
+    } catch (e) {
+      return 'JSON 解析失败：' + e.message;
+    }
+  }
+  function loadAlias(){
+    return apiJson('/api/channel-alias/status').then(function(d){
+      state.alias = d;
+      $('aliasBuiltin').textContent = d.builtinChannels + ' 个频道 / ' + d.builtinAliases + ' 个别名';
+      $('aliasCustom').innerHTML = d.hasCustomFile
+        ? (d.customChannels + ' 个频道 / ' + d.customAliases + ' 个别名')
+        : '<span class="badge off">未自定义</span>';
+      $('aliasSuffix').textContent = '自定义 ' + d.customSuffixes + ' 条 · 内置 ' + d.builtinSuffixes + ' 条';
+      $('aliasText').value = d.customText || '';
+      $('aliasHint').innerHTML = d.hasCustomFile
+        ? '自定义表已存在（' + d.customChannels + ' 个频道）。编辑后点保存即覆盖整份文件，内置表不受影响。'
+        : '这里是空的：从来没写过自定义别名，频道归并全靠内置表那 ' + d.builtinAliases + ' 条，所以设置页显示「共0个频道，0个别名」很正常。想加自己的映射，点「用内置表初始化」，改完保存。';
+      $('aliasCount').textContent = countAlias($('aliasText').value);
+    }).catch(function(e){ if (e.message !== 'unauthorized') toast('读取别名表失败：' + e.message); });
+  }
+  $('aliasText').oninput = function(){ $('aliasCount').textContent = countAlias(this.value); };
+  $('aliasReload').onclick = function(){ loadAlias().then(function(){ toast('已重新读取'); }); };
+  $('aliasSeed').onclick = function(){
+    api('/api/channel-alias/builtin').then(function(r){ return r.text(); }).then(function(txt){
+      $('aliasText').value = txt;
+      $('aliasCount').textContent = countAlias(txt);
+      toast('已填入内置表，改完记得保存');
+    }).catch(function(e){ if (e.message !== 'unauthorized') toast('读取内置表失败：' + e.message); });
+  };
+  $('aliasClear').onclick = function(){
+    if (!confirm('清空自定义别名表？内置表不受影响，保存后回到「只用内置表」的状态。')) return;
+    $('aliasText').value = '';
+    $('aliasCount').textContent = countAlias('');
+    $('aliasSave').onclick();
+  };
+  $('aliasSave').onclick = function(){
+    var text = $('aliasText').value.trim();
+    if (text) {
+      try {
+        var o = JSON.parse(text);
+        if (!o || typeof o !== 'object' || Array.isArray(o)) throw new Error('顶层必须是对象');
+        Object.keys(o).forEach(function(k){
+          if (!Array.isArray(o[k])) throw new Error('「' + k + '」的值必须是字符串数组');
+          o[k].forEach(function(v){ if (typeof v !== 'string') throw new Error('「' + k + '」里有非字符串项'); });
+        });
+      } catch (e) {
+        toast('JSON 有问题：' + e.message);
+        return;
+      }
+    } else if (!confirm('内容为空，保存等于清空自定义表，继续？')) {
+      return;
+    }
+    api('/api/channel-alias', { method:'POST', headers:{'Content-Type':'text/plain'}, body:text })
+      .then(function(){
+        toast(text ? '已保存，重启应用后整份列表按新别名重算' : '已清空自定义表');
+        loadAlias();
+      })
+      .catch(function(e){ if (e.message !== 'unauthorized') toast('保存失败：' + e.message); });
   };
 
   // ---- 启动 ----

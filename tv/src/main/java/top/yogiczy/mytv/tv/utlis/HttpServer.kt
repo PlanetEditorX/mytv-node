@@ -156,6 +156,15 @@ object HttpServer : Loggable("HttpServer") {
                     handleUpdateChannelAlias(request, response)
                 }
 
+                // 老接口只返裸文本（旧 Vue 面板在用，不能改），统计与空表判断单开一路
+                server.getGuarded("/api/channel-alias/status") { _, response ->
+                    handleChannelAliasStatus(response)
+                }
+
+                server.getGuarded("/api/channel-alias/builtin") { _, response ->
+                    handleChannelAliasBuiltin(response)
+                }
+
                 server.getGuarded("/api/configs") { _, response ->
                     handleConfigsGet(response)
                 }
@@ -575,13 +584,56 @@ object HttpServer : Loggable("HttpServer") {
     ) {
         val alias = request.getBody<StringBody>().get()
 
-        ChannelAlias.aliasFile.writeText(alias)
+        // 空内容 = 清空自定义表，直接删文件，回到「只用内置表」的状态
+        if (alias.isBlank()) {
+            runCatching { ChannelAlias.aliasFile.delete() }
+        } else {
+            ChannelAlias.aliasFile.writeText(alias)
+        }
         runBlocking {
+            // 不 refresh 的话内存里还是旧的映射，必须刷新才生效
+            ChannelAlias.refresh()
             IptvRepository.clearAllCache()
             EpgRepository.clearAllCache()
         }
 
         responseSuccess(response)
+    }
+
+    /** 内置表与自定义表的规模统计：设置页只统计自定义表，容易让人以为别名丢了 */
+    private fun handleChannelAliasStatus(response: AsyncHttpServerResponse) {
+        val customText = runCatching { ChannelAlias.aliasFile.readText() }.getOrElse { "" }
+        val custom = runCatching {
+            Globals.json.decodeFromString<Map<String, List<String>>>(customText)
+        }.getOrElse { emptyMap() }
+        val builtin = ChannelAlias.builtinAlias
+
+        // __suffix 是后缀清理表，不是频道，单独计数
+        fun channelCount(map: Map<String, List<String>>) = map.count { it.key != "__suffix" }
+        fun aliasCount(map: Map<String, List<String>>) =
+            map.filterKeys { it != "__suffix" }.values.sumOf { it.size }
+
+        wrapResponse(response).apply {
+            setContentType("application/json")
+            send(
+                JSONObject().apply {
+                    put("customText", customText)
+                    put("hasCustomFile", ChannelAlias.aliasFile.exists())
+                    put("customChannels", channelCount(custom))
+                    put("customAliases", aliasCount(custom))
+                    put("builtinChannels", channelCount(builtin))
+                    put("builtinAliases", aliasCount(builtin))
+                    put("customSuffixes", (custom["__suffix"] ?: emptyList()).size)
+                    put("builtinSuffixes", (builtin["__suffix"] ?: emptyList()).size)
+                }.toString()
+            )
+        }
+    }
+
+    private fun handleChannelAliasBuiltin(response: AsyncHttpServerResponse) {
+        wrapResponse(response).apply {
+            send(ChannelAlias.builtinJsonText())
+        }
     }
 
     private fun handleConfigsGet(response: AsyncHttpServerResponse) {
