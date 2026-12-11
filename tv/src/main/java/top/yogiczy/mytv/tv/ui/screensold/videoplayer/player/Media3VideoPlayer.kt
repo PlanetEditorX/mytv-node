@@ -351,6 +351,11 @@ class Media3VideoPlayer(
 
                         triggerCurrentPosition(if (livePosition > 0) livePosition else videoPlayer.currentPosition)
                         checkStuck()
+                        // 音量均衡：开关一变或音频会话换了，这里顺手重建效果器
+                        AudioLoudnessEqualizer.sync(
+                            videoPlayer.audioSessionId,
+                            Configs.videoPlayerAudioLoudnessEqualization,
+                        )
                         delay(500)
                     }
                 }
@@ -572,6 +577,7 @@ class Media3VideoPlayer(
         videoPlayer.removeAnalyticsListener(metadataListener)
         videoPlayer.removeAnalyticsListener(eventLogger)
         videoPlayer.removeAnalyticsListener(frameListener)
+        AudioLoudnessEqualizer.release()
         videoPlayer.stop()
         videoPlayer.release()
         super.release()

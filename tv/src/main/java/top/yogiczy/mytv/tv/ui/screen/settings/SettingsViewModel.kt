@@ -566,6 +566,15 @@ class SettingsViewModel : ViewModel() {
             afterSetWhenCloudSyncAutoPull()
         }
 
+    private var _videoPlayerAudioLoudnessEqualization by mutableStateOf(false)
+    var videoPlayerAudioLoudnessEqualization: Boolean
+        get() = _videoPlayerAudioLoudnessEqualization
+        set(value) {
+            _videoPlayerAudioLoudnessEqualization = value
+            Configs.videoPlayerAudioLoudnessEqualization = value
+            afterSetWhenCloudSyncAutoPull()
+        }
+
     private var _webviewCore by mutableStateOf(Configs.WebviewCore.SYSTEM)
     var webviewCore: Configs.WebviewCore
         get() = _webviewCore
@@ -847,6 +856,7 @@ class SettingsViewModel : ViewModel() {
         _videoPlayerLoadTimeout = Configs.videoPlayerLoadTimeout
         _videoPlayerStuckReconnectSec = Configs.videoPlayerStuckReconnectSec
         _videoPlayerBlackScreenOnSwitch = Configs.videoPlayerBlackScreenOnSwitch
+        _videoPlayerAudioLoudnessEqualization = Configs.videoPlayerAudioLoudnessEqualization
         _webviewCore = Configs.webviewCore
         _webviewLoadTimeoutSec = Configs.webviewLoadTimeoutSec
         _webviewLoadingStyle = Configs.webviewLoadingStyle

@@ -228,6 +228,9 @@ object Configs {
         /** 播放器 换台时先黑屏 */
         VIDEO_PLAYER_BLACK_SCREEN_ON_SWITCH,
 
+        /** 播放器 音量均衡 */
+        VIDEO_PLAYER_AUDIO_LOUDNESS_EQUALIZATION,
+
         /** 网页内核（系统 WebView / TBS X5） */
         WEBVIEW_CORE,
 
@@ -789,6 +792,11 @@ object Configs {
         get() = SP.getBoolean(KEY.VIDEO_PLAYER_BLACK_SCREEN_ON_SWITCH.name, true)
         set(value) = SP.putBoolean(KEY.VIDEO_PLAYER_BLACK_SCREEN_ON_SWITCH.name, value)
 
+    /** 播放器 音量均衡：各台响度差得大，开着由播放器自己拉平 */
+    var videoPlayerAudioLoudnessEqualization: Boolean
+        get() = SP.getBoolean(KEY.VIDEO_PLAYER_AUDIO_LOUDNESS_EQUALIZATION.name, false)
+        set(value) = SP.putBoolean(KEY.VIDEO_PLAYER_AUDIO_LOUDNESS_EQUALIZATION.name, value)
+
     /** 播放器 显示模式 */
     var videoPlayerDisplayMode: VideoPlayerDisplayMode
         get() = VideoPlayerDisplayMode.fromValue(
@@ -1157,6 +1165,7 @@ object Configs {
             videoPlayerLoadTimeout = videoPlayerLoadTimeout,
             videoPlayerStuckReconnectSec = videoPlayerStuckReconnectSec,
             videoPlayerBlackScreenOnSwitch = videoPlayerBlackScreenOnSwitch,
+            videoPlayerAudioLoudnessEqualization = videoPlayerAudioLoudnessEqualization,
             webviewCore = webviewCore,
             webviewLoadTimeoutSec = webviewLoadTimeoutSec,
             webviewLoadingStyle = webviewLoadingStyle,
@@ -1247,6 +1256,7 @@ object Configs {
         configs.videoPlayerLoadTimeout?.let { videoPlayerLoadTimeout = it }
         configs.videoPlayerStuckReconnectSec?.let { videoPlayerStuckReconnectSec = it }
         configs.videoPlayerBlackScreenOnSwitch?.let { videoPlayerBlackScreenOnSwitch = it }
+        configs.videoPlayerAudioLoudnessEqualization?.let { videoPlayerAudioLoudnessEqualization = it }
         configs.webviewCore?.let { webviewCore = it }
         configs.webviewLoadTimeoutSec?.let { webviewLoadTimeoutSec = it }
         configs.webviewLoadingStyle?.let { webviewLoadingStyle = it }
@@ -1334,6 +1344,7 @@ object Configs {
         val videoPlayerLoadTimeout: Long? = null,
         val videoPlayerStuckReconnectSec: Int? = null,
         val videoPlayerBlackScreenOnSwitch: Boolean? = null,
+        val videoPlayerAudioLoudnessEqualization: Boolean? = null,
         val webviewCore: WebviewCore? = null,
         val webviewLoadTimeoutSec: Int? = null,
         val webviewLoadingStyle: WebviewLoadingStyle? = null,

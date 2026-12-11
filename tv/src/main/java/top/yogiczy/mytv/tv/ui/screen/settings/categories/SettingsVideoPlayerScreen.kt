@@ -75,6 +75,20 @@ fun SettingsVideoPlayerScreen(
 
         item {
             SettingsListItem(
+                headlineContent = "音量均衡",
+                supportingContent = "拉平各台忽大忽小的响度，不用切一个台调一次音量",
+                trailingContent = {
+                    Switch(settingsViewModel.videoPlayerAudioLoudnessEqualization, null)
+                },
+                onSelect = {
+                    settingsViewModel.videoPlayerAudioLoudnessEqualization =
+                        !settingsViewModel.videoPlayerAudioLoudnessEqualization
+                },
+            )
+        }
+
+        item {
+            SettingsListItem(
                 headlineContent = "强制音频软解",
                 trailingContent = {
                     Switch(settingsViewModel.videoPlayerForceAudioSoftDecode, null)

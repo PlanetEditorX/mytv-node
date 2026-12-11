@@ -147,6 +147,7 @@ class IjkVideoPlayer(
         player.setOnPreparedListener(null)
         player.setOnVideoSizeChangedListener(null)
         player.setOnErrorListener(null)
+        AudioLoudnessEqualizer.release()
         player.stop()
         player.release()
         cacheSurfaceTexture?.release()
@@ -241,6 +242,12 @@ class IjkVideoPlayer(
             while (true) {
                 triggerIsPlayingChanged(player.isPlaying)
                 triggerCurrentPosition(player.currentPosition)
+                // 音量均衡：IJK 的音频会话要等音频轨起来才有值，放在轮询里同步。
+                // getAudioSessionId 是 native 的，拿不到时会抛，别让它把轮询协程带走。
+                AudioLoudnessEqualizer.sync(
+                    runCatching { player.audioSessionId }.getOrDefault(0),
+                    Configs.videoPlayerAudioLoudnessEqualization,
+                )
                 delay(500)
             }
         }
