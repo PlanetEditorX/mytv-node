@@ -54,6 +54,7 @@ import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsVideoPlayerC
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsVideoPlayerDisplayModeScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsVideoPlayerLoadTimeoutScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsVideoPlayerRenderModeScreen
+import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsVideoPlayerStuckReconnectScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsWebViewCoreScreen
 import top.yogiczy.mytv.tv.ui.utils.navigateSingleTop
 
@@ -216,6 +217,9 @@ fun SettingsScreen(
                         },
                         toVideoPlayerLoadTimeoutScreen = {
                             navController.navigateSingleTop(SettingsSubCategories.VIDEO_PLAYER_LOAD_TIMEOUT.name)
+                        },
+                        toVideoPlayerStuckReconnectScreen = {
+                            navController.navigateSingleTop(SettingsSubCategories.VIDEO_PLAYER_STUCK_RECONNECT.name)
                         },
                         toWebViewCoreScreen = {
                             navController.navigateSingleTop(SettingsSubCategories.WEBVIEW_CORE.name)
@@ -448,6 +452,17 @@ fun SettingsScreen(
                         displayModeProvider = { settingsViewModel.videoPlayerDisplayMode },
                         onDisplayModeChanged = {
                             settingsViewModel.videoPlayerDisplayMode = it
+                            navController.navigateUp()
+                        },
+                        onBackPressed = { navController.navigateUp() },
+                    )
+                }
+
+                composable(SettingsSubCategories.VIDEO_PLAYER_STUCK_RECONNECT.name) {
+                    SettingsVideoPlayerStuckReconnectScreen(
+                        secondsProvider = { settingsViewModel.videoPlayerStuckReconnectSec },
+                        onSecondsChanged = {
+                            settingsViewModel.videoPlayerStuckReconnectSec = it
                             navController.navigateUp()
                         },
                         onBackPressed = { navController.navigateUp() },

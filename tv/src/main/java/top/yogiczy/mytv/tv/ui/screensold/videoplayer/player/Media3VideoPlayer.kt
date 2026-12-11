@@ -59,6 +59,29 @@ class Media3VideoPlayer(
     private val contentTypeAttempts = mutableMapOf<Int, Boolean>()
     private var updatePositionJob: Job? = null
 
+    /** 最后一次渲染出新帧的时间（elapsedRealtime），0 = 还没收到过帧回调 */
+    private var lastFrameAt = 0L
+
+    /** 本次卡住已经触发过重连，避免同一个卡死状态反复重连 */
+    private var stuckTriggered = false
+
+    /**
+     * 按「有没有渲染出新帧」判断画面是否卡住。
+     *
+     * 不能只看播放位置：直播流的 position 是按墙钟算的，画面定住了它照样在涨，
+     * 卡死之后播放器自己完全无感。这里用每帧一次的回调做心跳。
+     */
+    private val frameListener = object : AnalyticsListener {
+        override fun onVideoFrameProcessingOffset(
+            eventTime: AnalyticsListener.EventTime,
+            totalProcessingOffsetUs: Long,
+            frameCount: Int,
+        ) {
+            lastFrameAt = android.os.SystemClock.elapsedRealtime()
+            stuckTriggered = false
+        }
+    }
+
     private val onCuesListeners = mutableListOf<(ImmutableList<Cue>) -> Unit>()
 
     private fun triggerCues(cues: ImmutableList<Cue>) {
@@ -112,6 +135,7 @@ class Media3VideoPlayer(
         videoPlayer.addListener(playerListener)
         videoPlayer.addAnalyticsListener(metadataListener)
         videoPlayer.addAnalyticsListener(eventLogger)
+        videoPlayer.addAnalyticsListener(frameListener)
 
         surfaceView?.let { setVideoSurfaceView(it) }
         textureView?.let { setVideoTextureView(it) }
@@ -318,12 +342,15 @@ class Media3VideoPlayer(
                 triggerDuration(videoPlayer.duration)
 
                 updatePositionJob?.cancel()
+                lastFrameAt = android.os.SystemClock.elapsedRealtime()
+                stuckTriggered = false
                 updatePositionJob = coroutineScope.launch {
                     while (true) {
                         val livePosition =
                             System.currentTimeMillis() - videoPlayer.currentLiveOffset
 
                         triggerCurrentPosition(if (livePosition > 0) livePosition else videoPlayer.currentPosition)
+                        checkStuck()
                         delay(500)
                     }
                 }
@@ -341,6 +368,10 @@ class Media3VideoPlayer(
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             triggerIsPlayingChanged(isPlaying)
+        }
+
+        override fun onRenderedFirstFrame() {
+            triggerFirstFrame()
         }
 
         override fun onTracksChanged(tracks: Tracks) {
@@ -507,11 +538,32 @@ class Media3VideoPlayer(
 
     private val eventLogger = EventLogger()
 
+    /**
+     * 画面定住检测。
+     *
+     * 三个前提才判定：配置开着重连、当前确实在播（不是用户暂停）、且已经收到过帧回调。
+     * 没收到过帧回调的情况（纯音频台、或该解码路径不回调）一律不判，宁可漏也不误踢。
+     */
+    private fun checkStuck() {
+        val stuckSec = Configs.videoPlayerStuckReconnectSec
+        if (stuckSec <= 0 || stuckTriggered) return
+        if (!videoPlayer.isPlaying) return
+        if (lastFrameAt <= 0L) return
+
+        val silentMs = android.os.SystemClock.elapsedRealtime() - lastFrameAt
+        if (silentMs > stuckSec * 1000L) {
+            stuckTriggered = true
+            android.util.Log.w("Media3VideoPlayer", "画面已 ${silentMs}ms 没有新帧，重连当前线路")
+            triggerInterrupt()
+        }
+    }
+
     override fun initialize() {
         super.initialize()
         videoPlayer.addListener(playerListener)
         videoPlayer.addAnalyticsListener(metadataListener)
         videoPlayer.addAnalyticsListener(eventLogger)
+        videoPlayer.addAnalyticsListener(frameListener)
     }
 
     override fun release() {
@@ -519,6 +571,7 @@ class Media3VideoPlayer(
         videoPlayer.removeListener(playerListener)
         videoPlayer.removeAnalyticsListener(metadataListener)
         videoPlayer.removeAnalyticsListener(eventLogger)
+        videoPlayer.removeAnalyticsListener(frameListener)
         videoPlayer.stop()
         videoPlayer.release()
         super.release()

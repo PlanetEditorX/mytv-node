@@ -81,6 +81,12 @@ fun VideoPlayerScreen(
                 },
             )
         }
+
+        // 换台遮黑：SurfaceView 的 surface 在窗口下层，上一层黑 View 能盖住它，
+        // 等首帧回调到了再撤（VideoPlayerState 里有 1.5s 兜底）。
+        if (Configs.videoPlayerBlackScreenOnSwitch && state.isSwitching) {
+            Box(modifier = Modifier.fillMaxSize().background(Color.Black))
+        }
     }
 
     VideoPlayerScreenCover(

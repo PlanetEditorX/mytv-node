@@ -548,6 +548,24 @@ class SettingsViewModel : ViewModel() {
             afterSetWhenCloudSyncAutoPull()
         }
 
+    private var _videoPlayerStuckReconnectSec by mutableStateOf(0)
+    var videoPlayerStuckReconnectSec: Int
+        get() = _videoPlayerStuckReconnectSec
+        set(value) {
+            _videoPlayerStuckReconnectSec = value
+            Configs.videoPlayerStuckReconnectSec = value
+            afterSetWhenCloudSyncAutoPull()
+        }
+
+    private var _videoPlayerBlackScreenOnSwitch by mutableStateOf(true)
+    var videoPlayerBlackScreenOnSwitch: Boolean
+        get() = _videoPlayerBlackScreenOnSwitch
+        set(value) {
+            _videoPlayerBlackScreenOnSwitch = value
+            Configs.videoPlayerBlackScreenOnSwitch = value
+            afterSetWhenCloudSyncAutoPull()
+        }
+
     private var _videoPlayerDisplayMode by mutableStateOf(VideoPlayerDisplayMode.ORIGINAL)
     var videoPlayerDisplayMode: VideoPlayerDisplayMode
         get() = _videoPlayerDisplayMode
@@ -764,6 +782,8 @@ class SettingsViewModel : ViewModel() {
         _videoPlayerUserAgent = Configs.videoPlayerUserAgent
         _videoPlayerHeaders = Configs.videoPlayerHeaders
         _videoPlayerLoadTimeout = Configs.videoPlayerLoadTimeout
+        _videoPlayerStuckReconnectSec = Configs.videoPlayerStuckReconnectSec
+        _videoPlayerBlackScreenOnSwitch = Configs.videoPlayerBlackScreenOnSwitch
         _videoPlayerDisplayMode = Configs.videoPlayerDisplayMode
         _videoPlayerForceAudioSoftDecode = Configs.videoPlayerForceAudioSoftDecode
         _videoPlayerStopPreviousMediaItem = Configs.videoPlayerStopPreviousMediaItem

@@ -68,6 +68,7 @@ abstract class VideoPlayer(
     private val onCurrentPositionChanged = mutableListOf<(position: Long) -> Unit>()
     private val onMetadataListeners = mutableListOf<(metadata: Metadata) -> Unit>()
     private val onInterruptListeners = mutableListOf<() -> Unit>()
+    private val onFirstFrameListeners = mutableListOf<() -> Unit>()
 
     private fun clearAllListeners() {
         onResolutionListeners.clear()
@@ -80,6 +81,7 @@ abstract class VideoPlayer(
         onCurrentPositionChanged.clear()
         onMetadataListeners.clear()
         onInterruptListeners.clear()
+        onFirstFrameListeners.clear()
     }
 
     protected fun triggerResolution(width: Int, height: Int) {
@@ -97,6 +99,16 @@ abstract class VideoPlayer(
     protected fun triggerReady() {
         onReadyListeners.forEach { it() }
         loadTimeoutJob?.cancel()
+    }
+
+    /**
+     * 首帧真正渲染出来。
+     *
+     * 换台遮黑必须等到这一刻才能撤：onReady 只代表播放器准备好了，
+     * 画面还可能是上一台留下的最后一帧。内核支持就报，不报则由上层超时兜底。
+     */
+    protected fun triggerFirstFrame() {
+        onFirstFrameListeners.forEach { it() }
     }
 
     protected fun triggerBuffering(buffering: Boolean) {
@@ -130,13 +142,25 @@ abstract class VideoPlayer(
     protected fun triggerCurrentPosition(position: Long) {
         if (currentPosition != position) {
             interruptJob?.cancel()
-            interruptJob = coroutineScope.launch {
-                delay(Configs.videoPlayerLoadTimeout)
-                onInterruptListeners.forEach { it() }
+            interruptJob = null
+
+            // 画面卡住的判定时长独立于「加载超时」：加载超时管的是「一直没起来」，
+            // 这里管的是「起来之后定住了」。0 表示关掉，交给上层自己按帧判断。
+            val stuckTimeoutMs = Configs.videoPlayerStuckReconnectSec * 1000L
+            if (stuckTimeoutMs > 0) {
+                interruptJob = coroutineScope.launch {
+                    delay(stuckTimeoutMs)
+                    onInterruptListeners.forEach { it() }
+                }
             }
         }
         currentPosition = position
         onCurrentPositionChanged.forEach { it(position) }
+    }
+
+    /** 由具体内核在判定「画面已经定住」时调用，通知上层重新加载当前线路 */
+    protected fun triggerInterrupt() {
+        onInterruptListeners.forEach { it() }
     }
 
     fun onResolution(listener: (width: Int, height: Int) -> Unit) {
@@ -177,6 +201,10 @@ abstract class VideoPlayer(
 
     fun onInterrupt(listener: () -> Unit) {
         onInterruptListeners.add(listener)
+    }
+
+    fun onFirstFrame(listener: () -> Unit) {
+        onFirstFrameListeners.add(listener)
     }
 
     data class PlaybackException(val errorCodeName: String, val errorCode: Int) :

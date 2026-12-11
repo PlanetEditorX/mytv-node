@@ -78,6 +78,9 @@ object Constants {
      */
     const val VIDEO_PLAYER_LOAD_TIMEOUT = 1000L * 15 // 15秒
 
+    /** 画面卡住多久（秒）判定为播放卡死并重连，0 = 关闭 */
+    const val VIDEO_PLAYER_STUCK_RECONNECT_SEC = 5
+
     /**
      * 日志历史最大保留条数
      */

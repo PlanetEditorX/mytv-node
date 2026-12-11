@@ -27,6 +27,7 @@ fun SettingsVideoPlayerScreen(
     toVideoPlayerRenderModeScreen: () -> Unit = {},
     toVideoPlayerDisplayModeScreen: () -> Unit = {},
     toVideoPlayerLoadTimeoutScreen: () -> Unit = {},
+    toVideoPlayerStuckReconnectScreen: () -> Unit = {},
     toWebViewCoreScreen: () -> Unit = {},
     onBackPressed: () -> Unit = {},
 ) {
@@ -55,6 +56,20 @@ fun SettingsVideoPlayerScreen(
                 trailingContent = settingsViewModel.videoPlayerRenderMode.label,
                 onSelect = toVideoPlayerRenderModeScreen,
                 link = true,
+            )
+        }
+
+        item {
+            SettingsListItem(
+                headlineContent = "换台时先黑屏",
+                supportingContent = "新画面出来前不显示上一个台的残影",
+                trailingContent = {
+                    Switch(settingsViewModel.videoPlayerBlackScreenOnSwitch, null)
+                },
+                onSelect = {
+                    settingsViewModel.videoPlayerBlackScreenOnSwitch =
+                        !settingsViewModel.videoPlayerBlackScreenOnSwitch
+                },
             )
         }
 
@@ -112,6 +127,18 @@ fun SettingsVideoPlayerScreen(
                 supportingContent = "影响超时换源、断线重连",
                 trailingContent = settingsViewModel.videoPlayerLoadTimeout.humanizeMs(),
                 onSelect = toVideoPlayerLoadTimeoutScreen,
+                link = true,
+            )
+        }
+
+        item {
+            val sec = settingsViewModel.videoPlayerStuckReconnectSec
+
+            SettingsListItem(
+                headlineContent = "画面卡住时自动重连",
+                supportingContent = "播放长时间不动时重新加载当前线路",
+                trailingContent = if (sec <= 0) "关闭" else "${sec} 秒",
+                onSelect = toVideoPlayerStuckReconnectScreen,
                 link = true,
             )
         }

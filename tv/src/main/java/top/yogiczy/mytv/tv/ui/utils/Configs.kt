@@ -211,6 +211,12 @@ object Configs {
         /** 播放器 加载超时 */
         VIDEO_PLAYER_LOAD_TIMEOUT,
 
+        /** 播放器 画面卡住时自动重连（秒，0=关闭） */
+        VIDEO_PLAYER_STUCK_RECONNECT_SEC,
+
+        /** 播放器 换台时先黑屏 */
+        VIDEO_PLAYER_BLACK_SCREEN_ON_SWITCH,
+
         /** 播放器 显示模式 */
         VIDEO_PLAYER_DISPLAY_MODE,
 
@@ -290,6 +296,12 @@ object Configs {
 
     /** 开机自启延迟可选值（秒），0 表示收到广播后立即启动 */
     val appBootLaunchDelaySecOptions = listOf(0, 5, 10, 15, 20, 30, 45, 60, 90)
+
+    /** 画面卡住自动重连的可选时长（秒），0 = 关闭 */
+    val videoPlayerStuckReconnectSecOptions = listOf(0, 3, 5, 8, 10, 15, 20, 30)
+
+    /** 画面卡住自动重连的默认时长（秒） */
+    val videoPlayerStuckReconnectSecDefault = Constants.VIDEO_PLAYER_STUCK_RECONNECT_SEC
 
     /** 画中画启用 */
     var appPipEnable: Boolean
@@ -723,6 +735,28 @@ object Configs {
         get() = SP.getLong(KEY.VIDEO_PLAYER_LOAD_TIMEOUT.name, Constants.VIDEO_PLAYER_LOAD_TIMEOUT)
         set(value) = SP.putLong(KEY.VIDEO_PLAYER_LOAD_TIMEOUT.name, value)
 
+    /**
+     * 播放器 画面卡住时自动重连（秒，0=关闭）。
+     *
+     * 直播流最烦人的一种故障是「画面定住但连接没断」：播放器认为自己在播，
+     * 上层的加载超时也不会触发，用户只能手动换台。这里按「多久没渲染出新帧」判断，
+     * 超时就重新加载当前线路。
+     */
+    var videoPlayerStuckReconnectSec: Int
+        get() = SP.getInt(
+            KEY.VIDEO_PLAYER_STUCK_RECONNECT_SEC.name,
+            Constants.VIDEO_PLAYER_STUCK_RECONNECT_SEC,
+        )
+        set(value) = SP.putInt(
+            KEY.VIDEO_PLAYER_STUCK_RECONNECT_SEC.name,
+            value.coerceIn(0, 120),
+        )
+
+    /** 播放器 换台时先黑屏：新画面出来前不显示上一台的残影 */
+    var videoPlayerBlackScreenOnSwitch: Boolean
+        get() = SP.getBoolean(KEY.VIDEO_PLAYER_BLACK_SCREEN_ON_SWITCH.name, true)
+        set(value) = SP.putBoolean(KEY.VIDEO_PLAYER_BLACK_SCREEN_ON_SWITCH.name, value)
+
     /** 播放器 显示模式 */
     var videoPlayerDisplayMode: VideoPlayerDisplayMode
         get() = VideoPlayerDisplayMode.fromValue(
@@ -963,6 +997,8 @@ object Configs {
             videoPlayerHeaders = videoPlayerHeaders,
             mediaStreamRules = mediaStreamRules,
             videoPlayerLoadTimeout = videoPlayerLoadTimeout,
+            videoPlayerStuckReconnectSec = videoPlayerStuckReconnectSec,
+            videoPlayerBlackScreenOnSwitch = videoPlayerBlackScreenOnSwitch,
             videoPlayerDisplayMode = videoPlayerDisplayMode,
             videoPlayerForceAudioSoftDecode = videoPlayerForceAudioSoftDecode,
             videoPlayerStopPreviousMediaItem = videoPlayerStopPreviousMediaItem,
@@ -1044,6 +1080,8 @@ object Configs {
         configs.videoPlayerHeaders?.let { videoPlayerHeaders = it }
         configs.mediaStreamRules?.let { mediaStreamRules = it }
         configs.videoPlayerLoadTimeout?.let { videoPlayerLoadTimeout = it }
+        configs.videoPlayerStuckReconnectSec?.let { videoPlayerStuckReconnectSec = it }
+        configs.videoPlayerBlackScreenOnSwitch?.let { videoPlayerBlackScreenOnSwitch = it }
         configs.videoPlayerDisplayMode?.let { videoPlayerDisplayMode = it }
         configs.videoPlayerForceAudioSoftDecode?.let { videoPlayerForceAudioSoftDecode = it }
         configs.videoPlayerStopPreviousMediaItem?.let { videoPlayerStopPreviousMediaItem = it }
@@ -1122,6 +1160,8 @@ object Configs {
         val videoPlayerHeaders: String? = null,
         val mediaStreamRules: String? = null,
         val videoPlayerLoadTimeout: Long? = null,
+        val videoPlayerStuckReconnectSec: Int? = null,
+        val videoPlayerBlackScreenOnSwitch: Boolean? = null,
         val videoPlayerDisplayMode: VideoPlayerDisplayMode? = null,
         val videoPlayerForceAudioSoftDecode: Boolean? = null,
         val videoPlayerStopPreviousMediaItem: Boolean? = null,

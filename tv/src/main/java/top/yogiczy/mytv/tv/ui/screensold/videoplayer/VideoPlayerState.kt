@@ -43,6 +43,18 @@ class VideoPlayerState(
     /** 正在播放 */
     var isPlaying by mutableStateOf(false)
 
+    /**
+     * 正在换台遮黑。
+     *
+     * SurfaceView 在下一帧渲染出来之前会一直显示上一台的最后一帧，
+     * 换台频繁时看起来像「串台」。这个状态用来在期间盖一层黑。
+     */
+    var isSwitching by mutableStateOf(false)
+        private set
+
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val unblackRunnable = Runnable { isSwitching = false }
+
     /** 总时长 */
     var duration by mutableLongStateOf(0L)
 
@@ -64,7 +76,18 @@ class VideoPlayerState(
     fun prepare(line: ChannelLine) {
         error = null
         metadata = VideoPlayer.Metadata()
+
+        // 先盖黑，等首帧到了再撤；兜底 1.5s，防止内核不报首帧导致一直黑着
+        isSwitching = true
+        mainHandler.removeCallbacks(unblackRunnable)
+        mainHandler.postDelayed(unblackRunnable, 1500)
+
         instance.prepare(line)
+    }
+
+    private fun markFirstFrame() {
+        mainHandler.removeCallbacks(unblackRunnable)
+        isSwitching = false
     }
 
     fun play() {
@@ -145,6 +168,7 @@ class VideoPlayerState(
             onIsBufferingListeners.forEach { cb -> cb(isBuffering) }
         }
         instance.onPrepared { }
+        instance.onFirstFrame { markFirstFrame() }
         instance.onIsPlayingChanged { isPlaying = it }
         instance.onDurationChanged { duration = it }
         instance.onCurrentPositionChanged { currentPosition = it }
@@ -153,6 +177,7 @@ class VideoPlayerState(
     }
 
     fun release() {
+        mainHandler.removeCallbacks(unblackRunnable)
         onReadyListeners.clear()
         onErrorListeners.clear()
         onInterruptListeners.clear()
