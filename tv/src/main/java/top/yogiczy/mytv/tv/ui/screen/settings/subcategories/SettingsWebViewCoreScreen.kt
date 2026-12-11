@@ -2,6 +2,7 @@ package top.yogiczy.mytv.tv.ui.screen.settings.subcategories
 
 import android.content.Context
 import android.content.Intent
+import java.io.File
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -192,10 +193,14 @@ fun SettingsWebViewCoreScreen(
         item {
             SettingsListItem(
                 headlineContent = "从本地文件安装 X5 内核",
-                supportingContent = "读取 /sdcard/x5core.apk 离线安装，不需要腾讯服务端下发。用于验证内置内核方案",
+                supportingContent = "读取应用私有目录里的 x5core.apk 离线安装，不需要腾讯服务端下发。用于验证内置内核方案",
                 onSelect = if (phase == X5CoreManager.Phase.DOWNLOADING ||
                     phase == X5CoreManager.Phase.INSTALLING
-                ) null else ({ X5CoreManager.installLocal(context, "/sdcard/x5core.apk", 46270) }),
+                ) null else ({
+                    val path = context.getExternalFilesDir(null)?.let { File(it, "x5core.apk").absolutePath }
+                        ?: "/sdcard/Android/data/com.mytvnode.app/files/x5core.apk"
+                    X5CoreManager.installLocal(context, path, 46270)
+                }),
             )
         }
 
