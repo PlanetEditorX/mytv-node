@@ -101,8 +101,9 @@ fun WebViewScreen(
                         settings.userAgentString =
                             (Configs.webviewUserAgentPreset.userAgent ?: Configs.WEBVIEW_UA_WINDOWS)
                         settings.cacheMode = WebSettings.LOAD_DEFAULT
-                        // 0 = 自适应（交给页面自己撑满）；其余按百分比缩放
-                        if (Configs.webviewScale > 0) settings.setInitialScale(Configs.webviewScale)
+                        // 0 = 自适应（交给页面自己撑满）；其余按百分比缩放。
+                        // 注意 setInitialScale 在 WebView 上，不在 WebSettings 上（两套内核都一样）。
+                        if (Configs.webviewScale > 0) setInitialScale(Configs.webviewScale)
                         settings.javaScriptCanOpenWindowsAutomatically = true
                         settings.setSupportZoom(false)
                         settings.displayZoomControls = false
@@ -170,8 +171,9 @@ fun WebViewScreen(
                         settings.userAgentString =
                             (Configs.webviewUserAgentPreset.userAgent ?: Configs.WEBVIEW_UA_WINDOWS)
                         settings.cacheMode = WebSettings.LOAD_DEFAULT
-                        // 0 = 自适应（交给页面自己撑满）；其余按百分比缩放
-                        if (Configs.webviewScale > 0) settings.setInitialScale(Configs.webviewScale)
+                        // 0 = 自适应（交给页面自己撑满）；其余按百分比缩放。
+                        // 注意 setInitialScale 在 WebView 上，不在 WebSettings 上（两套内核都一样）。
+                        if (Configs.webviewScale > 0) setInitialScale(Configs.webviewScale)
                         settings.javaScriptCanOpenWindowsAutomatically = true
                         settings.setSupportZoom(false)
                         settings.displayZoomControls = false
