@@ -189,6 +189,14 @@ fun SettingsWebViewCoreScreen(
             )
         }
 
+        item {
+            SettingsListItem(
+                headlineContent = "从本地文件安装 X5 内核",
+                supportingContent = "读取 /sdcard/x5core.apk 离线安装，不需要腾讯服务端下发。用于验证内置内核方案",
+                onSelect = if (busy) null else ({ X5CoreManager.installLocal(context, "/sdcard/x5core.apk") }),
+            )
+        }
+
         if (x5Version > 0) {
             item {
                 SettingsListItem(

@@ -171,9 +171,74 @@ object X5CoreManager {
     }
 
     /**
+     * 从本地内核文件（.tbs / 改名 .apk）安装 X5，不依赖腾讯服务端下发。
+     *
+     * 包名不在腾讯白名单的设备上 startDownload 会返回 -124、调试页也拿不到内核，
+     * 但内核 .tbs 本质是带腾讯签名的 APK，可以从官方直链下好后本地安装。
+     * installLocalTbsCore 是这类离线安装验证过可用的 API（installLocalQbApk 新版参数未知）。
+     * 安装前必须 reset，否则可能不生效。
+     */
+    fun installLocal(context: Context, path: String, version: Int = 46298) {
+        if (phase == Phase.DOWNLOADING || phase == Phase.INSTALLING) return
+        val app = context.applicationContext
+        main.post {
+            phase = Phase.INSTALLING
+            progress = 0
+            message = "正在从本地文件安装内核…"
+            log.i("本地安装 X5：$path version=$version")
+
+            runCatching {
+                QbSdk.reset(app)
+                QbSdk.installLocalTbsCore(app, version, path)
+            }.onFailure {
+                log.e("本地安装调用失败", it)
+                phase = Phase.FAILED
+                message = "本地安装失败：${it.message ?: it.javaClass.simpleName}"
+                return@post
+            }
+
+            // 安装是异步的，轮询版本直到出来或超时（低配盒子写入慢，给 40 秒）
+            var tick = 0
+            val poll = object : Runnable {
+                override fun run() {
+                    val v = runCatching { QbSdk.getTbsVersion(app) }.getOrDefault(0)
+                    progress = (tick * 100 / 40).coerceIn(0, 95)
+                    if (v > 0) {
+                        log.i("本地安装完成，版本 $v，开始加载")
+                        bindListener()
+                        runCatching {
+                            QbSdk.initX5Environment(app, object : QbSdk.PreInitCallback {
+                                override fun onCoreInitFinished() = Unit
+                                override fun onViewInitFinished(loaded: Boolean) {
+                                    log.d("本地内核加载结果 loaded=$loaded version=$v")
+                                    main.post {
+                                        if (loaded) markReady(app) else {
+                                            phase = Phase.FAILED
+                                            message = "内核已装到版本 $v，但加载未成功"
+                                        }
+                                    }
+                                }
+                            })
+                        }
+                        return
+                    }
+                    if (tick++ >= 40) {
+                        phase = Phase.FAILED
+                        message = "本地安装 40 秒未完成，请检查文件路径和可读性"
+                        log.e("本地安装超时")
+                        return
+                    }
+                    main.postDelayed(this, 1_000L)
+                }
+            }
+            main.postDelayed(poll, 1_000L)
+        }
+    }
+
+    /**
      * 为腾讯官方调试页做初始化：只把 TBS SDK 的 JS bridge 挂到 X5 WebView 上，
      * 不调用 startDownload —— 后者在这台盒子上会被服务端判成不下发内核（-124）。
-     * 真正的内核下载交给调试页里的「安装线上内核」按钮，走的是另一条服务端通道。
+     * 真正的内核下载交给调试页里的「安装线上内核」按钮。
      */
     fun initForDebug(context: Context) {
         val app = context.applicationContext
