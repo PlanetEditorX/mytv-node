@@ -32,3 +32,10 @@
 -dontwarn dalvik.system.VMStack
 -keep class com.tencent.smtt.** { *; }
 -keep class com.tencent.tbs.** { *; }
+# WebViewUpgrade：整个库靠反射 + 注解 + 动态代理工作，R8 一裁就静默退回系统内核
+# （现象是 debug 包能替换、release 包仍是系统 83/66）。这里整体保留。
+-keep class com.norman.webviewup.lib.** { *; }
+-keep interface com.norman.webviewup.lib.** { *; }
+-keep @interface com.norman.webviewup.lib.** { *; }
+-keepattributes Signature,*Annotation*,InnerClasses,EnclosingMethod
+-dontwarn com.norman.webviewup.lib.**

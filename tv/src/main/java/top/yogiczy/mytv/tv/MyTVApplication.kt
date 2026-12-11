@@ -18,6 +18,7 @@ import io.sentry.android.core.SentryAndroid
 import top.yogiczy.mytv.core.data.AppData
 import top.yogiczy.mytv.core.data.utils.Globals
 import top.yogiczy.mytv.tv.ui.utils.Configs
+import top.yogiczy.mytv.tv.ui.utils.WebViewUpgradeManager
 import kotlin.system.exitProcess
 
 class MyTVApplication : Application(), ImageLoaderFactory {
@@ -28,6 +29,11 @@ class MyTVApplication : Application(), ImageLoaderFactory {
         crashHandle()
         AppData.init(applicationContext)
         UnsafeTrustManager.enableUnsafeTrustManager()
+
+        // 必须在任何 WebView 实例化之前完成：晚一步 WebViewFactory 已经把系统内核
+        // 的 provider 缓存住了，替换就无效（WebViewUpgrade 的硬约束）。
+        // Configs 依赖 SP，所以只能排在 AppData.init 之后；此后的初始化都不建 WebView。
+        WebViewUpgradeManager.applyEarly(this)
 
         // 加速前缀存在 SP 里，core 的发行版解析器读 Globals，启动时回填一次
         Configs.restoreGithubProxy()

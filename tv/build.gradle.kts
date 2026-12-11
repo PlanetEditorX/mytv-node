@@ -171,6 +171,12 @@ dependencies {
 
     implementation(fileTree(mapOf("dir" to "libs", "include" to listOf("*.aar", "*.jar"))))
 
+    // 进程内替换系统 WebView 内核（免安装、免 root、不动系统分区）。
+    // 本机 WebViewUpdateService 白名单只有 com.android.webview 一个包，走固件替换代价太大，
+    // 这个库靠 Hook WebViewUpdateService / PackageManager 的 Binder 绕过去。
+    implementation("io.github.jonanorman.android.webviewup:core:0.1.0")
+    implementation("io.github.jonanorman.android.webviewup:download-source:0.1.0")
+
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.ui.test.junit4)
     debugImplementation(libs.androidx.ui.tooling)

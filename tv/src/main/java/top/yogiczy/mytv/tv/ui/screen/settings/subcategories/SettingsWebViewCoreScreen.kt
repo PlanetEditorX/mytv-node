@@ -4,6 +4,12 @@ import android.content.Context
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
@@ -18,7 +24,9 @@ import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsListItem
 import top.yogiczy.mytv.tv.ui.screen.settings.settingsVM
 import top.yogiczy.mytv.tv.ui.theme.MyTvTheme
 import top.yogiczy.mytv.tv.ui.utils.Configs
+import top.yogiczy.mytv.tv.ui.utils.WebViewUpgradeManager
 import top.yogiczy.mytv.tv.ui.utils.X5CoreManager
+import kotlinx.coroutines.launch
 
 /**
  * 网页源播放设置。
@@ -44,6 +52,13 @@ fun SettingsWebViewCoreScreen(
     val message = X5CoreManager.message
     val x5Version = X5CoreManager.installedVersion
     val core = settingsViewModel.webviewCore
+
+    // 替换系统 WebView：内核 APK 放私有目录，重启应用后在 Application 里挂上去
+    var apkPresent by remember { mutableStateOf(WebViewUpgradeManager.hasApk(context)) }
+    var downloading by remember { mutableStateOf(false) }
+    var downloadPercent by remember { mutableIntStateOf(0) }
+    var downloadMessage by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
 
     SettingsCategoryScreen(
         modifier = modifier,
@@ -142,6 +157,99 @@ fun SettingsWebViewCoreScreen(
                     onSelect = {
                         X5CoreManager.clear(context)
                         settingsViewModel.webviewCore = Configs.WebviewCore.SYSTEM
+                    },
+                )
+            }
+        }
+
+        // ---------------- 替换系统 WebView ----------------
+
+        item {
+            Text(
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
+                text = "替换系统WebView",
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+            )
+        }
+
+        item {
+            SettingsListItem(
+                headlineContent = "替换系统WebView",
+                supportingContent = "用私有目录里的内核 APK 顶替系统那份，重启应用生效；" +
+                        "不改系统分区、不需要 root",
+                trailingContent = {
+                    Switch(settingsViewModel.webviewReplaceSystem, null)
+                },
+                onSelect = {
+                    settingsViewModel.webviewReplaceSystem =
+                        !settingsViewModel.webviewReplaceSystem
+                },
+            )
+        }
+
+        item {
+            val systemVersion = WebViewUpgradeManager.systemVersion()
+            val inUseVersion = WebViewUpgradeManager.upgradedVersion()
+            val usingUpgraded = inUseVersion.isNotBlank() && settingsViewModel.webviewReplaceSystem
+
+            SettingsListItem(
+                headlineContent = "当前内核",
+                supportingContent = if (usingUpgraded) {
+                    "正在用 ${WebViewUpgradeManager.upgradedPackageName()} $inUseVersion" +
+                            "（系统自带 $systemVersion）"
+                } else {
+                    "系统自带 ${WebViewUpgradeManager.systemPackageName()} " +
+                            "$systemVersion；下载内核并开启替换后重启应用才生效"
+                },
+                trailingContent = if (usingUpgraded) inUseVersion else "系统",
+            )
+        }
+
+        item {
+            SettingsListItem(
+                headlineContent = when {
+                    downloading -> "正在下载内核"
+                    apkPresent -> "重新下载内核"
+                    else -> "下载内核"
+                },
+                supportingContent = when {
+                    downloading && downloadPercent == 0 && downloadMessage.isNotBlank() -> downloadMessage
+                    downloading -> "已下载 $downloadPercent%，请不要退出"
+                    downloadMessage.isNotBlank() -> downloadMessage
+                    apkPresent -> "已存好 ${WebViewUpgradeManager.APK_VERSION}，" +
+                            "约 53MB，占的是应用私有空间"
+                    else -> "Bromite SystemWebView ${WebViewUpgradeManager.APK_VERSION}" +
+                            "（Chromium 108 / armv7 / 约 53MB），下完重启应用生效"
+                },
+                trailingContent = if (downloading) "$downloadPercent%" else "",
+                onSelect = if (downloading) null else ({
+                    downloadMessage = ""
+                    downloadPercent = 0
+                    downloading = true
+                    scope.launch {
+                        val result = WebViewUpgradeManager.download(context) {
+                            downloadPercent = it
+                        }
+                        downloading = false
+                        apkPresent = WebViewUpgradeManager.hasApk(context)
+                        downloadMessage = result.fold(
+                            onSuccess = { "下载完成，重启应用后生效" },
+                            onFailure = { "下载失败：${it.message ?: it.javaClass.simpleName}" },
+                        )
+                    }
+                }),
+            )
+        }
+
+        if (apkPresent) {
+            item {
+                SettingsListItem(
+                    headlineContent = "删除已下载内核",
+                    supportingContent = "删掉后重启应用就回到系统自带 WebView",
+                    onSelect = {
+                        WebViewUpgradeManager.clear(context)
+                        apkPresent = false
+                        downloadMessage = "已删除，重启应用后回到系统内核"
                     },
                 )
             }

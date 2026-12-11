@@ -233,6 +233,8 @@ object Configs {
 
         /** 网页内核（系统 WebView / TBS X5） */
         WEBVIEW_CORE,
+        /** 网页内核 替换系统 WebView */
+        WEBVIEW_REPLACE_SYSTEM,
 
         /** 网页加载超时（秒） */
         WEBVIEW_LOAD_TIMEOUT_SEC,
@@ -811,6 +813,16 @@ object Configs {
         get() = WebviewCore.fromValue(SP.getInt(KEY.WEBVIEW_CORE.name, WebviewCore.SYSTEM.value))
         set(value) = SP.putInt(KEY.WEBVIEW_CORE.name, value.value)
 
+    /**
+     * 替换系统 WebView 内核：用私有目录里的内核 APK 顶替系统那份（重启应用生效）。
+     *
+     * 只对兼容 Android 系统 WebView 的 Chromium 内核有效，X5 是另一套 API，不走这里。
+     * 实际替换发生在 Application.onCreate 里、任何 WebView 创建之前。
+     */
+    var webviewReplaceSystem: Boolean
+        get() = SP.getBoolean(KEY.WEBVIEW_REPLACE_SYSTEM.name, false)
+        set(value) = SP.putBoolean(KEY.WEBVIEW_REPLACE_SYSTEM.name, value)
+
     /** 网页加载超时（秒）：超过这个时间还没起来就按播不了处理 */
     var webviewLoadTimeoutSec: Int
         get() = SP.getInt(KEY.WEBVIEW_LOAD_TIMEOUT_SEC.name, DEFAULT_WEBVIEW_LOAD_TIMEOUT_SEC)
@@ -1167,6 +1179,7 @@ object Configs {
             videoPlayerBlackScreenOnSwitch = videoPlayerBlackScreenOnSwitch,
             videoPlayerAudioLoudnessEqualization = videoPlayerAudioLoudnessEqualization,
             webviewCore = webviewCore,
+            webviewReplaceSystem = webviewReplaceSystem,
             webviewLoadTimeoutSec = webviewLoadTimeoutSec,
             webviewLoadingStyle = webviewLoadingStyle,
             webviewScale = webviewScale,
@@ -1258,6 +1271,7 @@ object Configs {
         configs.videoPlayerBlackScreenOnSwitch?.let { videoPlayerBlackScreenOnSwitch = it }
         configs.videoPlayerAudioLoudnessEqualization?.let { videoPlayerAudioLoudnessEqualization = it }
         configs.webviewCore?.let { webviewCore = it }
+        configs.webviewReplaceSystem?.let { webviewReplaceSystem = it }
         configs.webviewLoadTimeoutSec?.let { webviewLoadTimeoutSec = it }
         configs.webviewLoadingStyle?.let { webviewLoadingStyle = it }
         configs.webviewScale?.let { webviewScale = it }
@@ -1346,6 +1360,7 @@ object Configs {
         val videoPlayerBlackScreenOnSwitch: Boolean? = null,
         val videoPlayerAudioLoudnessEqualization: Boolean? = null,
         val webviewCore: WebviewCore? = null,
+        val webviewReplaceSystem: Boolean? = null,
         val webviewLoadTimeoutSec: Int? = null,
         val webviewLoadingStyle: WebviewLoadingStyle? = null,
         val webviewScale: Int? = null,

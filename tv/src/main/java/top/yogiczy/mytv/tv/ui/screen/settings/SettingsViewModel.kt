@@ -584,6 +584,15 @@ class SettingsViewModel : ViewModel() {
             afterSetWhenCloudSyncAutoPull()
         }
 
+    private var _webviewReplaceSystem by mutableStateOf(false)
+    var webviewReplaceSystem: Boolean
+        get() = _webviewReplaceSystem
+        set(value) {
+            _webviewReplaceSystem = value
+            Configs.webviewReplaceSystem = value
+            afterSetWhenCloudSyncAutoPull()
+        }
+
     private var _webviewLoadTimeoutSec by mutableStateOf(Configs.DEFAULT_WEBVIEW_LOAD_TIMEOUT_SEC)
     var webviewLoadTimeoutSec: Int
         get() = _webviewLoadTimeoutSec
@@ -858,6 +867,7 @@ class SettingsViewModel : ViewModel() {
         _videoPlayerBlackScreenOnSwitch = Configs.videoPlayerBlackScreenOnSwitch
         _videoPlayerAudioLoudnessEqualization = Configs.videoPlayerAudioLoudnessEqualization
         _webviewCore = Configs.webviewCore
+        _webviewReplaceSystem = Configs.webviewReplaceSystem
         _webviewLoadTimeoutSec = Configs.webviewLoadTimeoutSec
         _webviewLoadingStyle = Configs.webviewLoadingStyle
         _webviewScale = Configs.webviewScale
