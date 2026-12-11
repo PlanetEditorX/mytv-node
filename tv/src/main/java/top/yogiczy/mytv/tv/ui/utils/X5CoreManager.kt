@@ -210,7 +210,8 @@ object X5CoreManager {
                                 phase == Phase.DOWNLOADING -> Unit
                                 else -> {
                                     phase = Phase.FAILED
-                                    message = "内核已下载，但没有加载成功。可尝试重启应用后再看"
+                                    message = "内核没有加载成功。若一直这样，说明这台设备拿不到 X5 内核，" +
+                                            "请把「网页内核」切回 Android"
                                 }
                             }
                         }
@@ -344,8 +345,14 @@ object X5CoreManager {
 
     /** 下载阶段错误码（100 段） */
     private fun describeDownloadError(code: Int): String = when (code) {
+        // 实测：44286 在这台盒子上立刻返回 -124。TBS 自己写的
+        // tbs_download_config.xml 里 last_thirdapp_sendrequest_coreversion 是空数组 []
+        // 且 tbs_needdownload=false —— 服务端根本没给这个应用下发内核，
+        // 同时 retry_interval=86400，24 小时内重试也不会再问一次。
+        -124 -> "腾讯服务端没有给这个应用下发内核（返回的内核列表为空），24 小时内重试也不会再请求。" +
+                "这台设备用不上 X5，请在上方把「网页内核」切回 Android（$code）"
         110 -> "网络不可用，请检查电视的联网状态（$code）"
-        111 -> "腾讯服务器返回异常，多半是服务端已停用这个老版本 SDK（$code）"
+        111 -> "腾讯服务器返回异常，服务端可能已停止对第三方应用下发内核（$code）"
         112 -> "读取服务器响应失败（$code）"
         113 -> "写磁盘失败，可能是存储权限或空间不足（$code）"
         114 -> "存储空间不足（$code）"
