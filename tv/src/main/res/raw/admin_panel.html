@@ -424,7 +424,16 @@ section.on{display:block}
     $('pageTitle').textContent = titles[tab];
     if (location.hash !== '#' + tab) history.replaceState(null, '', '#' + tab);
     if (tab === 'log') loadLog();
-    if (tab === 'settings' && !S.cfg) loadSettings();
+    if (tab === 'settings') {
+      if (!S.cfg) {
+        loadSettings();
+      } else if (state.setSub) {
+        // 从别的页跳进 #settings/theme 这类深链：配置已经有了，只需切分组
+        if (groupById(state.setSub)) S.tab = state.setSub;
+        state.setSub = null;
+        renderSettings();
+      }
+    }
   }
   document.querySelectorAll('.nav[data-tab]').forEach(function(a){
     a.onclick = function(){ go(a.dataset.tab); };
@@ -914,7 +923,11 @@ section.on{display:block}
     }).join('');
     $('setTabs').innerHTML = tabs;
     $('setTabs').querySelectorAll('[data-stab]').forEach(function(b){
-      b.onclick = function(){ S.tab = b.dataset.stab; renderSettings(); };
+      b.onclick = function(){
+        S.tab = b.dataset.stab;
+        renderSettings();
+        if (state.tab === 'settings') history.replaceState(null, '', '#settings/' + S.tab);
+      };
     });
 
     var g = groupById(S.tab) || SETTINGS[0];

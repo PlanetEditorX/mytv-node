@@ -439,6 +439,10 @@ object HttpServer : Loggable("HttpServer") {
         headers.set("Access-Control-Allow-Methods", "POST, GET, DELETE, PUT, OPTIONS")
         headers.set("Access-Control-Allow-Origin", "*")
         headers.set("Access-Control-Allow-Headers", "Origin, Content-Type, X-Auth-Token")
+        // 管理台是单文件 + 频繁读配置：绝不能让浏览器留缓存，否则升级完 App 还在跑旧面板
+        headers.set("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
+        headers.set("Pragma", "no-cache")
+        headers.set("Expires", "0")
     }
 
     private fun responseSuccess(response: AsyncHttpServerResponse) {
