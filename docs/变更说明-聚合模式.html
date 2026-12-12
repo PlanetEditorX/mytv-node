@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>变更说明 · 聚合模式</title>
+<style>
+:root{--bg:#f5f4fb;--card:#fff;--fg:#1a1a20;--muted:#6c6c7a;--line:#e7e6f0;--brand:#6d4aff;--ok:#127a45;--warn:#8a5b00}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.7 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
+.wrap{max-width:960px;margin:0 auto;padding:32px 20px 60px}
+h1{font-size:26px;margin:0 0 6px}h2{font-size:18px;margin:28px 0 12px;padding-left:10px;border-left:4px solid var(--brand)}
+.sub{color:var(--muted);margin-bottom:20px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 20px;margin-bottom:16px}
+table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+th,td{padding:10px 12px;text-align:left;vertical-align:top;border-bottom:1px solid var(--line)}
+th{background:#f0eefc;font-weight:600;white-space:nowrap}tr:last-child td{border-bottom:0}
+code{background:#f0eefc;border-radius:4px;padding:1px 5px;font-size:12px}
+.tag{display:inline-block;border-radius:999px;padding:1px 9px;font-size:12px}
+.t-ok{background:#e3f6ec;color:var(--ok)}.t-warn{background:#fdf1dc;color:var(--warn)}
+ul{margin:8px 0 0;padding-left:22px}li{margin:4px 0}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>变更说明 · 聚合模式</h1>
+  <div class="sub">mytv-node · 2026-12-12 · 提交 <code>00343ef</code> · 状态 <span class="tag t-warn">待真机验证</span></div>
+
+  <div class="card">
+    <b>一句话结论：</b>新增一个独立的聚合模式——把 App 内配置的直播源（内置本机源 + 手动添加的）全部参与抓取，
+    频道只显示预设清单里勾选的台，忽略源自带分组，重建为「央视 / 卫视 / 其他」三组；节目单沿用 <code>epgName</code> 匹配。
+    普通模式行为完全不变。
+  </div>
+
+  <h2>1. 改动清单</h2>
+  <table>
+    <tr><th>模块</th><th>改动</th><th>提交</th></tr>
+    <tr><td>配置</td><td>新增 <code>iptvAggregateMode</code>（开关，默认关）、<code>iptvAggregateSourceNames</code>（参与源，空=全部）、<code>iptvAggregateChannels</code>（显示频道，默认央视+卫视）；三者进 <code>Configs.Partial</code>，可用云同步 / 管理台修改</td><td><code>00343ef</code></td></tr>
+    <tr><td>预设清单</td><td>直接复用内置频道别名表的 188 个标准频道：央视 23（CCTV*/CGTN*）、卫视 45（含「卫视」）、其他 120；按名字前缀自动分组</td><td><code>00343ef</code></td></tr>
+    <tr><td>数据处理</td><td>新增 <code>AggregateChannelProcessor.merge()</code> 纯函数：多源频道按标准频道名合并线路（按 url 去重）→ 按勾选清单过滤 → 重建成三组 → 带 metadata；聚合模式跳过相似合并与隐藏规则</td><td><code>00343ef</code></td></tr>
+    <tr><td>抓取链路</td><td><code>MainViewModel.loadAggregateChannels()</code> 并发抓所有选中源（<code>async+awaitAll</code>），单个源失败不影响其它源，全部失败才报错走重试</td><td><code>00343ef</code></td></tr>
+    <tr><td>设置界面</td><td>「设置 / 直播源 / 聚合模式」新增三页签：总开关、参与直播源勾选、显示频道勾选（按央视/卫视/其他分区，网格勾选）；返回时自动重载</td><td><code>00343ef</code></td></tr>
+    <tr><td>管理台</td><td>直播源组新增三项：聚合模式开关、聚合直播源、聚合显示频道（均为行列表文本）</td><td><code>00343ef</code></td></tr>
+  </table>
+
+  <h2>2. 关键事实（开发须知）</h2>
+  <ul>
+    <li><b>源范围：</b>参与源按<b>名称</b>匹配 <code>iptvSourceList</code>；一个都不勾 = 全部源；若列表为空则回退到当前源。</li>
+    <li><b>线路合并：</b>同一频道在多个源里的线路全部保留，按 url 去重；台标取第一个非空值。</li>
+    <li><b>分组重建：</b>源自带 <code>group-title</code> 完全忽略，固定三组：央视 → 卫视 → 其他；组内按标准名排序。</li>
+    <li><b>EPG：</b>频道 <code>epgName</code> 统一成标准名，与内置别名表一致，节目单照常匹配。</li>
+    <li><b>默认值坑：</b><code>getStringSet</code> 区分不了「未设置」和「设为空」，故给 SP 封装补了 <code>contains()</code>：key 不存在时返回央视+卫视默认值，用户主动清空后就是空集。</li>
+    <li><b>不破坏普通模式：</b>所有聚合分支均以 <code>Configs.iptvAggregateMode</code> 为开关，关掉后走原来的单源链路。</li>
+  </ul>
+
+  <h2>3. 待验证</h2>
+  <table>
+    <tr><th>项</th><th>验证方式</th><th>状态</th></tr>
+    <tr><td>编译</td><td>190 侧干净仓库 <code>:tv:assembleOriginalRelease</code></td><td><span class="tag t-warn">进行中</span></td></tr>
+    <tr><td>源合并</td><td>勾选 2+ 源，检查同一频道线路数 = 各源之和（去重后）</td><td><span class="tag t-warn">待真机</span></td></tr>
+    <tr><td>分组重建</td><td>确认只剩央视/卫视/其他三组，未勾选频道不出现</td><td><span class="tag t-warn">待真机</span></td></tr>
+    <tr><td>节目单</td><td>聚合频道能正常显示当天节目</td><td><span class="tag t-warn">待真机</span></td></tr>
+  </table>
+</div>
+</body>
+</html>
