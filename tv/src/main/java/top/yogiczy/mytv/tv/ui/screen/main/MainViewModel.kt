@@ -224,6 +224,7 @@ class MainViewModel : ViewModel() {
             sourceLists = results,
             selectedChannels = Configs.iptvAggregateChannels,
             groupOf = { name -> Configs.aggregateGroupOf(name).label },
+            presetOrder = Configs.aggregateChannelOrder(),
         )
     }
 

@@ -41,13 +41,14 @@ object Configs {
      * 聚合显示频道清单的版本。
      *
      * 清单结构变化时递增：老设备读到低于当前版本的值，会整体换成新的精简默认清单。
-     * v1 = 内置表全量央视 + 全量卫视；v2 = CCTV1-16(含 5+) + 各省卫视。
+     * v1 = 内置表全量央视 + 全量卫视；v2 = CCTV1-16(含 5+) + 各省卫视；
+     * v3 = 去掉 CCTV5+（体育赛事为付费频道，默认不占位），其余同 v2。
      */
-    private const val AGGREGATE_CHANNEL_LIST_VERSION = 2
+    private const val AGGREGATE_CHANNEL_LIST_VERSION = 3
 
-    /** 默认勾选的基础央视频道：CCTV1-16（含体育赛事 5+），不含 17/4K/8K/News/CGTN */
+    /** 默认勾选的基础央视频道：CCTV1-16，不含 5+/16+/4K/8K/News/CGTN */
     private val AGGREGATE_BASE_CCTV = listOf(
-        "CCTV1", "CCTV2", "CCTV3", "CCTV4", "CCTV5", "CCTV5+",
+        "CCTV1", "CCTV2", "CCTV3", "CCTV4", "CCTV5",
         "CCTV6", "CCTV7", "CCTV8", "CCTV9", "CCTV10",
         "CCTV11", "CCTV12", "CCTV13", "CCTV14", "CCTV15", "CCTV16",
     )
@@ -582,9 +583,17 @@ object Configs {
         SP.putInt(KEY.IPTV_AGGREGATE_CHANNELS_VERSION.name, AGGREGATE_CHANNEL_LIST_VERSION)
     }
 
-    /** 聚合默认显示频道：最基础的 CCTV1-16（含 5+）+ 各省卫视 */
-    fun aggregateDefaultChannels(): Set<String> =
-        (AGGREGATE_BASE_CCTV + AGGREGATE_PROVINCIAL_SATELLITE).toSet()
+    /** 聚合默认显示频道：最基础的 CCTV1-16 + 各省卫视 */
+    fun aggregateDefaultChannels(): Set<String> = aggregateChannelOrder().toSet()
+
+    /**
+     * 聚合频道的推荐排列顺序。
+     *
+     * 央视按台号、卫视按行政区习惯顺序，和电视上翻台的顺序一致。
+     * [top.yogiczy.mytv.core.data.utils.AggregateChannelProcessor] 用它排组内频道，
+     * 预设清单也按它排序——纯字符串排序会把 CCTV10 排到 CCTV2 前面。
+     */
+    fun aggregateChannelOrder(): List<String> = AGGREGATE_BASE_CCTV + AGGREGATE_PROVINCIAL_SATELLITE
 
     /** 聚合模式分组 */
     enum class AggregateGroup(val label: String) {
@@ -604,12 +613,26 @@ object Configs {
      * 英文台名（`CCTV-Billiards`、`CCTV-World Geography` 之类）也不处理：
      * 别名表里没有英文写法，且这些台本身属于付费频道，一并不要。
      */
-    fun aggregatePresetChannels(): List<Pair<String, AggregateGroup>> =
-        top.yogiczy.mytv.core.data.utils.ChannelAlias.builtinAlias.keys
+    fun aggregatePresetChannels(): List<Pair<String, AggregateGroup>> {
+        val index = aggregateChannelOrder().withIndex().associate { (i, name) -> name to i }
+        return top.yogiczy.mytv.core.data.utils.ChannelAlias.builtinAlias.keys
             .filter { it.isNotBlank() && it != "__suffix" && it !in AGGREGATE_EXCLUDED_CHANNELS }
-            .sorted()
             .map { name -> name to aggregateGroupOf(name) }
             .filter { (_, group) -> group != AggregateGroup.OTHER }
+            .sortedWith(
+                Comparator { a, b ->
+                    val ia = index[a.first] ?: Int.MAX_VALUE
+                    val ib = index[b.first] ?: Int.MAX_VALUE
+                    if (ia != ib) ia.compareTo(ib)
+                    else top.yogiczy.mytv.core.data.utils.AggregateChannelProcessor
+                        .naturalOrderKey(a.first)
+                        .compareTo(
+                            top.yogiczy.mytv.core.data.utils.AggregateChannelProcessor
+                                .naturalOrderKey(b.first)
+                        )
+                }
+            )
+    }
 
     fun aggregateGroupOf(name: String): AggregateGroup = when {
         name.startsWith("CCTV", ignoreCase = true) || name.startsWith("CGTN", ignoreCase = true) ->
