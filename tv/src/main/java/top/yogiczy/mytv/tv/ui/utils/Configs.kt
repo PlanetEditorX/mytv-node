@@ -420,9 +420,15 @@ object Configs {
         get() = SP.getBoolean(KEY.APP_AGREEMENT_AGREED.name, false)
         set(value) = SP.putBoolean(KEY.APP_AGREEMENT_AGREED.name, value)
 
-    /** 起始界面 */
+    /**
+     * 起始界面。
+     *
+     * 默认直接进直播页：全新安装的机器（电视盒子）开箱就该看到画面，而不是先落在
+     * 六宫格仪表盘上再自己找「直播」。仪表盘仍在，直播页按返回键即可回到它
+     * （见 `MainScreen` 里 Live 的 onBackPressed）。改过设置的用户按自己存的值走。
+     */
     var appStartupScreen: String
-        get() = SP.getString(KEY.APP_STARTUP_SCREEN.name, Screens.Dashboard.name)
+        get() = SP.getString(KEY.APP_STARTUP_SCREEN.name, Screens.Live.name)
         set(value) = SP.putString(KEY.APP_STARTUP_SCREEN.name, value)
 
     /**
