@@ -36,7 +36,7 @@
 <body>
 <div class="page">
   <h1>变更说明 · 网页内核回退与管理台全量化</h1>
-  <div class="sub">mytv-node · 2026-12-11 ~ 12-12 · 提交范围 <code>6381089..cdf3a93</code> · 设备已装 <code>1.0.27 (10027)</code></div>
+  <div class="sub">mytv-node · 2026-12-11 ~ 12-12 · 提交范围 <code>6381089..59c21ec</code> · 设备已装 <code>1.0.29 (10029)</code></div>
 
   <div class="lead">
     <b>一句话结论：</b>网页源内核从 Bromite 108 回退到<b>已实测可硬解的 Chromium 75</b> 并把下载链钉死；管理台从「能改几项」扩展为<b>全量设置台</b>（11 组 / 78 项 + 主题 + 源列表 + 频道别名），同时加了免密钥开关，解决了旧内核语法、浏览器缓存、深链切组等一连串问题。
@@ -54,6 +54,7 @@
     <tr><td>频道别名</td><td>新增编辑页：内置表 188 频道 / 2032 别名只读统计，自定义表可编辑，支持「用内置表初始化 / 清空 / 保存」；POST 后立即 <code>ChannelAlias.refresh()</code>，空内容改删文件</td><td><code>a0c4d18</code></td></tr>
     <tr><td>稳定性</td><td>所有响应加 <code>no-store</code>（否则浏览器一直跑旧面板）；深链 <code>#settings/theme</code> 能直接切组；<code>api()</code> 透传令牌；遥控键白名单扩到 3/4/20~25/66/82</td><td><code>73bd5d4</code> <code>a0c4d18</code></td></tr>
     <tr><td>加载遮罩</td><td>进度/黑屏模式不再在 DOM 加载完就撤遮罩：注入脚本轮询 video 出首帧（<code>readyState&gt;=2</code> + 真实尺寸，兼容同域 iframe）后才回调原生撤幕；切台重置；<code>AndroidView.update</code> 按 url 去重避免重组反复 loadUrl</td><td><code>cdf3a93</code></td></tr>
+    <tr><td>换台分组</td><td><code>MainContentState</code> 记住当前分组，同名频道跨组时按所在组定位下一个频道；CCTV5+ 在「体育」「央视」两组都相邻，不再跳错组</td><td><code>59c21ec</code></td></tr>
     <tr><td>CI</td><td>sync 脚本 npm install 失败不再静默吞错，打印 node/npm 版本与日志末 40 行并 <code>exit 1</code>；钉 Node 18</td><td><code>80e8972</code></td></tr>
   </table>
 
@@ -87,6 +88,7 @@
     <tr><td>免密钥</td><td>关掉后无令牌 401、带 <code>?t=</code> 200；开回来后全部接口直通</td><td><span class="tag t-ok">通过</span></td></tr>
     <tr><td>频道别名</td><td>POST 测试表 → status 1/1/1、文件 70B、日志「加载自定义频道名映射表完成，共 2 个映射」→ 清空后文件删除、恢复原状</td><td><span class="tag t-ok">通过</span></td></tr>
     <tr><td>加载遮罩</td><td>CCTV13 网页源：<code>init start</code> 15:16:17.360 → 硬解 <code>OMX.amlogic.avc.decoder.awesome</code> 15:16:20.605 → <code>videoReady sent 1280x720 state=4</code> 15:16:22.838；遮罩覆盖约 5.5s 起播空窗，<code>Cannot start</code> 计数 0</td><td><span class="tag t-ok">通过</span></td></tr>
+    <tr><td>换台分组</td><td>央视组内 <code>CCTV5+ → 下一个 → CCTV6电影</code>（修复前跳到体育组的「赛事最经典」）；真机按键序列 + logcat 频道名验证</td><td><span class="tag t-ok">通过</span></td></tr>
     <tr><td>App 内下载链</td><td>PC 侧下载 Gitee 新直链并核对大小/MD5 通过；设备 BusyBox wget 缺 <code>ssl_helper</code>，<b>App 内 OkHttp 路径未实测触发</b></td><td><span class="tag t-warn">待补测</span></td></tr>
   </table>
 
@@ -97,7 +99,7 @@
     <tr><td>真 Chromium 107</td><td><span class="tag t-info">不需要</span> 75 已同时满足页面兼容 + 硬解，107 无实测必要。</td></tr>
     <tr><td>签名冲突</td><td>设备装的是 debug 签名包；tag 正式包需 keystore，覆盖安装会签名冲突，需先卸载（SP 配置会丢）。</td></tr>
     <tr><td>设备传输</td><td>该盒子 adb file-sync 通道损坏（push 显示成功但设备 0 字节、screencap 卡死）；装机走 HTTP：Windows 起 <code>python -m http.server 8902 --bind 192.168.1.24</code>（8901 曾被占用/失效，以当前实际端口为准），设备用 <code>/vendor/xbin/wget</code> 下载后 <code>pm install -r -t</code>。注意 8899 被 SyncClipboard 占用。</td></tr>
-    <tr><td>构建复现</td><td><code>root@192.168.1.190:/root/build/mytv-node-src</code>，scp 单文件过去 → <code>APP_VERSION_NAME=1.0.27 APP_VERSION_CODE=10027 taskset -c 0-3 nice -n 19 ./gradlew :tv:assembleOriginalRelease --no-daemon</code>（约 2 分钟）。</td></tr>
+    <tr><td>构建复现</td><td><code>root@192.168.1.190:/root/build/mytv-node-src</code>，scp 单文件过去 → <code>APP_VERSION_NAME=1.0.29 APP_VERSION_CODE=10029 taskset -c 0-3 nice -n 19 ./gradlew :tv:assembleOriginalRelease --no-daemon</code>（约 2 分钟）。</td></tr>
   </table>
 
   <div class="foot">同步对象：开发 / 测试 · 详见 <code>docs/网页内核方案决策分析.md</code>（4.5 节记录了内核实测判据与下载链落地） · 仓库 <code>PlanetEditorX/mytv-node</code> main 分支</div>
