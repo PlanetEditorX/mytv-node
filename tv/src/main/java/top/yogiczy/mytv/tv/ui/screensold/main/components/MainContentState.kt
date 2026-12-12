@@ -53,6 +53,14 @@ class MainContentState(
     private var _currentChannel by mutableStateOf(Channel())
     val currentChannel get() = _currentChannel
 
+    /**
+     * 当前换台所处的分组下标。同一频道可能出现在多个分组（CCTV5+ 既在「体育」也在「央视」，
+     * 而且在这两组里都与 CCTV5 相邻），只靠 `indexOfFirst` 会命中体育组那一份，
+     * 于是「央视组从 CCTV1 按到 CCTV5+ 再按下一个」会跳到体育组的后续频道。
+     * 记住分组后，连续换台就始终留在用户当前所在的那一组。
+     */
+    private var _currentGroupIdx by mutableIntStateOf(-1)
+
     private var _currentChannelLineIdx by mutableIntStateOf(0)
     val currentChannelLineIdx get() = _currentChannelLineIdx
 
@@ -201,6 +209,30 @@ class MainContentState(
         }
     }
 
+    /**
+     * 用户当前实际所在的分组下标。
+     *
+     * 只要记住的分组还包含当前频道就继续用它——频道面板里选台、连续换台都靠这个保持分组；
+     * 只有当前频道不在该组（比如换台跨到了下一组）才重新定位。
+     */
+    private fun currentGroupIdx(list: ChannelGroupList): Int {
+        if (_currentGroupIdx in list.indices &&
+            list[_currentGroupIdx].channelList.any { it == _currentChannel }
+        ) return _currentGroupIdx
+
+        val idx = list.channelGroupIdx(_currentChannel)
+        _currentGroupIdx = idx
+        return idx
+    }
+
+    /** 当前频道在全局扁平列表里的下标，按用户所在分组定位，避免命中同名频道的另一份 */
+    private fun currentChannelGlobalIdx(list: ChannelGroupList): Int {
+        val groupIdx = currentGroupIdx(list)
+        if (groupIdx < 0) return list.channelIdx(_currentChannel)
+        val before = (0 until groupIdx).sumOf { list[it].channelList.size }
+        return before + list[groupIdx].channelList.indexOf(_currentChannel)
+    }
+
     private fun getPrevFavoriteChannel(): Channel? {
         if (!settingsViewModel.iptvChannelFavoriteListVisible) return null
 
@@ -238,11 +270,11 @@ class MainContentState(
             val channelGroupList = channelGroupListProvider()
             return if (settingsViewModel.iptvChannelChangeListLoop) {
                 val group =
-                    channelGroupList.getOrElse(channelGroupList.channelGroupIdx(_currentChannel)) { channelGroupList.first() }
+                    channelGroupList.getOrElse(currentGroupIdx(channelGroupList)) { channelGroupList.first() }
                 val currentIdx = group.channelList.indexOf(_currentChannel)
                 group.channelList.getOrElse(currentIdx - 1) { group.channelList.last() }
             } else {
-                val currentIdx = channelGroupList.channelIdx(_currentChannel)
+                val currentIdx = currentChannelGlobalIdx(channelGroupList)
                 channelGroupList.channelList.getOrElse(currentIdx - 1) {
                     channelGroupList.channelLastOrNull() ?: Channel()
                 }
@@ -255,11 +287,11 @@ class MainContentState(
             val channelGroupList = channelGroupListProvider()
             return if (settingsViewModel.iptvChannelChangeListLoop) {
                 val group =
-                    channelGroupList.getOrElse(channelGroupList.channelGroupIdx(_currentChannel)) { channelGroupList.first() }
+                    channelGroupList.getOrElse(currentGroupIdx(channelGroupList)) { channelGroupList.first() }
                 val currentIdx = group.channelList.indexOf(_currentChannel)
                 group.channelList.getOrElse(currentIdx + 1) { group.channelList.first() }
             } else {
-                val currentIdx = channelGroupList.channelIdx(_currentChannel)
+                val currentIdx = currentChannelGlobalIdx(channelGroupList)
                 channelGroupList.channelList.getOrElse(currentIdx + 1) {
                     channelGroupList.channelFirstOrNull() ?: Channel()
                 }
@@ -300,6 +332,14 @@ class MainContentState(
         _isTempChannelScreenVisible = true
 
         _currentChannel = channel
+        // 换台后校准分组：新频道仍在当前组就保持，跨组了就切到包含它的组。
+        // 同频道切线路时 channel == 旧值，当前组一定包含它，不会被改掉。
+        val groups = channelGroupListProvider()
+        if (_currentGroupIdx !in groups.indices ||
+            !groups[_currentGroupIdx].channelList.any { it == channel }
+        ) {
+            _currentGroupIdx = groups.channelGroupIdx(channel)
+        }
         _currentChannelLineIdx = getLineIdx(_currentChannel.lineList, lineIdx)
 
         _currentPlaybackEpgProgramme = playbackEpgProgramme
