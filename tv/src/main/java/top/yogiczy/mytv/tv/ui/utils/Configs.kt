@@ -37,6 +37,44 @@ object Configs {
     const val MIN_BOOT_LAUNCH_DELAY_SEC = 0
     const val MAX_BOOT_LAUNCH_DELAY_SEC = 300
 
+    /**
+     * 聚合显示频道清单的版本。
+     *
+     * 清单结构变化时递增：老设备读到低于当前版本的值，会整体换成新的精简默认清单。
+     * v1 = 内置表全量央视 + 全量卫视；v2 = CCTV1-16(含 5+) + 各省卫视。
+     */
+    private const val AGGREGATE_CHANNEL_LIST_VERSION = 2
+
+    /** 默认勾选的基础央视频道：CCTV1-16（含体育赛事 5+），不含 17/4K/8K/News/CGTN */
+    private val AGGREGATE_BASE_CCTV = listOf(
+        "CCTV1", "CCTV2", "CCTV3", "CCTV4", "CCTV5", "CCTV5+",
+        "CCTV6", "CCTV7", "CCTV8", "CCTV9", "CCTV10",
+        "CCTV11", "CCTV12", "CCTV13", "CCTV14", "CCTV15", "CCTV16",
+    )
+
+    /** 默认勾选的卫视频道：31 个省级卫视 + 深圳 / 厦门 */
+    private val AGGREGATE_PROVINCIAL_SATELLITE = listOf(
+        "北京卫视", "天津卫视", "河北卫视", "山西卫视", "内蒙古卫视",
+        "辽宁卫视", "吉林卫视", "黑龙江卫视", "东方卫视",
+        "江苏卫视", "浙江卫视", "安徽卫视", "东南卫视", "江西卫视", "山东卫视",
+        "河南卫视", "湖北卫视", "湖南卫视", "广东卫视", "广西卫视", "海南卫视",
+        "重庆卫视", "四川卫视", "贵州卫视", "云南卫视", "西藏卫视",
+        "陕西卫视", "甘肃卫视", "青海卫视", "宁夏卫视", "新疆卫视",
+        "深圳卫视", "厦门卫视",
+    )
+
+    /**
+     * 预设清单里彻底剔除的频道。
+     *
+     * 境外 / 外语频道（CGTN 各语种、CCTV4 欧美洲版、CCTVNews）与超高清试验频道（4K/8K）
+     * 日常收视用不上，留在清单里只会让遥控器越翻越长，直接从预设清单移除。
+     * 卫视里的少数民族语言台、付费台与极小众上星台同样不放进默认勾选。
+     */
+    private val AGGREGATE_EXCLUDED_CHANNELS = setOf(
+        "CCTVNews", "CCTV4K", "CCTV8K", "CCTV4欧洲", "CCTV4美洲",
+        "CGTN", "CGTN俄语", "CGTN法语", "CGTN西语", "CGTN阿语", "CGTN纪录",
+    )
+
     enum class KEY {
         /** ==================== 应用 ==================== */
         /** 开机自启 */
@@ -106,6 +144,9 @@ object Configs {
 
         /** 聚合模式显示的标准频道名（央视 + 卫视 + 自选） */
         IPTV_AGGREGATE_CHANNELS,
+
+        /** 聚合显示频道清单的版本，用于把老设备上的旧清单迁移到精简清单 */
+        IPTV_AGGREGATE_CHANNELS_VERSION,
 
         /** 频道图标提供 */
         IPTV_CHANNEL_LOGO_PROVIDER,
@@ -503,27 +544,36 @@ object Configs {
     /**
      * 聚合模式显示的标准频道名。
      *
-     * 首次启用（key 不存在）时默认勾选央视 + 卫视，用户可在设置页里增删。
-     * 这里用「key 是否存在」区分「没设置过」与「主动清空」：getInt 哨兵不适配 Set，
-     * 因此默认值用一个特殊标记写入，在读取时兑现成清单。
+     * 首次启用（key 不存在）时默认勾选「CCTV1-16 + 各省卫视」，
+     * 老设备升级时按清单版本号整体换成新的精简默认值。
      */
     var iptvAggregateChannels: Set<String>
         get() {
-            val raw = SP.getStringSet(KEY.IPTV_AGGREGATE_CHANNELS.name, emptySet())
-            // key 不存在 → SP 返回默认空集；此时给央视 + 卫视默认值
-            if (raw.isEmpty() && !SP.contains(KEY.IPTV_AGGREGATE_CHANNELS.name)) {
+            val stored = SP.getStringSet(KEY.IPTV_AGGREGATE_CHANNELS.name, emptySet())
+            if (!SP.contains(KEY.IPTV_AGGREGATE_CHANNELS.name)) {
                 return aggregateDefaultChannels()
             }
-            return raw
+            val version = SP.getInt(KEY.IPTV_AGGREGATE_CHANNELS_VERSION.name, 0)
+            if (version < AGGREGATE_CHANNEL_LIST_VERSION) {
+                // 老清单是「内置表全量央视 + 全量卫视」，混着 CCTVNews、CGTN 各语种、
+                // 4K/8K 试验频道和少数民族语言台。清单结构变了就整体换成精简默认值，
+                // 否则升级后电视上还是一屏用不上的台。这是默认值的迁移，不是保留用户自选。
+                val migrated = aggregateDefaultChannels()
+                persistAggregateChannels(migrated)
+                return migrated
+            }
+            return stored
         }
-        set(value) = SP.putStringSet(KEY.IPTV_AGGREGATE_CHANNELS.name, value)
+        set(value) = persistAggregateChannels(value)
 
-    /** 聚合模式默认显示频道：内置别名表里的央视 + 卫视 */
+    private fun persistAggregateChannels(value: Set<String>) {
+        SP.putStringSet(KEY.IPTV_AGGREGATE_CHANNELS.name, value)
+        SP.putInt(KEY.IPTV_AGGREGATE_CHANNELS_VERSION.name, AGGREGATE_CHANNEL_LIST_VERSION)
+    }
+
+    /** 聚合默认显示频道：最基础的 CCTV1-16（含 5+）+ 各省卫视 */
     fun aggregateDefaultChannels(): Set<String> =
-        aggregatePresetChannels()
-            .filter { it.second != AggregateGroup.OTHER }
-            .map { it.first }
-            .toSet()
+        (AGGREGATE_BASE_CCTV + AGGREGATE_PROVINCIAL_SATELLITE).toSet()
 
     /** 聚合模式分组 */
     enum class AggregateGroup(val label: String) {
@@ -534,11 +584,13 @@ object Configs {
 
     /**
      * 聚合模式预设频道清单：内置别名表的标准频道名 + 自动分组。
-     * 央视 = CCTV 开头（含 CGTN），卫视 = 名字含「卫视」，其余归「其他」。
+     *
+     * 这里剔除掉日常用不上的台（境外/外语、超高清试验频道），
+     * 剩下的「其他」类默认不勾选，需要时仍可在设置页里手动选。
      */
     fun aggregatePresetChannels(): List<Pair<String, AggregateGroup>> =
         top.yogiczy.mytv.core.data.utils.ChannelAlias.builtinAlias.keys
-            .filter { it.isNotBlank() && it != "__suffix" }
+            .filter { it.isNotBlank() && it != "__suffix" && it !in AGGREGATE_EXCLUDED_CHANNELS }
             .sorted()
             .map { name -> name to aggregateGroupOf(name) }
 

@@ -25,12 +25,30 @@ object ChannelAlias : Loggable("ChannelAlias") {
     fun standardChannelName(name: String): String {
         return nameCache.getOrPut(name) {
             measureTimedValue {
-                val normalizedSuffixes = getNormalizedSuffixes()
-                val nameWithoutSuffix =
-                    normalizedSuffixes.fold(name) { acc, suffix -> acc.removeSuffix(suffix) }
-                        .trim()
+                // 先洗掉名字里的格式噪音再找别名：
+                // 外网源常见 "CCTV-1 (720p)"、"湖南卫视 [Geo-blocked]"，
+                // 只靠后缀表删不掉括号，跨源合并就会全部落空。
+                val cleaned = sanitizeName(name).ifEmpty { name.trim() }
 
-                findAliasName(nameWithoutSuffix) ?: nameWithoutSuffix
+                // 候选按「原样 → 逐个剥后缀」排列，并且**必须原样优先**：
+                // CCTV-4K 剥掉后缀只剩 CCTV，若直接查剥离结果会把超高清台误归一。
+                val candidates = buildList {
+                    add(cleaned)
+                    getNormalizedSuffixes().forEach { suffix ->
+                        val stripped = cleaned.removeSuffix(suffix).trim()
+                        if (stripped.length >= 2 && stripped.uppercase() !in bareNetworkNames) {
+                            add(stripped)
+                        }
+                    }
+                }.distinct()
+
+                candidates.firstNotNullOfOrNull { findAliasName(it) }
+                    ?: candidates.firstNotNullOfOrNull { candidate ->
+                        // CCTV-1 / CCTV 1 这类分隔符写法归一后再查一次
+                        val normalized = normalizeCctvSeparator(candidate)
+                        if (normalized != candidate) findAliasName(normalized) else null
+                    }
+                    ?: candidates.last()
             }.let {
                 if (it.value != name) {
                     log.d(
@@ -47,6 +65,56 @@ object ChannelAlias : Loggable("ChannelAlias") {
     private fun getNormalizedSuffixes(): List<String> {
         return _aliasMap.getOrElse("__suffix") { emptyList() } + builtinAlias.getOrElse("__suffix") { emptyList() }
     }
+
+    /** 需要清洗的成对括号：(720p)、[Geo-blocked]、【高清】、FD(1080p) 之类 */
+    private val bracketPairs = listOf('(' to ')', '（' to '）', '[' to ']', '【' to '】')
+
+    /**
+     * 去掉频道名里的括号段。
+     *
+     * 外网源（iptv-org 等）习惯把分辨率、地区限制写在名字尾部，
+     * `CCTV-1 (720p)` 直接查别名表是查不到的，必须先剥掉这一层。
+     * 括号内容多为「720p」「Geo-blocked」「高清」这类格式标记，剥掉不会损失台名信息。
+     */
+    private fun stripBrackets(raw: String): String {
+        var text = raw
+        bracketPairs.forEach { (open, close) ->
+            while (true) {
+                val start = text.indexOf(open)
+                if (start < 0) return@forEach
+                val end = text.indexOf(close, start + 1)
+                if (end < 0) return@forEach
+                text = text.removeRange(start, end + 1).trim()
+            }
+        }
+        return text
+    }
+
+    /** `CCTV-1` / `CCTV 1` / `cctv_5` 里的分隔符归一成 `CCTV1` 这类标准形态 */
+    private val cctvSeparator = Regex("^cctv[\\s\\-_]+(?=\\d)", RegexOption.IGNORE_CASE)
+
+    private fun normalizeCctvSeparator(name: String): String =
+        name.replace(cctvSeparator, "CCTV")
+
+    /** 只剩台标没有频道号的裸名，不能当作剥离后缀的结果 */
+    private val bareNetworkNames = setOf("CCTV", "CGTN")
+
+    /** 名字尾部用**空格**分隔的画质标记："CCTV-4K HD"、"湖南卫视 高清" */
+    private val spacedTailTokens =
+        listOf("UHD", "HDR", "SDR", "HD", "高清", "超清", "标清", "4K", "8K")
+
+    private fun stripSpacedTail(raw: String): String {
+        var text = raw
+        while (true) {
+            val token = spacedTailTokens.firstOrNull {
+                text.length > it.length && text.endsWith(" $it", ignoreCase = true)
+            } ?: return text
+            text = text.dropLast(token.length + 1).trim()
+        }
+    }
+
+    /** 统一的名字清洗：去括号段 + 去空格分隔的尾部画质标记 */
+    private fun sanitizeName(raw: String): String = stripSpacedTail(stripBrackets(raw)).trim()
 
     private fun findAliasName(name: String): String? {
         return aliasMap.keys.firstOrNull { it.equals(name, ignoreCase = true) }
