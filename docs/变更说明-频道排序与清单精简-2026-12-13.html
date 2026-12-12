@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>变更说明 · v1.0.35 频道自然序 + 清单精简</title>
+<style>
+:root{--bg:#0f1419;--card:#1a2129;--line:#2c3742;--fg:#e6edf3;--dim:#9aa7b4;--ok:#3fb950;--warn:#d29922;--bad:#f85149;--accent:#58a6ff}
+*{box-sizing:border-box}
+body{margin:0;padding:32px 24px 64px;background:var(--bg);color:var(--fg);
+font:15px/1.7 -apple-system,"PingFang SC","Microsoft YaHei",system-ui,sans-serif}
+.wrap{max-width:980px;margin:0 auto}
+h1{font-size:26px;margin:0 0 6px}
+.sub{color:var(--dim);margin:0 0 28px;font-size:14px}
+h2{font-size:18px;margin:34px 0 12px;padding-left:10px;border-left:3px solid var(--accent)}
+h3{font-size:15px;margin:20px 0 8px;color:var(--accent)}
+table{width:100%;border-collapse:collapse;margin:10px 0 18px;font-size:14px}
+th,td{border:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top}
+th{background:var(--card);color:var(--dim);font-weight:600}
+code{background:var(--card);padding:1px 5px;border-radius:4px;font-size:13px;
+font-family:ui-monospace,Consolas,monospace;color:#ffa657}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin:12px 0}
+.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}
+ul{margin:8px 0 8px 20px;padding:0}li{margin:4px 0}
+.note{color:var(--dim);font-size:13px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<h1>v1.0.35 · 聚合频道自然序排列 + 默认清单去掉 CCTV5+</h1>
+<p class="sub">2026-12-13 · mytv-node · 装机实测通过后发布</p>
+
+<div class="card">
+<b>一句话：</b>聚合模式的央视组不再按「1、10、11 … 2」的字典序乱跳，改成<span class="ok">CCTV-1 → CCTV-16 连续顺序</span>、
+卫视组按行政区顺序；默认清单去掉付费的 CCTV5+，从 50 台精简到 <b>49 台</b>（央视 16 + 卫视 33），老设备首次启动自动迁移。
+</div>
+
+<h2>1. 需求与改动</h2>
+<table>
+<tr><th style="width:24%">需求</th><th>改动</th><th style="width:12%">状态</th></tr>
+<tr>
+<td>修翻台错乱</td>
+<td><code>AggregateChannelProcessor.merge</code> 原来 <code>sortedBy { standardName }</code> 是字典序
+（CCTV1、CCTV10、CCTV11 … CCTV2）。改为两级排序：① <code>presetOrder</code>（新增参数，来自
+<code>Configs.aggregateChannelOrder()</code> = 央视按台号 + 卫视按行政区顺序）；② 清单外频道用新增
+<code>naturalOrderKey()</code> 自然序（名字首段数字左补零到 4 位，CCTV2→<code>CCTV0002</code>，字符串比较等价数值比较）。</td>
+<td class="ok">✅ 实测</td>
+</tr>
+<tr>
+<td>设置页候选清单同序</td>
+<td><code>Configs.aggregatePresetChannels()</code> 原来 <code>.sorted()</code> 也是字典序，改为同一套 presetOrder + naturalOrderKey，
+设置页看到的顺序与上屏一致。</td>
+<td class="ok">✅ 实测</td>
+</tr>
+<tr>
+<td>去掉 CCTV5+</td>
+<td><code>AGGREGATE_BASE_CCTV</code> 删除 <code>"CCTV5+"</code>（体育赛事为付费频道）。默认清单从 50 台降到
+<b>49 台</b>：央视 16（CCTV1-16）+ 卫视 33（31 省级 + 深圳 / 厦门）。</td>
+<td class="ok">✅ 实测</td>
+</tr>
+<tr>
+<td>老设备自动迁移</td>
+<td><code>AGGREGATE_CHANNEL_LIST_VERSION</code> 2 → 3。老设备读到小于当前版本号时，整体重置为新的 49 项默认清单，
+不必手动清配置。</td>
+<td class="ok">✅ 实测</td>
+</tr>
+</table>
+
+<h2>2. 之前为什么翻台错乱</h2>
+<div class="card">
+纯字符串排序 <code>sortedBy { standardName }</code> 得到的是：<code>CCTV1, CCTV10, CCTV11, CCTV12 … CCTV16, CCTV2, CCTV3 …</code>。
+遥控器从 CCTV-1 往下按，第二台直接跳到 CCTV-10，再往后到 CCTV-16 才回到 CCTV-2，翻台完全错乱。<br>
+<b>修复：</b>预设内的台按 <code>presetOrder</code> 的固定次序；预设外的台用 <code>naturalOrderKey</code> 补零后比较，
+数字按数值排序。CCTV5+ 若存在，补零为 <code>CCTV0005+</code>，正好落在 CCTV5 与 CCTV6 之间——但本次已从默认清单移除。
+</div>
+
+<h2>3. 装机验证（设备 192.168.1.11，Android 9 / aarch64 机顶盒，armeabi-v7a 包）</h2>
+<p class="note">方法：安装 1.0.35（debug 签名覆盖 1.0.34）→ 冷启动触发清单 2→3 迁移 → <code>/api/configs</code> 读配置
++ 拉设备三源缓存离线复算 + 遥控器实测切换 + 截图读屏。</p>
+<table>
+<tr><th style="width:34%">检查项</th><th>结果</th></tr>
+<tr><td><code>/api/configs</code> 清单</td><td class="ok">iptvAggregateChannels = 49 项；含 CCTV5+ = false；央视 16 + 卫视 33</td></tr>
+<tr><td>清单版本迁移</td><td class="ok">IPTV_AGGREGATE_CHANNELS_VERSION 2 → 3，冷启动后自动重置为 49 项</td></tr>
+<tr><td>央视组顺序</td><td class="ok">CCTV1 → CCTV2 → … → CCTV16，连续无跳号（源缓存复算，线路 2–6 条/台）</td></tr>
+<tr><td>卫视组顺序</td><td class="ok">北京卫视 → 天津 → 河北 → … → 深圳 / 厦门，33 台按行政区顺序</td></tr>
+<tr><td>「其他」组</td><td class="ok">0 台（预设清单不含其他类，空组自动省略）</td></tr>
+<tr><td>合并命中</td><td class="ok">合并后标准台 213，命中预设 49，合计 169 条线路</td></tr>
+<tr><td>翻台边界实测</td><td class="ok">从 CCTV-16 奥林匹克按「下」<b>直接切到北京卫视</b>（BRTV，《档案》），无 CCTV5+ 夹在中间</td></tr>
+<tr><td>标准台名上屏</td><td class="ok">左上角台标「CCTV 16 奥林匹克」、信息栏「CCTV-16 奥林匹克 · 线路 1/4 · 央视网 HD」</td></tr>
+<tr><td>节目单</td><td class="ok">CCTV-16 真实节目：01:30—02:30 米兰荣耀-自由式滑雪男子空中技巧；02:30—04:00 实况录像…（非兜底文案）</td></tr>
+<tr><td>EPG 覆盖</td><td class="ok">命中 <b>48 / 49</b>，唯一缺「厦门卫视」——节目单源本身无此台，属数据源缺口</td></tr>
+</table>
+
+<h2>4. 影响面与回退</h2>
+<ul>
+<li>排序改动只在聚合模式生效；普通单源模式沿用源自带分组，不受影响。</li>
+<li>清单版本迁移只在 <code>version &lt; 3</code> 时触发一次；用户在管理台后续增删的频道按新版本号保存，不会再被重置。</li>
+<li>「其他」类频道（CHC / 风云 / 纬来 / 天映 / 求索等付费台、港台境外台）本来就不进预设清单；
+需要时仍可在管理台手写标准名，会归到「其他」组，不影响本次精简。</li>
+<li>想要 CCTV5+：管理台把 <code>CCTV5+</code> 写进显示清单即可，它会被归入央视组并按自然序落在 CCTV5 与 CCTV6 之间。</li>
+<li>已知数据缺口：厦门卫视在节目单源里没有对应频道，界面显示兜底文案。</li>
+</ul>
+
+<h2>5. 发布产物</h2>
+<table>
+<tr><th>文件</th><th>大小</th><th>说明</th></tr>
+<tr><td><code>mytv-android-tv-1.0.35-all-sdk23-original.apk</code></td><td>146.2 MB</td><td>全 ABI 合并包</td></tr>
+<tr><td><code>mytv-android-tv-1.0.35-arm64-v8a-sdk23-original.apk</code></td><td>91.5 MB</td><td>64 位设备</td></tr>
+<tr><td><code>mytv-android-tv-1.0.35-armeabi-v7a-sdk23-original.apk</code></td><td>84.5 MB</td><td>32 位设备（本机顶盒用此包）</td></tr>
+</table>
+<p class="note">CI 正式签名闸门通过，Release 非草稿、非预发布，三 ABI 齐全。</p>
+
+</div>
+</body>
+</html>
