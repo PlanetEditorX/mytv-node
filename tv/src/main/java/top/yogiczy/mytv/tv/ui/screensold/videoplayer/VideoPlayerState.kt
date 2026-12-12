@@ -213,7 +213,8 @@ fun rememberVideoPlayerState(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) state.play()
             else if (event == Lifecycle.Event.ON_STOP) {
-                if (!Configs.appPipEnable) state.pause()
+                // 画中画已移除：退到后台一律暂停
+                state.pause()
             }
         }
 

@@ -32,13 +32,11 @@ import top.yogiczy.mytv.tv.ui.screen.Screens
 import top.yogiczy.mytv.tv.ui.screen.about.AboutScreen
 import top.yogiczy.mytv.tv.ui.screen.agreement.AgreementScreen
 import top.yogiczy.mytv.tv.ui.screen.channels.ChannelsScreen
-import top.yogiczy.mytv.tv.ui.screen.dashboard.DashboardScreen
 import top.yogiczy.mytv.tv.ui.screen.favorites.FavoritesScreen
 import top.yogiczy.mytv.tv.ui.screen.loading.LoadingScreen
 import top.yogiczy.mytv.tv.ui.screen.push.PushScreen
 import top.yogiczy.mytv.tv.ui.screen.search.SearchScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.SettingsScreen
-import top.yogiczy.mytv.tv.ui.screen.settings.SettingsSubCategories
 import top.yogiczy.mytv.tv.ui.screen.settings.SettingsViewModel
 import top.yogiczy.mytv.tv.ui.screen.settings.settingsVM
 import top.yogiczy.mytv.tv.ui.screen.update.UpdateScreen
@@ -213,6 +211,12 @@ fun MainScreen(
         navController.navigateSingleTop(Screens.Loading())
     }
 
+    /** 主页（设置网格）里点内容导航：先退掉主页，再进目标页；直播是首页，退掉主页即回到直播。 */
+    fun navigateFromHub(route: String) {
+        navController.popBackStack(Screens.Settings(), inclusive = true)
+        navController.navigateSingleTop(route)
+    }
+
     NavHost(
         modifier = modifier,
         navController = navController,
@@ -242,26 +246,6 @@ fun MainScreen(
                 )
             }
 
-            composable(Screens.Dashboard()) {
-                DashboardScreen(
-                    currentIptvSourceProvider = { settingsViewModel.iptvSourceCurrent },
-                    toLiveScreen = { navController.navigateSingleTop(Screens.Live()) },
-                    toChannelsScreen = { navController.navigateSingleTop(Screens.Channels()) },
-                    toFavoritesScreen = { navController.navigateSingleTop(Screens.Favorites()) },
-                    toSearchScreen = { navController.navigateSingleTop(Screens.Search()) },
-                    toPushScreen = { navController.navigateSingleTop(Screens.Push()) },
-                    toSettingsScreen = { navController.navigateSingleTop(Screens.Settings()) },
-                    toAboutScreen = { navController.navigateSingleTop(Screens.About()) },
-                    toSettingsIptvSourceScreen = {
-                        navController.navigateSingleTop(
-                            Screens.Settings.withArgs(SettingsSubCategories.IPTV_SOURCE)
-                        )
-                    },
-                    onReload = { reload() },
-                    onBackPressed = onBackPressed,
-                )
-            }
-
             composable(Screens.Live()) {
                 val doubleBackPressedExitState = rememberDoubleBackPressedExitState()
 
@@ -277,9 +261,6 @@ fun MainScreen(
                             } else {
                                 navController.navigateSingleTop(Screens.Settings())
                             }
-                        },
-                        toDashboardScreen  ={
-                            navController.navigateSingleTop(Screens.Dashboard())
                         },
                         onBackPressed = {
                             if (settingsViewModel.appStartupScreen == Screens.Live.name) {
@@ -350,6 +331,12 @@ fun MainScreen(
                     },
                     channelGroupListProvider = channelGroupListProvider,
                     rawChannelGroupListProvider = rawChannelGroupListProvider,
+                    toLiveScreen = { navigateFromHub(Screens.Live()) },
+                    toChannelsScreen = { navigateFromHub(Screens.Channels()) },
+                    toFavoritesScreen = { navigateFromHub(Screens.Favorites()) },
+                    toSearchScreen = { navigateFromHub(Screens.Search()) },
+                    toPushScreen = { navigateFromHub(Screens.Push()) },
+                    toAboutScreen = { navigateFromHub(Screens.About()) },
                     onCheckUpdate = { checkUpdate(false) },
                     onUpdateNow = { updateNow() },
                     onReload = { reload() },

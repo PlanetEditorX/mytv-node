@@ -57,7 +57,6 @@ fun MainContent(
     settingsViewModel: SettingsViewModel = settingsVM,
     onChannelFavoriteToggle: (Channel) -> Unit = {},
     toSettingsScreen: (SettingsSubCategories?) -> Unit = {},
-    toDashboardScreen: () -> Unit = {},
     onBackPressed: () -> Unit = {},
 ) {
     val coroutineScope = rememberCoroutineScope()
@@ -410,10 +409,6 @@ fun MainContent(
                     EpgRepository(settingsViewModel.epgSourceCurrent).clearCache()
                     Snackbar.show("缓存已清除，请重启应用")
                 }
-            },
-            toDashboardScreen = {
-                mainContentState.isQuickOpScreenVisible = false
-                toDashboardScreen()
             },
             onClose = { mainContentState.isQuickOpScreenVisible = false },
         )

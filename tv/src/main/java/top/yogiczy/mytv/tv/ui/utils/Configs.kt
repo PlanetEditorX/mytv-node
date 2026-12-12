@@ -424,12 +424,14 @@ object Configs {
     /**
      * 起始界面。
      *
-     * 默认直接进直播页：全新安装的机器（电视盒子）开箱就该看到画面，而不是先落在
-     * 六宫格仪表盘上再自己找「直播」。仪表盘仍在，直播页按返回键即可回到它
-     * （见 `MainScreen` 里 Live 的 onBackPressed）。改过设置的用户按自己存的值走。
+     * 起始界面。仪表盘（Dashboard）已并入设置页，直播页是唯一首页：
+     * 全新安装直接进直播；老版本存下的「Dashboard」等取值一律回到直播页。
+     * 「设置 / 主页」从直播页浮层的「设置」按钮进入。
      */
     var appStartupScreen: String
-        get() = SP.getString(KEY.APP_STARTUP_SCREEN.name, Screens.Live.name)
+        get() = SP.getString(KEY.APP_STARTUP_SCREEN.name, Screens.Live.name).takeIf {
+            it == Screens.Live.name
+        } ?: Screens.Live.name
         set(value) = SP.putString(KEY.APP_STARTUP_SCREEN.name, value)
 
     /**

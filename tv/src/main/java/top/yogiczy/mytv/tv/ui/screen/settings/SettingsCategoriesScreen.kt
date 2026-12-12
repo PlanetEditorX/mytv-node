@@ -16,20 +16,26 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
 import androidx.compose.material.icons.automirrored.outlined.LibraryBooks
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.CloudSync
+import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.ColorLens
 import androidx.compose.material.icons.outlined.ControlCamera
 import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.DisplaySettings
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LiveTv
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.SmartDisplay
+import androidx.compose.material.icons.outlined.Tv
 import androidx.compose.material.icons.outlined.Update
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.runtime.Composable
@@ -66,20 +72,91 @@ import top.yogiczy.mytv.tv.ui.utils.handleKeyEvents
 import top.yogiczy.mytv.tv.ui.utils.ifElse
 import top.yogiczy.mytv.tv.ui.utils.saveFocusRestorer
 
+/** 主页 / 设置网格里的一格：内容导航（直播、频道…）与设置入口统一成瓦片。 */
+private data class HubTile(
+    val title: String,
+    val icon: ImageVector,
+    val onSelect: () -> Unit,
+)
+
+/** 按功能分组的一段：组标题 + 若干瓦片。 */
+private data class HubGroup(
+    val title: String,
+    val tiles: List<HubTile>,
+)
+
+/**
+ * 主页 = 设置。原来独立的「仪表盘 / 主界面」已并入这里：
+ * 顶部是内容导航（直播 / 全部频道 / 收藏 / 搜索 / 推送），下面按功能分组排布所有设置入口，
+ * 沿用设置页的自动换行网格（6 列，每瓦片占 2 列，一行 3 个）。
+ */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun SettingsCategoriesScreen(
     modifier: Modifier = Modifier,
     toSettingsCategoryScreen: (category: SettingsCategories) -> Unit = {},
+    toLiveScreen: () -> Unit = {},
+    toChannelsScreen: () -> Unit = {},
+    toFavoritesScreen: () -> Unit = {},
+    toSearchScreen: () -> Unit = {},
+    toPushScreen: () -> Unit = {},
+    toAboutScreen: () -> Unit = {},
     onBackPressed: () -> Unit = {},
 ) {
     val childPadding = rememberChildPadding()
+
+    fun catTile(category: SettingsCategories): HubTile =
+        HubTile(category.title, category.icon) { toSettingsCategoryScreen(category) }
+
+    val groups = listOf(
+        HubGroup(
+            title = "内容与导航",
+            tiles = listOf(
+                HubTile("直播", Icons.Outlined.Tv, toLiveScreen),
+                HubTile("全部频道", Icons.Outlined.GridView, toChannelsScreen),
+                HubTile("收藏", Icons.Outlined.FavoriteBorder, toFavoritesScreen),
+                HubTile("搜索", Icons.Outlined.Search, toSearchScreen),
+                HubTile("推送", Icons.Outlined.CloudUpload, toPushScreen),
+            ),
+        ),
+        HubGroup(
+            title = "直播源与节目单",
+            tiles = listOf(catTile(SettingsCategories.IPTV), catTile(SettingsCategories.EPG)),
+        ),
+        HubGroup(
+            title = "播放与显示",
+            tiles = listOf(
+                catTile(SettingsCategories.VIDEO_PLAYER),
+                catTile(SettingsCategories.UI),
+                catTile(SettingsCategories.THEME),
+                catTile(SettingsCategories.CONTROL),
+            ),
+        ),
+        HubGroup(
+            title = "应用与系统",
+            tiles = listOf(
+                catTile(SettingsCategories.APP),
+                catTile(SettingsCategories.UPDATE),
+                catTile(SettingsCategories.NETWORK),
+                catTile(SettingsCategories.CLOUD_SYNC),
+            ),
+        ),
+        HubGroup(
+            title = "高级与关于",
+            tiles = listOf(
+                catTile(SettingsCategories.PERMISSIONS),
+                catTile(SettingsCategories.DEBUG),
+                catTile(SettingsCategories.LOG),
+                HubTile("关于", Icons.Outlined.Info, toAboutScreen),
+            ),
+        ),
+    )
 
     AppScreen(
         modifier = modifier
             .padding(top = 10.dp)
             .focusOnLaunched(),
-        header = { Text("设置") },
+        header = { Text("主页") },
         canBack = true,
         onBackPressed = onBackPressed,
     ) {
@@ -95,19 +172,41 @@ fun SettingsCategoriesScreen(
             verticalArrangement = Arrangement.spacedBy(20.dp),
             horizontalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            items(SettingsCategories.entries) {
-                SettingsCategoryItem(
-                    modifier = Modifier.ifElse(
-                        it == SettingsCategories.entries.first(),
-                        Modifier.focusRequester(firstItemFocusRequester)
-                    ),
-                    title = it.title,
-                    imageVector = it.icon,
-                    onSelected = { toSettingsCategoryScreen(it) },
-                )
+            var firstTileAssigned = false
+
+            groups.forEach { group ->
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    HubGroupHeader(group.title)
+                }
+                group.tiles.forEach { tile ->
+                    item {
+                        val itemModifier = if (!firstTileAssigned) {
+                            firstTileAssigned = true
+                            Modifier.focusRequester(firstItemFocusRequester)
+                        } else {
+                            Modifier
+                        }
+                        SettingsCategoryItem(
+                            modifier = itemModifier,
+                            title = tile.title,
+                            imageVector = tile.icon,
+                            onSelected = tile.onSelect,
+                        )
+                    }
+                }
             }
         }
     }
+}
+
+@Composable
+private fun HubGroupHeader(title: String) {
+    Text(
+        text = title,
+        style = MaterialTheme.typography.titleMedium,
+        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
+        modifier = Modifier.padding(start = 4.dp, top = 6.dp),
+    )
 }
 
 @Composable

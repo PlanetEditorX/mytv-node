@@ -64,7 +64,6 @@ fun QuickOpScreen(
     onShowSubtitleTracks: () -> Unit = {},
     onClearCache: () -> Unit = {},
     toSettingsScreen: (SettingsSubCategories?) -> Unit = {},
-    toDashboardScreen: () -> Unit = {},
     onClose: () -> Unit = {},
 ) {
     val screenAutoCloseState = rememberScreenAutoCloseState(onTimeout = onClose)
@@ -100,7 +99,6 @@ fun QuickOpScreen(
             onShowSubtitleTracks = onShowSubtitleTracks,
             onShowMoreSettings = { toSettingsScreen(null) },
             onClearCache = onClearCache,
-            toDashboardScreen = toDashboardScreen,
             onUserAction = { screenAutoCloseState.active() },
             onDismissRequest = onClose,
         )
@@ -168,7 +166,6 @@ private fun QuickOpScreenBottom(
     onShowSubtitleTracks: () -> Unit = {},
     onShowMoreSettings: () -> Unit = {},
     onClearCache: () -> Unit = {},
-    toDashboardScreen: () -> Unit = {},
     onUserAction: () -> Unit = {},
     onDismissRequest: () -> Unit = {},
 ) {
@@ -218,7 +215,6 @@ private fun QuickOpScreenBottom(
                 onShowAudioTracks = onShowAudioTracks,
                 onShowSubtitleTracks = onShowSubtitleTracks,
                 onClearCache = onClearCache,
-                toDashboardScreen = toDashboardScreen,
                 onUserAction = onUserAction,
                 onDismissRequest = onDismissRequest,
             )

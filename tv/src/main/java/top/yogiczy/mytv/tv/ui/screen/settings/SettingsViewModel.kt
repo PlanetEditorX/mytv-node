@@ -46,15 +46,6 @@ class SettingsViewModel : ViewModel() {
             afterSetWhenCloudSyncAutoPull()
         }
 
-    private var _appPipEnable by mutableStateOf(false)
-    var appPipEnable: Boolean
-        get() = _appPipEnable
-        set(value) {
-            _appPipEnable = value
-            Configs.appPipEnable = value
-            afterSetWhenCloudSyncAutoPull()
-        }
-
     private var _appLastLatestVersion by mutableStateOf("")
     var appLastLatestVersion: String
         get() = _appLastLatestVersion
@@ -73,7 +64,7 @@ class SettingsViewModel : ViewModel() {
             afterSetWhenCloudSyncAutoPull()
         }
 
-    private var _appStartupScreen by mutableStateOf(Screens.Dashboard.name)
+    private var _appStartupScreen by mutableStateOf(Screens.Live.name)
     var appStartupScreen: String
         get() = _appStartupScreen
         set(value) {
@@ -861,7 +852,6 @@ class SettingsViewModel : ViewModel() {
     fun refresh() {
         _appBootLaunch = Configs.appBootLaunch
         _appBootLaunchDelaySec = Configs.appBootLaunchDelaySec
-        _appPipEnable = Configs.appPipEnable
         _appLastLatestVersion = Configs.appLastLatestVersion
         _appAgreementAgreed = Configs.appAgreementAgreed
         _appStartupScreen = Configs.appStartupScreen

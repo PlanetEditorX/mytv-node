@@ -7,7 +7,6 @@ enum class Screens(
 ) {
     Agreement,
     Loading,
-    Dashboard,
     Live,
     Channels,
     Favorites,

@@ -6,9 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.SyncAlt
 import androidx.compose.runtime.Composable
@@ -16,7 +14,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -24,77 +21,18 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
-import kotlinx.coroutines.launch
 import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSource
-import top.yogiczy.mytv.core.data.repositories.iptv.IptvRepository
-import top.yogiczy.mytv.tv.ui.rememberChildPadding
-import top.yogiczy.mytv.tv.ui.screen.components.AppScreen
-import top.yogiczy.mytv.tv.ui.screen.dashboard.components.DashboardModuleList
-import top.yogiczy.mytv.tv.ui.screen.dashboard.components.DashboardTime
-import top.yogiczy.mytv.tv.ui.theme.MyTvTheme
-import top.yogiczy.mytv.tv.ui.utils.Configs
-import top.yogiczy.mytv.tv.ui.utils.focusOnLaunched
 import top.yogiczy.mytv.tv.ui.utils.handleKeyEvents
 
-@Composable
-fun DashboardScreen(
-    modifier: Modifier = Modifier,
-    currentIptvSourceProvider: () -> IptvSource = { IptvSource() },
-    toLiveScreen: () -> Unit = {},
-    toChannelsScreen: () -> Unit = {},
-    toFavoritesScreen: () -> Unit = {},
-    toSearchScreen: () -> Unit = {},
-    toPushScreen: () -> Unit = {},
-    toSettingsScreen: () -> Unit = {},
-    toAboutScreen: () -> Unit = {},
-    toSettingsIptvSourceScreen: () -> Unit = {},
-    onReload: () -> Unit = {},
-    onBackPressed: () -> Unit = {},
-) {
-    val childPadding = rememberChildPadding()
-    val coroutineScope = rememberCoroutineScope()
-
-    AppScreen(
-        modifier = modifier,
-        header = {
-            DashboardScreeIptvSource(
-                currentIptvSourceProvider = currentIptvSourceProvider,
-                toSettingsIptvSourceScreen = toSettingsIptvSourceScreen,
-                clearCurrentIptvSourceCache = {
-                    coroutineScope.launch {
-                        IptvRepository(Configs.iptvSourceCurrent).clearCache()
-                        onReload()
-                    }
-                },
-            )
-        },
-        headerExtra = { DashboardTime() },
-        onBackPressed = onBackPressed,
-    ) {
-        LazyColumn(
-            contentPadding = PaddingValues(top = 20.dp, bottom = childPadding.bottom),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
-        ) {
-            item {
-                DashboardModuleList(
-                    modifier = Modifier.focusOnLaunched(),
-                    toLiveScreen = toLiveScreen,
-                    toChannelsScreen = toChannelsScreen,
-                    toFavoritesScreen = toFavoritesScreen,
-                    toSearchScreen = toSearchScreen,
-                    toPushScreen = toPushScreen,
-                    toSettingsScreen = toSettingsScreen,
-                    toAboutScreen = toAboutScreen,
-                )
-            }
-        }
-    }
-}
-
+/**
+ * 播放页 / 浮层左上角的「当前直播源」头部。
+ *
+ * 原来属于仪表盘；仪表盘已并入设置页，这个组件仍被直播浮层复用，故保留。
+ * 单击进入直播源设置，长按清空当前源缓存。
+ */
 @Composable
 fun DashboardScreeIptvSource(
     modifier: Modifier = Modifier,
@@ -127,7 +65,7 @@ fun DashboardScreeIptvSource(
                 onLongSelect = clearCurrentIptvSourceCache,
             )
             .alpha(alpha.value)
-            .background(Color.Transparent,RectangleShape),
+            .background(Color.Transparent, RectangleShape),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -136,16 +74,5 @@ fun DashboardScreeIptvSource(
             Text(currentIptvSource.name)
             if (isFocused) Icon(Icons.Default.SyncAlt, contentDescription = null)
         }
-    }
-}
-
-@Preview(device = "id:Android TV (720p)")
-@Composable
-private fun DashboardScreenScreen() {
-    MyTvTheme {
-        DashboardScreen(
-            currentIptvSourceProvider = { IptvSource(name = "默认直播源1") },
-        )
-        // PreviewWithLayoutGrids { }
     }
 }

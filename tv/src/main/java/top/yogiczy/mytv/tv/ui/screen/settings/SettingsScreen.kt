@@ -69,6 +69,12 @@ fun SettingsScreen(
     startDestinationProvider: () -> String? = { null },
     channelGroupListProvider: () -> ChannelGroupList = { ChannelGroupList() },
     rawChannelGroupListProvider: () -> ChannelGroupList = { ChannelGroupList() },
+    toLiveScreen: () -> Unit = {},
+    toChannelsScreen: () -> Unit = {},
+    toFavoritesScreen: () -> Unit = {},
+    toSearchScreen: () -> Unit = {},
+    toPushScreen: () -> Unit = {},
+    toAboutScreen: () -> Unit = {},
     settingsViewModel: SettingsViewModel = settingsVM,
     onCheckUpdate: () -> Unit = {},
     onUpdateNow: () -> Unit = {},
@@ -94,6 +100,12 @@ fun SettingsScreen(
                 composable(route = "categories") {
                     SettingsCategoriesScreen(
                         toSettingsCategoryScreen = { navController.navigateSingleTop(it.name) },
+                        toLiveScreen = toLiveScreen,
+                        toChannelsScreen = toChannelsScreen,
+                        toFavoritesScreen = toFavoritesScreen,
+                        toSearchScreen = toSearchScreen,
+                        toPushScreen = toPushScreen,
+                        toAboutScreen = toAboutScreen,
                         onBackPressed = onBackPressed,
                     )
                 }

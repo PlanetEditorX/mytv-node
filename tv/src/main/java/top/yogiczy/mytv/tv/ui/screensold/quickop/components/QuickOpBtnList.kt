@@ -12,7 +12,6 @@ import androidx.compose.material.icons.outlined.Audiotrack
 import androidx.compose.material.icons.outlined.Book
 import androidx.compose.material.icons.outlined.ClearAll
 import androidx.compose.material.icons.outlined.ControlCamera
-import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SlowMotionVideo
 import androidx.compose.material.icons.outlined.Subtitles
@@ -52,7 +51,6 @@ fun QuickOpBtnList(
     onShowSubtitleTracks: () -> Unit = {},
     onShowMoreSettings: () -> Unit = {},
     onClearCache: () -> Unit = {},
-    toDashboardScreen: () -> Unit = {},
     onUserAction: () -> Unit = {},
     onDismissRequest: () -> Unit = {},
 ) {
@@ -161,14 +159,6 @@ fun QuickOpBtnList(
                 title = "清除缓存",
                 imageVector = Icons.Outlined.ClearAll,
                 onSelect = onClearCache,
-            )
-        }
-
-        item {
-            QuickOpBtn(
-                title = "主界面",
-                imageVector = Icons.Outlined.Home,
-                onSelect = toDashboardScreen,
             )
         }
 
