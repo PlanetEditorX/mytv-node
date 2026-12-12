@@ -23,6 +23,7 @@ import androidx.tv.material3.ListItemDefaults
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSourceList
+import top.yogiczy.mytv.tv.ui.material.Padding
 import top.yogiczy.mytv.tv.ui.rememberChildPadding
 import top.yogiczy.mytv.tv.ui.screen.components.AppScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsListItem
@@ -90,7 +91,7 @@ fun SettingsAggregateScreen(
 
 @Composable
 private fun AggregateToggleTab(
-    childPadding: androidx.compose.foundation.layout.PaddingValues,
+    childPadding: Padding,
     enabled: Boolean,
     onEnabledChange: (Boolean) -> Unit,
     sourceCount: Int,
@@ -131,7 +132,7 @@ private fun AggregateToggleTab(
 
 @Composable
 private fun AggregateSourceTab(
-    childPadding: androidx.compose.foundation.layout.PaddingValues,
+    childPadding: Padding,
     sourceList: IptvSourceList,
     selected: Set<String>,
     onChange: (Set<String>) -> Unit,
@@ -178,7 +179,7 @@ private fun AggregateSourceTab(
 
 @Composable
 private fun AggregateChannelTab(
-    childPadding: androidx.compose.foundation.layout.PaddingValues,
+    childPadding: Padding,
     selected: Set<String>,
     onChange: (Set<String>) -> Unit,
 ) {
