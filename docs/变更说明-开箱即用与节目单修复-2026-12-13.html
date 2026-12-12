@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>变更说明 · v1.0.34 开箱即用</title>
+<style>
+:root{--bg:#0f1419;--card:#1a2129;--line:#2c3742;--fg:#e6edf3;--dim:#9aa7b4;--ok:#3fb950;--warn:#d29922;--bad:#f85149;--accent:#58a6ff}
+*{box-sizing:border-box}
+body{margin:0;padding:32px 24px 64px;background:var(--bg);color:var(--fg);
+font:15px/1.7 -apple-system,"PingFang SC","Microsoft YaHei",system-ui,sans-serif}
+.wrap{max-width:980px;margin:0 auto}
+h1{font-size:26px;margin:0 0 6px}
+.sub{color:var(--dim);margin:0 0 28px;font-size:14px}
+h2{font-size:18px;margin:34px 0 12px;padding-left:10px;border-left:3px solid var(--accent)}
+h3{font-size:15px;margin:20px 0 8px;color:var(--accent)}
+table{width:100%;border-collapse:collapse;margin:10px 0 18px;font-size:14px}
+th,td{border:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top}
+th{background:var(--card);color:var(--dim);font-weight:600}
+code{background:var(--card);padding:1px 5px;border-radius:4px;font-size:13px;
+font-family:ui-monospace,Consolas,monospace;color:#ffa657}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin:12px 0}
+.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}
+ul{margin:8px 0 8px 20px;padding:0}li{margin:4px 0}
+.note{color:var(--dim);font-size:13px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<h1>v1.0.34 · 开箱即用：默认聚合 + 直接进直播 + 节目单修复</h1>
+<p class="sub">2026-12-13 · mytv-node · 装机实测通过后发布</p>
+
+<div class="card">
+<b>一句话：</b>全新安装的机器，同意一次使用须知后<span class="ok">直接进入直播页播放 CCTV-1 综合</span>，
+分组只有「央视 / 卫视」，每个台都带真实节目单——不需要选源、不需要开开关、不需要启动内核。
+</div>
+
+<h2>1. 需求与改动</h2>
+<table>
+<tr><th style="width:26%">需求</th><th>改动</th><th style="width:14%">状态</th></tr>
+<tr>
+<td>全新安装默认就是聚合模式</td>
+<td><code>Configs.iptvAggregateMode</code> 默认值 <code>false → true</code>。只影响「没存过该 key」的全新安装；
+在设置里关过的人按自己存的 <code>false</code> 走，不会被强行打开。</td>
+<td class="ok">✅ 实测</td>
+</tr>
+<tr>
+<td>不用管源与内核</td>
+<td>原有链路已够：<code>NodeIntegration.bootstrap</code> 无条件 <code>seedSources()</code> 注入内置聚合源并设为当前源，
+EPG 同步切到本机 <code>playback.xml</code>；node 服务默认启用。<b>本次未改动，仅验证</b>。</td>
+<td class="ok">✅ 实测</td>
+</tr>
+<tr>
+<td>默认显示央视 + 卫视</td>
+<td>默认清单 = <code>CCTV1-16(含 5+)</code> + 31 个省级卫视 + 深圳/厦门 = <b>50 个</b>；
+源自带分组与未匹配频道全部丢弃。</td>
+<td class="ok">✅ 实测</td>
+</tr>
+<tr>
+<td>开箱直接看节目</td>
+<td><code>Configs.appStartupScreen</code> 默认 <code>Dashboard → Live</code>。仪表盘仍在，直播页按返回键可达。</td>
+<td class="ok">✅ 实测</td>
+</tr>
+<tr>
+<td>台名归一为最标准写法</td>
+<td>新增 <code>ChannelAlias.standardDisplayName</code>：键 <code>CCTV1</code> 上屏为 <code>CCTV-1 综合</code>。
+键负责合并/清单/节目单索引，显示名只管上屏。</td>
+<td class="ok">✅ 实测</td>
+</tr>
+</table>
+
+<h2>2. 节目单为什么一直是「00:00 — 23:59 精彩节目」</h2>
+<p class="note">
+这句文案其实是 <code>LiveChannelsChannelInfo</code> 里 <code>programme == null</code> 的兜底，
+不是内置服务下发的数据。顺着 <code>programme</code> 为空往下查，命中的是 <b>三处独立断点</b>，任何一处都能让整份节目单作废：
+</p>
+
+<h3>断点 1 · 凌晨根本不加载</h3>
+<div class="card">
+<code>refreshEpg()</code> 开头：<code>hour &lt; 2</code> 就 <code>return</code>，连缓存都不读。<br>
+→ 凌晨开机、或任何时刻的全新安装，节目单为空。<br>
+<b>修复：</b>闸门只挡「联网刷新」。新增 <code>EpgRepository.getEpgList(allowRefresh)</code>，
+未到阈值时只读缓存；<b>完全没有缓存时仍抓一次</b>（<code>getOrRefresh</code> 的 <code>data == null</code> 分支兜底）。
+</div>
+
+<h3>断点 2 · 匹配永远不相等</h3>
+<div class="card">
+<code>EpgList.match</code> 只做 <code>equals</code>：节目单侧 <code>&lt;channel id="CCTV1综合"&gt;</code>，
+频道侧 <code>epgName</code> 已被归一成 <code>CCTV1</code>。<br>
+<b>修复：</b>加惰性 <code>normalizedIndex</code>（把节目单台名过一遍同样的归一化）作为兜底，
+精确匹配仍优先。离线用设备缓存复算：<span class="ok">49/50 命中</span>，唯一未命中的是厦门卫视——节目单源本身没有这个台。
+</div>
+
+<h3>断点 3 · 过滤把结果筛空</h3>
+<div class="card">
+<code>refreshEpg</code> 里 <code>epg.channelList.any { it in filteredChannels }</code> 同样精确比较，
+即使前两步都成功，也会在过滤阶段把整份节目单筛成空。<br>
+<b>修复：</b>比较前先归一化（<code>ChannelAlias.standardChannelName(name) in wanted</code>）。
+</div>
+
+<h2>3. 标准台名对照（央视 17 个）</h2>
+<table>
+<tr><th>归一化键</th><th>上屏标准台名</th><th>归一化键</th><th>上屏标准台名</th></tr>
+<tr><td>CCTV1</td><td>CCTV-1 综合</td><td>CCTV10</td><td>CCTV-10 科教</td></tr>
+<tr><td>CCTV2</td><td>CCTV-2 财经</td><td>CCTV11</td><td>CCTV-11 戏曲</td></tr>
+<tr><td>CCTV3</td><td>CCTV-3 综艺</td><td>CCTV12</td><td>CCTV-12 社会与法</td></tr>
+<tr><td>CCTV4</td><td>CCTV-4 中文国际</td><td>CCTV13</td><td>CCTV-13 新闻</td></tr>
+<tr><td>CCTV5</td><td>CCTV-5 体育</td><td>CCTV14</td><td>CCTV-14 少儿</td></tr>
+<tr><td>CCTV5+</td><td>CCTV-5+ 体育赛事</td><td>CCTV15</td><td>CCTV-15 音乐</td></tr>
+<tr><td>CCTV6</td><td>CCTV-6 电影</td><td>CCTV16</td><td>CCTV-16 奥林匹克</td></tr>
+<tr><td>CCTV7</td><td>CCTV-7 国防军事</td><td rowspan="2" colspan="2" class="note">卫视原名即标准名（湖南卫视 / 东方卫视 …），表里未收录的一律原样返回</td></tr>
+<tr><td>CCTV8</td><td>CCTV-8 电视剧</td></tr>
+<tr><td>CCTV9</td><td>CCTV-9 纪录</td><td colspan="2" class="note">依据：央视官方台标写法 = <code>CCTV-</code> + 序号 + 空格 + 频道名</td></tr>
+</table>
+
+<h2>4. 装机验证（全新安装复现）</h2>
+<p class="note">方法：清空 <code>/data/data/com.mytvnode.app/shared_prefs/*.xml</code> 后冷启动，等价于全新安装（15 个配置 XML 全部为 0）。</p>
+<table>
+<tr><th style="width:34%">检查项</th><th>结果</th></tr>
+<tr><td>首屏</td><td>使用须知（必须同意一次，法律免责页）→ 同意后<b>直接进入直播页</b>，无仪表盘中转</td></tr>
+<tr><td>播放</td><td class="ok">CCTV-1 综合，线路 1/3，960×540 25FPS</td></tr>
+<tr><td>信息栏节目单</td><td class="ok">01:49 — 02:01 中华古树-0001号水杉（4K）；下一档 02:01 — 02:32 晚间新闻</td></tr>
+<tr><td>分组</td><td class="ok">仅「央视」「卫视」（空组自动省略）</td></tr>
+<tr><td>频道名</td><td class="ok">CCTV-1 综合 / CCTV-2 财经 / CCTV-10 科教 / CCTV-16 奥林匹克 …（标准台名）</td></tr>
+<tr><td>节目单覆盖率</td><td class="ok">列表每个台都有真实节目名（CCTV-2 → 健康之路 01:45–02:25，百家讲坛 02:25–03:05）</td></tr>
+<tr><td>源与节目单自动就位</td><td class="ok">IPTV_SOURCE_CURRENT / EPG_SOURCE_CURRENT 均为「本机」，EPG_BUILTIN_MIGRATED=true</td></tr>
+<tr><td><code>/api/configs</code> 实测</td><td class="ok">iptvAggregateMode=true，iptvAggregateChannels=50 项，appStartupScreen=Live</td></tr>
+</table>
+
+<h2>5. 影响面与回退</h2>
+<ul>
+<li>两项默认值都只在 key 不存在时生效，已有配置不会被改写。</li>
+<li>节目单三处修复对普通单源模式同样生效（此前普通模式下同样会漏节目）。</li>
+<li>回退到单源全量显示：设置 → 聚合模式 → 总开关关掉；回退到仪表盘首屏：设置 → 应用 → 起始界面。</li>
+<li>已知数据缺口：厦门卫视在节目单源里没有对应频道，界面显示兜底文案，属数据源问题。</li>
+</ul>
+
+</div>
+</body>
+</html>
