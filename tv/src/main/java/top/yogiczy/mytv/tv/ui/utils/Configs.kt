@@ -526,9 +526,14 @@ object Configs {
      * 开启后：所有勾选的直播源都参与抓取，但分组与显示频道完全由 App 控制——
      * 忽略源自带分组，只显示预设清单里勾选的频道，重建为「央视 / 卫视 / 其他」三组。
      * 节目单仍按频道的 epgName 正常匹配。
+     *
+     * 默认开启：全新安装的用户不该先面对一屏几千个杂项频道再去设置里翻开关。
+     * 装机后内置聚合服务会自动产出频道表（[NodeIntegration.seedSources] 注入订阅源），
+     * 配合默认清单（CCTV1-16 + 各省卫视）与默认节目单，开箱即是「央视 / 卫视」两组的成品界面。
+     * 想回到单源全量模式，在「设置 → 聚合模式 → 总开关」里关掉即可（会写入 false，不再回默认值）。
      */
     var iptvAggregateMode: Boolean
-        get() = SP.getBoolean(KEY.IPTV_AGGREGATE_MODE.name, false)
+        get() = SP.getBoolean(KEY.IPTV_AGGREGATE_MODE.name, true)
         set(value) = SP.putBoolean(KEY.IPTV_AGGREGATE_MODE.name, value)
 
     /**
