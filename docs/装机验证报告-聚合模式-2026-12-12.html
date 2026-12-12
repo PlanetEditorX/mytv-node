@@ -20,14 +20,14 @@
 </head>
 <body>
 <h1>聚合模式装机验证报告</h1>
-<div class="sub">mytv-node · 2026-12-12 ~ 12-13 · 设备 Droidlogic DBB3 Pro（Android 9 / armeabi-v7a）· 装机版本 <code>1.0.32 (10032)</code> · 源码 commit <code>0693c6b</code></div>
+<div class="sub">mytv-node · 2026-12-12 ~ 12-13 · 设备 Droidlogic DBB3 Pro（Android 9 / armeabi-v7a）· 装机版本 <code>1.0.33 (10033)</code> · 源码 commit <code>5800397</code></div>
 
 <h2>装机结论</h2>
 <table>
   <tr><th>项</th><th>结果</th><th>说明</th></tr>
   <tr><td>APK 签名</td><td><span class="tag t-ok">通过</span></td><td>release 包实测为 Android Debug 签名（CN=Android Debug），与设备原有 1.0.29 同签名，<code>adb install -r</code> 覆盖成功，SP 配置全部保留</td></tr>
   <tr><td>ABI</td><td><span class="tag t-ok">通过</span></td><td>设备为 32 位系统（armeabi-v7a）；首次误用 arm64 包报 <code>NO_MATCHING_ABIS</code>，换 v7a 包后成功</td></tr>
-  <tr><td>版本确认</td><td><span class="tag t-ok">通过</span></td><td><code>/api/info</code> 返回 <code>appVersion=1.0.32</code>、<code>appTitle=电视直播 · 内置聚合</code>（标题带「内置聚合」即聚合模式生效）</td></tr>
+  <tr><td>版本确认</td><td><span class="tag t-ok">通过</span></td><td><code>/api/info</code> 返回 <code>appVersion=1.0.33</code>、<code>appTitle=电视直播 · 内置聚合</code>（标题带「内置聚合」即聚合模式生效）</td></tr>
   <tr><td>聚合开关</td><td><span class="tag t-ok">已开启</span></td><td><code>iptvAggregateMode=true</code>，勾选频道 74 个（央视 23 + 卫视 45 + 其他 6），参与源为空=全部源</td></tr>
 </table>
 
@@ -92,7 +92,7 @@ IPTV-org 的频道名形如 <code>CCTV-1 (720p)</code>、<code>CCTV-5+ (1080p)</
 设备日志实测：<code>解析直播源（IPTV-org 中国）完成 [1.53s]</code> → <code>加载直播源（IPTV-org 中国）：1个分组，160个频道</code>，160 个中 21 个命中标准名（含 CCTV 系列 18 个 + CETV1/2/3）。
 </div>
 
-<h2>频道名归一化与默认清单精简（1.0.32）</h2>
+<h2>频道名归一化与默认清单精简（1.0.33）</h2>
 <div class="sub" style="margin-top:-4px">2026-12-13 00:56 · 去掉第二源的 <code>transformJs</code> 后复跑</div>
 
 <p style="margin:10px 0 6px"><strong>问题：</strong>上一轮跨源合并之所以生效，靠的是给 IPTV-org 单独配 <code>transformJs</code> 洗名字。这不是通用能力——用户换个外网源就得再写一次脚本，否则 <code>CCTV-1 (720p)</code> 这类名字一条线路都合并不上。</p>
@@ -126,29 +126,32 @@ IPTV-org 的频道名形如 <code>CCTV-1 (720p)</code>、<code>CCTV-5+ (1080p)</
 <table>
   <tr><th>项</th><th>精简前</th><th>精简后</th></tr>
   <tr><td>默认勾选频道</td><td>67（22 CCTV + 45 卫视）</td><td><strong>50（17 央视 + 33 卫视）</strong></td></tr>
-  <tr><td>预设清单总数</td><td>188（央视 29 / 卫视 45 / 其他 114）</td><td><strong>177（央视 18 / 卫视 45 / 其他 114）</strong></td></tr>
+  <tr><td>预设清单总数</td><td>188（央视 29 / 卫视 45 / 其他 114）</td><td><strong>63（央视 18 / 卫视 45）</strong></td></tr>
   <tr><td>彻底剔除</td><td>—</td><td><code>CCTVNews</code>、<code>CCTV4K</code>、<code>CCTV8K</code>、<code>CCTV4欧洲</code>、<code>CCTV4美洲</code>、<code>CGTN</code> 及俄/法/西/阿/纪录 5 个语种，共 11 个</td></tr>
-  <tr><td>预设里保留但不默认勾</td><td>—</td><td><code>CCTV17</code>、12 个非省级卫视（三沙/兵团/农林/大湾区/海峡/安多/康巴/延边/蒙语/藏语/星空/澳亚）、以及 114 个「其他」类频道</td></tr>
+  <tr><td>整类移出预设</td><td>—</td><td><strong>「其他」类 114 个全部不进预设清单</strong>：CHC / 风云 / 纬来 / 天映 / 美亚 / 求索 / 超级 / 精品 / 剧场等付费频道，港台境外台，以及各省地面小频道</td></tr>
+  <tr><td>预设里保留但不默认勾</td><td>—</td><td><code>CCTV17</code>、12 个非省级卫视（三沙/兵团/农林/大湾区/海峡/安多/康巴/延边/蒙语/藏语/星空/澳亚）</td></tr>
 </table>
 
-<p style="margin:12px 0 6px"><strong>清单迁移与三项复验（1.0.32 装机实测）：</strong></p>
+<p style="margin:12px 0 6px"><strong>清单迁移与三项复验（1.0.33 装机实测）：</strong></p>
 <table>
   <tr><th>项</th><th>结果</th></tr>
   <tr><td>清单迁移</td><td>设备上升级后自动从 67 → <strong>50</strong>（新增 <code>IPTV_AGGREGATE_CHANNELS_VERSION</code>，老版本读到时整体换成精简默认值并落盘）</td></tr>
   <tr><td>跨源合并</td><td>两源合并后 213 个标准频道，勾选 <strong>50 个全部命中</strong>（<code>未命中: []</code>）</td></tr>
   <tr><td>分组重建</td><td><strong>央视 17 / 卫视 33 / 其他 0 = 50</strong>，与勾选清单完全一致</td></tr>
+  <tr><td>付费/英文台隔离</td><td>源里另有 <strong>129 个</strong>「其他」类频道（<code>CETV1</code>、<code>BRTV Kaku Childrens</code>、<code>ABN China</code>、<code>Anhui TV</code>…），全部不显示——不在勾选清单即不进入频道表</td></tr>
   <tr><td>线路总数</td><td><strong>172 条</strong>（去重后同为 172）；CCTV13 6 条、CCTV1/CCTV6/CCTV12/东方/河北/江西 各 5 条</td></tr>
   <tr><td>EPG 匹配</td><td>EPG 库 303 个频道，<strong>49/50 命中且有节目</strong>（CCTV1 288 条、CCTV2 311 条、CCTV13 276 条）；仅厦门卫视源未提供节目单</td></tr>
-  <tr><td>运行状态</td><td>1.0.32（10032）装机正常，零错误日志，标题「电视直播 · 内置聚合」</td></tr>
+  <tr><td>运行状态</td><td>1.0.33（10033）装机正常，零错误日志，标题「电视直播 · 内置聚合」；设置页「显示频道」只剩央视 / 卫视两个页签（页签按清单内容动态生成，不再出现空组）</td></tr>
 </table>
 
 <h2>边界与说明</h2>
 <ul>
-  <li>首轮单源验证时勾选 74 个、源只抓到 59 个；第二轮复跑前设备上的勾选已变为 67 个（非推送所致——<code>Configs.fromPartial</code> 是逐字段 <code>?.let</code>，未传的 <code>iptvAggregateChannels</code> 不会被改写）。第三轮已统一为精简后的 50 个。</li>
+  <li>首轮单源验证时勾选 74 个、源只抓到 59 个；第二轮复跑前设备上的勾选已变为 67 个（非推送所致——<code>Configs.fromPartial</code> 是逐字段 <code>?.let</code>，未传的 <code>iptvAggregateChannels</code> 不会被改写）。最终统一为精简后的 50 个。</li>
   <li>用户自定义的勾选会被清单版本迁移覆盖一次：<code>IPTV_AGGREGATE_CHANNELS_VERSION &lt; 2</code> 时整体重置为精简默认值。这是清单结构变更，有意为之；之后用户的手动增删都会正常保留。</li>
-  <li>英文台名（如 <code>CCTV-Billiards</code>、<code>CCTV-World Geography</code>）无法归一到别名表里的中文名（<code>央视台球</code>、<code>世界地理</code>），因为别名表的 value 里没有英文写法。这些台都在「其他」类且不默认勾选，不影响主流程。</li>
+  <li>英文台名（如 <code>CCTV-Billiards</code>、<code>CCTV-World Geography</code>）不补别名：这些是央视付费频道，属于明确不要的范畴；它们的英文写法也不在别名表 value 里，归一不了即不显示。</li>
+  <li>「其他」类虽然从预设清单移出，但渠道没有封死：管理台的「聚合显示频道」是纯文本行编辑，仍可手工写入任意标准频道名，<code>aggregateGroupOf()</code> 会把它归到「其他」组显示。</li>
   <li>第二源 <code>IPTV-org 中国</code> 是公网 HTTPS 源，设备实测可正常抓取；其频道多为境外/地方台英文名，命中标准清单的主要是 CCTV 系列，因此跨源增量集中在央视组。</li>
-  <li>装机为 debug 签名的 1.0.32，配置未丢；正式 release 包在 GitHub tag <code>v1.0.30</code>，聚合模式代码仅推 main、未打 tag。</li>
+  <li>装机为 debug 签名的 1.0.33，配置未丢；正式 release 包在 GitHub tag <code>v1.0.30</code>，聚合模式代码仅推 main、未打 tag。</li>
 </ul>
 </body>
 </html>
