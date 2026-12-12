@@ -89,23 +89,9 @@ object HttpServer : Loggable("HttpServer") {
                     handleRawResource(response, context, "text/html; charset=utf-8", R.raw.admin_panel)
                 }
 
-                // 老的管理面板（天光云影 Vue/vant 那套，源推送 + 高级配置）保留在这里。
-                // 根路径换成了新的管理台，旧入口不能直接删——书签和习惯都还在。
-                server.get("/push") page@{ request, response ->
-                    if (!gatePage(request, response)) return@page
-                    handleRawResource(response, context, "text/html", R.raw.web_push)
-                }
-
                 server.get("/admin") page@{ request, response ->
                     if (!gatePage(request, response)) return@page
                     handleRawResource(response, context, "text/html; charset=utf-8", R.raw.admin_panel)
-                }
-
-                server.get("/web_push_css.css") { _, response ->
-                    handleRawResource(response, context, "text/css", R.raw.web_push_css)
-                }
-                server.get("/web_push_js.js") { _, response ->
-                    handleRawResource(response, context, "text/javascript", R.raw.web_push_js)
                 }
 
                 server.get("/advance") page@{ request, response ->
