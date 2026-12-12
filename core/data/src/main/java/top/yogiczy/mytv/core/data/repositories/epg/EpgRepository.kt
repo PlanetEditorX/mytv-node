@@ -40,10 +40,18 @@ class EpgRepository(private val source: EpgSource) :
 
     /**
      * 获取节目单列表
+     *
+     * @param allowRefresh false 时不因「缓存跨天」而联网重抓，只读已有缓存；
+     *   完全没有缓存时仍会抓一次（`getOrRefresh` 的 data==null 分支兜底），
+     *   否则凌晨开机 / 全新安装会一条节目单都没有。
      */
-    suspend fun getEpgList(): EpgList = withContext(Dispatchers.Default) {
+    suspend fun getEpgList(allowRefresh: Boolean = true): EpgList = withContext(Dispatchers.Default) {
         try {
-            val xmlJson = getOrRefresh({ lastModified, _ -> isExpired(lastModified) }) { refresh() }
+            val xmlJson = getOrRefresh({
+                lastModified,
+                _ ->
+                allowRefresh && isExpired(lastModified)
+            }) { refresh() }
 
             return@withContext Globals.json.decodeFromString<EpgList>(xmlJson).also { epgList ->
                 log.i("加载节目单（${source.name}）：${epgList.size}个频道，${epgList.sumOf { it.programmeList.size }}个节目")

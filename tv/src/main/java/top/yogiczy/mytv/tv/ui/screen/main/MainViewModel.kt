@@ -424,12 +424,15 @@ class MainViewModel : ViewModel() {
     private suspend fun refreshEpg() {
         if (!Configs.epgEnable) return
 
-        if (Calendar.getInstance().get(Calendar.HOUR_OF_DAY) < Configs.epgRefreshTimeThreshold) {
+        // 时间闸门只管「要不要联网刷新」，不管「要不要加载」。
+        // 原来 0:00—2:00 直接 return：凌晨开机（尤其全新安装）一条节目单都不加载，
+        // 界面上全是兜底的「00:00 — 23:59 精彩节目」。现在缓存照读，没缓存才抓一次。
+        val beforeThreshold =
+            Calendar.getInstance().get(Calendar.HOUR_OF_DAY) < Configs.epgRefreshTimeThreshold
+        if (beforeThreshold) {
             val threshold = Configs.epgRefreshTimeThreshold.toString().padStart(2, '0') + ":00"
-            log.i("当前时间未到${threshold}，不获取节目单")
-            return
+            log.i("当前时间未到${threshold}，只读已有节目单缓存，不联网刷新")
         }
-
 
         if (_uiState.value is MainUiState.Ready) {
             EpgList.clearCache()
@@ -448,7 +451,7 @@ class MainViewModel : ViewModel() {
                         }
                     } ?: Configs.epgSourceCurrent
 
-                emit(EpgRepository(epgSource).getEpgList())
+                emit(EpgRepository(epgSource).getEpgList(allowRefresh = !beforeThreshold))
             }
                 .retryWhen { e, attempt ->
                     if (attempt >= Constants.NETWORK_RETRY_COUNT) return@retryWhen false
@@ -463,10 +466,17 @@ class MainViewModel : ViewModel() {
                 }
                 .map { epgList ->
                     withContext(Dispatchers.Default) {
-                        val filteredChannels =
-                            (channelGroupList.channelList + Configs.iptvChannelFavoriteList.map { it.channel }).map { it.epgName }
+                        val wanted = (channelGroupList.channelList + Configs.iptvChannelFavoriteList.map { it.channel })
+                            .map { it.epgName }
+                            .toSet()
 
-                        EpgList(epgList.filter { epg -> epg.channelList.any { it in filteredChannels } })
+                        // 这里也要归一化比较：节目单侧是原始台名（`CCTV1综合`），
+                        // 频道侧 epgName 是标准名（`CCTV1`），精确比较会把整份节目单筛成空。
+                        EpgList(epgList.filter { epg ->
+                            epg.channelList.any { name ->
+                                name in wanted || ChannelAlias.standardChannelName(name) in wanted
+                            }
+                        })
                     }
                 }
                 .map { epgList ->
