@@ -23,7 +23,7 @@ ul{margin:8px 0 0;padding-left:22px}li{margin:4px 0}
 <body>
 <div class="wrap">
   <h1>变更说明 · 聚合模式</h1>
-  <div class="sub">mytv-node · 2026-12-12 · 提交 <code>00343ef</code> · 状态 <span class="tag t-warn">待真机验证</span></div>
+  <div class="sub">mytv-node · 2026-12-12 · 提交 <code>00343ef</code>~<code>d032272</code> · 编译 <span class="tag t-ok">通过 1.0.31</span> · 真机 <span class="tag t-warn">待验证</span></div>
 
   <div class="card">
     <b>一句话结论：</b>新增一个独立的聚合模式——把 App 内配置的直播源（内置本机源 + 手动添加的）全部参与抓取，
@@ -55,7 +55,7 @@ ul{margin:8px 0 0;padding-left:22px}li{margin:4px 0}
   <h2>3. 待验证</h2>
   <table>
     <tr><th>项</th><th>验证方式</th><th>状态</th></tr>
-    <tr><td>编译</td><td>190 侧干净仓库 <code>:tv:assembleOriginalRelease</code></td><td><span class="tag t-warn">进行中</span></td></tr>
+    <tr><td>编译</td><td>190 侧干净仓库 <code>:tv:assembleOriginalRelease</code>，BUILD SUCCESSFUL（2m28s），三档 APK 产出（all 139M / arm64 84M / armv7 77M）</td><td><span class="tag t-ok">通过</span></td></tr>
     <tr><td>源合并</td><td>勾选 2+ 源，检查同一频道线路数 = 各源之和（去重后）</td><td><span class="tag t-warn">待真机</span></td></tr>
     <tr><td>分组重建</td><td>确认只剩央视/卫视/其他三组，未勾选频道不出现</td><td><span class="tag t-warn">待真机</span></td></tr>
     <tr><td>节目单</td><td>聚合频道能正常显示当天节目</td><td><span class="tag t-warn">待真机</span></td></tr>
