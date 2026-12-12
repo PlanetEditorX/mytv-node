@@ -182,6 +182,33 @@ class SettingsViewModel : ViewModel() {
             afterSetWhenCloudSyncAutoPull()
         }
 
+    private var _iptvAggregateMode by mutableStateOf(false)
+    var iptvAggregateMode: Boolean
+        get() = _iptvAggregateMode
+        set(value) {
+            _iptvAggregateMode = value
+            Configs.iptvAggregateMode = value
+            afterSetWhenCloudSyncAutoPull()
+        }
+
+    private var _iptvAggregateSourceNames by mutableStateOf(emptySet<String>())
+    var iptvAggregateSourceNames: Set<String>
+        get() = _iptvAggregateSourceNames
+        set(value) {
+            _iptvAggregateSourceNames = value
+            Configs.iptvAggregateSourceNames = value
+            afterSetWhenCloudSyncAutoPull()
+        }
+
+    private var _iptvAggregateChannels by mutableStateOf(Configs.aggregateDefaultChannels())
+    var iptvAggregateChannels: Set<String>
+        get() = _iptvAggregateChannels
+        set(value) {
+            _iptvAggregateChannels = value
+            Configs.iptvAggregateChannels = value
+            afterSetWhenCloudSyncAutoPull()
+        }
+
     private var _iptvChannelLogoProvider by mutableStateOf("")
     var iptvChannelLogoProvider: String
         get() = _iptvChannelLogoProvider
@@ -849,6 +876,9 @@ class SettingsViewModel : ViewModel() {
         _iptvChannelHiddenList = Configs.iptvChannelHiddenList
         _iptvHybridMode = Configs.iptvHybridMode
         _iptvSimilarChannelMerge = Configs.iptvSimilarChannelMerge
+        _iptvAggregateMode = Configs.iptvAggregateMode
+        _iptvAggregateSourceNames = Configs.iptvAggregateSourceNames
+        _iptvAggregateChannels = Configs.iptvAggregateChannels
         _iptvChannelLogoProvider = Configs.iptvChannelLogoProvider
         _iptvChannelLogoOverride = Configs.iptvChannelLogoOverride
         _iptvChannelFavoriteEnable = Configs.iptvChannelFavoriteEnable

@@ -37,6 +37,7 @@ import top.yogiczy.mytv.tv.ui.screen.settings.categories.SettingsUpdateScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.categories.SettingsVideoPlayerScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsBootLaunchDelayScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsChannelGroupVisibilityScreen
+import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsAggregateScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsChannelHiddenScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsCloudSyncProviderScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsEpgRefreshTimeThresholdScreen
@@ -165,6 +166,9 @@ fun SettingsScreen(
                         },
                         toIptvHybridModeScreen = {
                             navController.navigateSingleTop(SettingsSubCategories.IPTV_HYBRID_MODE.name)
+                        },
+                        toAggregateScreen = {
+                            navController.navigateSingleTop(SettingsSubCategories.AGGREGATE.name)
                         },
                         onBackPressed = { navController.navigateUp() },
                     )
@@ -354,6 +358,32 @@ fun SettingsScreen(
                             onReload()
                         },
                         onBackPressed = { navController.navigateUp() },
+                    )
+                }
+
+                composable(SettingsSubCategories.AGGREGATE.name) {
+                    var hasChanged by remember { mutableStateOf(false) }
+                    SettingsAggregateScreen(
+                        enabledProvider = { settingsViewModel.iptvAggregateMode },
+                        onEnabledChange = {
+                            settingsViewModel.iptvAggregateMode = it
+                            hasChanged = true
+                        },
+                        sourceListProvider = { settingsViewModel.iptvSourceList },
+                        selectedSourcesProvider = { settingsViewModel.iptvAggregateSourceNames },
+                        onSelectedSourcesChange = {
+                            settingsViewModel.iptvAggregateSourceNames = it
+                            hasChanged = true
+                        },
+                        selectedChannelsProvider = { settingsViewModel.iptvAggregateChannels },
+                        onSelectedChannelsChange = {
+                            settingsViewModel.iptvAggregateChannels = it
+                            hasChanged = true
+                        },
+                        onBackPressed = {
+                            if (hasChanged) onReload()
+                            else navController.navigateUp()
+                        },
                     )
                 }
 

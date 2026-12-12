@@ -32,6 +32,7 @@ fun SettingsIptvScreen(
     toChannelGroupVisibilityScreen: () -> Unit = {},
     toChannelHiddenScreen: () -> Unit = {},
     toIptvHybridModeScreen: () -> Unit = {},
+    toAggregateScreen: () -> Unit = {},
     onReload: () -> Unit = {},
     onBackPressed: () -> Unit = {},
 ) {
@@ -164,6 +165,19 @@ fun SettingsIptvScreen(
                     settingsViewModel.iptvChannelLogoOverride =
                         !settingsViewModel.iptvChannelLogoOverride
                 },
+            )
+        }
+
+        item {
+            val aggregateOn = settingsViewModel.iptvAggregateMode
+            val aggregateChannels = settingsViewModel.iptvAggregateChannels.size
+
+            SettingsListItem(
+                headlineContent = "聚合模式",
+                supportingContent = "所有源一起抓，分组与显示频道由 App 控制（当前 ${aggregateChannels} 个台）",
+                trailingContent = { Text(if (aggregateOn) "已开启" else "关闭") },
+                onSelect = toAggregateScreen,
+                link = true,
             )
         }
 

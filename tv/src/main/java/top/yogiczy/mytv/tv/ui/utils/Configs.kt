@@ -98,6 +98,15 @@ object Configs {
         /** 相似频道合并 */
         IPTV_SIMILAR_CHANNEL_MERGE,
 
+        /** 聚合模式开关 */
+        IPTV_AGGREGATE_MODE,
+
+        /** 聚合模式参与聚合的直播源名称（空 = 全部源） */
+        IPTV_AGGREGATE_SOURCE_NAMES,
+
+        /** 聚合模式显示的标准频道名（央视 + 卫视 + 自选） */
+        IPTV_AGGREGATE_CHANNELS,
+
         /** 频道图标提供 */
         IPTV_CHANNEL_LOGO_PROVIDER,
 
@@ -469,6 +478,76 @@ object Configs {
     var iptvSimilarChannelMerge: Boolean
         get() = SP.getBoolean(KEY.IPTV_SIMILAR_CHANNEL_MERGE.name, true)
         set(value) = SP.putBoolean(KEY.IPTV_SIMILAR_CHANNEL_MERGE.name, value)
+
+    /**
+     * 聚合模式。
+     *
+     * 开启后：所有勾选的直播源都参与抓取，但分组与显示频道完全由 App 控制——
+     * 忽略源自带分组，只显示预设清单里勾选的频道，重建为「央视 / 卫视 / 其他」三组。
+     * 节目单仍按频道的 epgName 正常匹配。
+     */
+    var iptvAggregateMode: Boolean
+        get() = SP.getBoolean(KEY.IPTV_AGGREGATE_MODE.name, false)
+        set(value) = SP.putBoolean(KEY.IPTV_AGGREGATE_MODE.name, value)
+
+    /**
+     * 聚合模式参与抓取的直播源名称。
+     *
+     * 空集合 = 全部源（内置本机源 + 手动添加的所有源），这也是默认值。
+     * 非空时只抓这些名字对应的源。
+     */
+    var iptvAggregateSourceNames: Set<String>
+        get() = SP.getStringSet(KEY.IPTV_AGGREGATE_SOURCE_NAMES.name, emptySet())
+        set(value) = SP.putStringSet(KEY.IPTV_AGGREGATE_SOURCE_NAMES.name, value)
+
+    /**
+     * 聚合模式显示的标准频道名。
+     *
+     * 首次启用（key 不存在）时默认勾选央视 + 卫视，用户可在设置页里增删。
+     * 这里用「key 是否存在」区分「没设置过」与「主动清空」：getInt 哨兵不适配 Set，
+     * 因此默认值用一个特殊标记写入，在读取时兑现成清单。
+     */
+    var iptvAggregateChannels: Set<String>
+        get() {
+            val raw = SP.getStringSet(KEY.IPTV_AGGREGATE_CHANNELS.name, emptySet())
+            // key 不存在 → SP 返回默认空集；此时给央视 + 卫视默认值
+            if (raw.isEmpty() && !SP.contains(KEY.IPTV_AGGREGATE_CHANNELS.name)) {
+                return aggregateDefaultChannels()
+            }
+            return raw
+        }
+        set(value) = SP.putStringSet(KEY.IPTV_AGGREGATE_CHANNELS.name, value)
+
+    /** 聚合模式默认显示频道：内置别名表里的央视 + 卫视 */
+    fun aggregateDefaultChannels(): Set<String> =
+        aggregatePresetChannels()
+            .filter { it.second != AggregateGroup.OTHER }
+            .map { it.first }
+            .toSet()
+
+    /** 聚合模式分组 */
+    enum class AggregateGroup(val label: String) {
+        CCTV("央视"),
+        SATELLITE("卫视"),
+        OTHER("其他"),
+    }
+
+    /**
+     * 聚合模式预设频道清单：内置别名表的标准频道名 + 自动分组。
+     * 央视 = CCTV 开头（含 CGTN），卫视 = 名字含「卫视」，其余归「其他」。
+     */
+    fun aggregatePresetChannels(): List<Pair<String, AggregateGroup>> =
+        top.yogiczy.mytv.core.data.utils.ChannelAlias.builtinAlias.keys
+            .filter { it.isNotBlank() && it != "__suffix" }
+            .sorted()
+            .map { name -> name to aggregateGroupOf(name) }
+
+    fun aggregateGroupOf(name: String): AggregateGroup = when {
+        name.startsWith("CCTV", ignoreCase = true) || name.startsWith("CGTN", ignoreCase = true) ->
+            AggregateGroup.CCTV
+        name.contains("卫视") -> AggregateGroup.SATELLITE
+        else -> AggregateGroup.OTHER
+    }
 
     /** 频道图标提供 */
     var iptvChannelLogoProvider: String
@@ -1203,6 +1282,9 @@ object Configs {
             iptvChannelHiddenList = iptvChannelHiddenList,
             iptvHybridMode = iptvHybridMode,
             iptvSimilarChannelMerge = iptvSimilarChannelMerge,
+            iptvAggregateMode = iptvAggregateMode,
+            iptvAggregateSourceNames = iptvAggregateSourceNames,
+            iptvAggregateChannels = iptvAggregateChannels,
             iptvChannelLogoProvider = iptvChannelLogoProvider,
             iptvChannelLogoOverride = iptvChannelLogoOverride,
             iptvChannelFavoriteEnable = iptvChannelFavoriteEnable,
@@ -1295,6 +1377,9 @@ object Configs {
         configs.iptvChannelHiddenList?.let { iptvChannelHiddenList = it }
         configs.iptvHybridMode?.let { iptvHybridMode = it }
         configs.iptvSimilarChannelMerge?.let { iptvSimilarChannelMerge = it }
+        configs.iptvAggregateMode?.let { iptvAggregateMode = it }
+        configs.iptvAggregateSourceNames?.let { iptvAggregateSourceNames = it }
+        configs.iptvAggregateChannels?.let { iptvAggregateChannels = it }
         configs.iptvChannelLogoProvider?.let { iptvChannelLogoProvider = it }
         configs.iptvChannelLogoOverride?.let { iptvChannelLogoOverride = it }
         configs.iptvChannelFavoriteEnable?.let { iptvChannelFavoriteEnable = it }
@@ -1388,6 +1473,9 @@ object Configs {
         val iptvChannelHiddenList: Set<String>? = null,
         val iptvHybridMode: IptvHybridMode? = null,
         val iptvSimilarChannelMerge: Boolean? = null,
+        val iptvAggregateMode: Boolean? = null,
+        val iptvAggregateSourceNames: Set<String>? = null,
+        val iptvAggregateChannels: Set<String>? = null,
         val iptvChannelLogoProvider: String? = null,
         val iptvChannelLogoOverride: Boolean? = null,
         val iptvChannelFavoriteEnable: Boolean? = null,

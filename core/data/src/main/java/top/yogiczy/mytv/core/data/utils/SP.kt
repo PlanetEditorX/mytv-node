@@ -36,6 +36,8 @@ object SP {
     fun putStringSet(key: String, value: Set<String>) =
         runCatching { sp.edit().putStringSet(key, value).apply() }.getOrElse { }
 
+    fun contains(key: String): Boolean = sp.contains(key)
+
     fun getInt(key: String, defValue: Int) = safeGet(key, defValue, sp::getInt)
     fun putInt(key: String, value: Int) =
         runCatching { sp.edit().putInt(key, value).apply() }.getOrElse { }

@@ -1,0 +1,250 @@
+package top.yogiczy.mytv.tv.ui.screen.settings.subcategories
+
+import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import androidx.tv.material3.Icon
+import androidx.tv.material3.ListItem
+import androidx.tv.material3.ListItemDefaults
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Text
+import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSourceList
+import top.yogiczy.mytv.tv.ui.rememberChildPadding
+import top.yogiczy.mytv.tv.ui.screen.components.AppScreen
+import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsListItem
+import top.yogiczy.mytv.tv.ui.theme.MyTvTheme
+import top.yogiczy.mytv.tv.ui.utils.Configs
+import top.yogiczy.mytv.tv.ui.utils.handleKeyEvents
+import top.yogiczy.mytv.tv.ui.utils.ifElse
+
+/**
+ * 聚合模式设置页。
+ *
+ * 三块内容：
+ *  1. 开关：聚合模式是否启用（启用后所有勾选的源都抓，分组/显示由 App 决定）
+ *  2. 参与聚合的直播源：勾选要抓的源；一个都不勾 = 全部源
+ *  3. 显示频道：从预设清单（内置别名表）里勾选，默认央视 + 卫视
+ */
+@Composable
+fun SettingsAggregateScreen(
+    modifier: Modifier = Modifier,
+    enabledProvider: () -> Boolean = { false },
+    onEnabledChange: (Boolean) -> Unit = {},
+    sourceListProvider: () -> IptvSourceList = { IptvSourceList() },
+    selectedSourcesProvider: () -> Set<String> = { emptySet() },
+    onSelectedSourcesChange: (Set<String>) -> Unit = {},
+    selectedChannelsProvider: () -> Set<String> = { emptySet() },
+    onSelectedChannelsChange: (Set<String>) -> Unit = {},
+    onBackPressed: () -> Unit = {},
+) {
+    val childPadding = rememberChildPadding()
+
+    // 三个小节用一份索引切换，避免首屏塞几百个频道导致遥控器难走
+    var tab by remember { mutableStateOf(0) }
+    val tabs = listOf("总开关", "参与直播源", "显示频道")
+
+    AppScreen(
+        modifier = modifier.padding(top = 10.dp),
+        header = { Text("设置 / 直播源 / 聚合模式") },
+        canBack = true,
+        onBackPressed = onBackPressed,
+    ) {
+        when (tab) {
+            0 -> AggregateToggleTab(
+                childPadding = childPadding,
+                enabled = enabledProvider(),
+                onEnabledChange = onEnabledChange,
+                sourceCount = sourceListProvider().size,
+                channelCount = selectedChannelsProvider().size,
+                onNext = { tab = 1 },
+            )
+            1 -> AggregateSourceTab(
+                childPadding = childPadding,
+                sourceList = sourceListProvider(),
+                selected = selectedSourcesProvider(),
+                onChange = onSelectedSourcesChange,
+                onNext = { tab = 2 },
+            )
+            else -> AggregateChannelTab(
+                childPadding = childPadding,
+                selected = selectedChannelsProvider(),
+                onChange = onSelectedChannelsChange,
+            )
+        }
+    }
+}
+
+@Composable
+private fun AggregateToggleTab(
+    childPadding: androidx.compose.foundation.layout.PaddingValues,
+    enabled: Boolean,
+    onEnabledChange: (Boolean) -> Unit,
+    sourceCount: Int,
+    channelCount: Int,
+    onNext: () -> Unit,
+) {
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(1),
+        contentPadding = childPadding.copy(top = 10.dp).paddingValues,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        item {
+            SettingsListItem(
+                headlineContent = "聚合模式",
+                supportingContent = "所有勾选的直播源一起抓，频道分组和显示只看这里的设置，忽略源自带分组",
+                trailingContent = { Text(if (enabled) "开" else "关") },
+                onSelect = { onEnabledChange(!enabled) },
+            )
+        }
+        item {
+            SettingsListItem(
+                headlineContent = "参与直播源",
+                supportingContent = "勾选要一起抓的直播源；一个都不勾表示全部 ${sourceCount} 个源",
+                onSelect = onNext,
+                link = true,
+            )
+        }
+        item {
+            SettingsListItem(
+                headlineContent = "显示频道",
+                supportingContent = "从央视 / 卫视 / 其他里勾选要看的台，当前已选 ${channelCount} 个",
+                onSelect = onNext,
+                link = true,
+            )
+        }
+    }
+}
+
+@Composable
+private fun AggregateSourceTab(
+    childPadding: androidx.compose.foundation.layout.PaddingValues,
+    sourceList: IptvSourceList,
+    selected: Set<String>,
+    onChange: (Set<String>) -> Unit,
+    onNext: () -> Unit,
+) {
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(4),
+        contentPadding = childPadding.copy(top = 10.dp).paddingValues,
+        horizontalArrangement = Arrangement.spacedBy(20.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(4) }) {
+            SettingsListItem(
+                headlineContent = "全部源（一个都不勾）",
+                supportingContent = "默认全部 ${sourceList.size} 个源都参与",
+                trailingContent = {
+                    if (selected.isEmpty()) Icon(Icons.Default.CheckCircle, contentDescription = null)
+                },
+                onSelect = { onChange(emptySet()) },
+            )
+        }
+        items(sourceList) { source ->
+            val checked = source.name in selected
+            AggregateCheckItem(
+                label = source.name,
+                sub = if (source.isLocal) "本地" else "远程",
+                checked = checked,
+                onToggle = {
+                    onChange(
+                        if (checked) selected - source.name else selected + source.name
+                    )
+                },
+            )
+        }
+        item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(4) }) {
+            SettingsListItem(
+                headlineContent = "下一步：选显示频道",
+                onSelect = onNext,
+                link = true,
+            )
+        }
+    }
+}
+
+@Composable
+private fun AggregateChannelTab(
+    childPadding: androidx.compose.foundation.layout.PaddingValues,
+    selected: Set<String>,
+    onChange: (Set<String>) -> Unit,
+) {
+    val presets = remember { Configs.aggregatePresetChannels() }
+    val groups = listOf("央视", "卫视", "其他")
+
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(4),
+        contentPadding = childPadding.copy(top = 10.dp).paddingValues,
+        horizontalArrangement = Arrangement.spacedBy(20.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        groups.forEach { groupName ->
+            item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(4) }) {
+                Text(
+                    groupName,
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
+            items(presets.filter { it.second.label == groupName }) { (name, _) ->
+                val checked = name in selected
+                AggregateCheckItem(
+                    label = name,
+                    sub = null,
+                    checked = checked,
+                    onToggle = {
+                        onChange(if (checked) selected - name else selected + name)
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AggregateCheckItem(
+    label: String,
+    sub: String?,
+    checked: Boolean,
+    onToggle: () -> Unit,
+) {
+    var isFocused by remember { mutableStateOf(false) }
+    ListItem(
+        modifier = Modifier
+            .onFocusChanged { isFocused = it.isFocused || it.hasFocus }
+            .handleKeyEvents(onSelect = onToggle),
+        headlineContent = {
+            Text(label, maxLines = 1, modifier = Modifier.ifElse(isFocused, Modifier.basicMarquee()))
+        },
+        supportingContent = sub?.let { { Text(it) } },
+        trailingContent = {
+            if (checked) Icon(Icons.Default.CheckCircle, contentDescription = null)
+        },
+        colors = ListItemDefaults.colors(
+            containerColor = MaterialTheme.colorScheme.onSurface.copy(0.1f),
+        ),
+        selected = false,
+        onClick = {},
+    )
+}
+
+@Preview(device = "id:Android TV (720p)")
+@Composable
+private fun SettingsAggregateScreenPreview() {
+    MyTvTheme {
+        SettingsAggregateScreen()
+    }
+}

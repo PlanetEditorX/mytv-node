@@ -6,6 +6,8 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -32,6 +34,7 @@ import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSource
 import top.yogiczy.mytv.core.data.network.HttpException
 import top.yogiczy.mytv.core.data.repositories.epg.EpgRepository
 import top.yogiczy.mytv.core.data.repositories.iptv.IptvRepository
+import top.yogiczy.mytv.core.data.utils.AggregateChannelProcessor
 import top.yogiczy.mytv.core.data.utils.ChannelAlias
 import top.yogiczy.mytv.core.data.utils.ChannelUtil
 import top.yogiczy.mytv.core.data.utils.Constants
@@ -189,12 +192,48 @@ class MainViewModel : ViewModel() {
         }
     }
 
+    /**
+     * 聚合模式：把勾选的直播源全部抓一遍，按标准频道名合并线路、过滤出勾选频道，
+     * 再重建成「央视 / 卫视 / 其他」三组。源自带分组在这里被完全忽略。
+     *
+     * 单个源抓取失败不影响其它源——聚合模式的价值就是把多个源的线路汇到一起，
+     * 不能因为其中一个源挂了就整页失败。全部源都失败时才抛错走重试。
+     */
+    private suspend fun loadAggregateChannels(): ChannelGroupList = withContext(Dispatchers.IO) {
+        val allSources = Configs.iptvSourceList
+        val selectedNames = Configs.iptvAggregateSourceNames
+        val sources = if (selectedNames.isEmpty()) allSources
+        else allSources.filter { it.name in selectedNames }
+
+        val usable = sources.ifEmpty { listOf(Configs.iptvSourceCurrent) }
+        _uiState.value = MainUiState.Loading("聚合 ${usable.size} 个直播源…")
+
+        val results = usable.map { source ->
+            async {
+                runCatching {
+                    IptvRepository(source).getChannelGroupList(Configs.iptvSourceCacheTime)
+                }.getOrNull()
+            }
+        }.awaitAll().filterNotNull()
+
+        if (results.isEmpty()) {
+            throw IllegalStateException("聚合失败：所有直播源都不可用")
+        }
+
+        AggregateChannelProcessor.merge(
+            sourceLists = results,
+            selectedChannels = Configs.iptvAggregateChannels,
+            groupOf = { name -> Configs.aggregateGroupOf(name).label },
+        )
+    }
+
     private suspend fun refreshChannel() {
         _uiState.value = MainUiState.Loading("加载直播源")
 
         flow {
             emit(
-                IptvRepository(Configs.iptvSourceCurrent)
+                if (Configs.iptvAggregateMode) loadAggregateChannels()
+                else IptvRepository(Configs.iptvSourceCurrent)
                     .getChannelGroupList(Configs.iptvSourceCacheTime)
             )
         }
@@ -210,12 +249,14 @@ class MainViewModel : ViewModel() {
             .catch {
                 _uiState.value = MainUiState.Error(it.message)
             }
-            .map { mergeSimilarChannel(it) }
+            // 聚合模式已按标准频道名合并过线路，不要再走一遍相似合并（会重复弹提示）；
+            // 显示哪些频道由勾选清单控制，隐藏规则在聚合模式下也不生效。
+            .map { if (Configs.iptvAggregateMode) it else mergeSimilarChannel(it) }
             .map { hybridChannel(it) }
             .map { groupList ->
                 // 隐藏频道对界面生效，但设置页要能看到「被隐藏的那些台」才能取消隐藏，
                 // 所以同时把隐藏前的全量留一份在状态里
-                val visibleGroupList = hideChannels(groupList)
+                val visibleGroupList = if (Configs.iptvAggregateMode) groupList else hideChannels(groupList)
                 _uiState.value = MainUiState.Ready(
                     channelGroupList = visibleGroupList,
                     rawChannelGroupList = groupList,
@@ -240,6 +281,7 @@ class MainViewModel : ViewModel() {
      * @param shownCount 界面上实际显示的频道数（已过隐藏规则 / 相似合并 / 本 App 自己的隐藏）
      */
     private suspend fun emitNodeRuleHint(shownCount: Int) {
+        if (Configs.iptvAggregateMode) return
         if (Configs.iptvSourceCurrent.url != NodeStatus.M3U_URL) return
 
         val hint = withContext(Dispatchers.IO) {
