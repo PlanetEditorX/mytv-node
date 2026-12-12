@@ -268,10 +268,10 @@ fun SettingsWebViewCoreScreen(
                     downloading && downloadPercent == 0 && downloadMessage.isNotBlank() -> downloadMessage
                     downloading -> "已下载 $downloadPercent%，请不要退出"
                     downloadMessage.isNotBlank() -> downloadMessage
-                    apkPresent -> "已存好 ${WebViewUpgradeManager.APK_VERSION}，" +
-                            "约 53MB，占的是应用私有空间"
-                    else -> "Bromite SystemWebView ${WebViewUpgradeManager.APK_VERSION}" +
-                            "（Chromium 108 / armv7 / 约 53MB），下完重启应用生效"
+                    apkPresent -> "已存好 Chromium ${WebViewUpgradeManager.APK_VERSION}，" +
+                            "约 55MB，占的是应用私有空间"
+                    else -> "Chromium ${WebViewUpgradeManager.APK_VERSION}" +
+                            "（armv7 / 约 55MB / 本机硬解已验证），下完重启应用生效"
                 },
                 trailingContent = if (downloading) "$downloadPercent%" else "",
                 onSelect = if (downloading) null else ({
