@@ -583,16 +583,22 @@ object Configs {
     }
 
     /**
-     * 聚合模式预设频道清单：内置别名表的标准频道名 + 自动分组。
+     * 聚合模式预设频道清单：只保留央视 + 卫视。
      *
-     * 这里剔除掉日常用不上的台（境外/外语、超高清试验频道），
-     * 剩下的「其他」类默认不勾选，需要时仍可在设置页里手动选。
+     * 「其他」类（CHC / 风云 / 纬来 / 天映 / 求索等付费频道，港台境外台，
+     * 以及各省地面小频道）不进预设清单——聚合模式的定位是「精选基础台」，
+     * 这些台既用不上，混进来只会让遥控器越翻越长。
+     * 需要时仍可通过管理台把频道名写进显示清单，[aggregateGroupOf] 会归到「其他」组。
+     *
+     * 英文台名（`CCTV-Billiards`、`CCTV-World Geography` 之类）也不处理：
+     * 别名表里没有英文写法，且这些台本身属于付费频道，一并不要。
      */
     fun aggregatePresetChannels(): List<Pair<String, AggregateGroup>> =
         top.yogiczy.mytv.core.data.utils.ChannelAlias.builtinAlias.keys
             .filter { it.isNotBlank() && it != "__suffix" && it !in AGGREGATE_EXCLUDED_CHANNELS }
             .sorted()
             .map { name -> name to aggregateGroupOf(name) }
+            .filter { (_, group) -> group != AggregateGroup.OTHER }
 
     fun aggregateGroupOf(name: String): AggregateGroup = when {
         name.startsWith("CCTV", ignoreCase = true) || name.startsWith("CGTN", ignoreCase = true) ->

@@ -184,7 +184,8 @@ private fun AggregateChannelTab(
     onChange: (Set<String>) -> Unit,
 ) {
     val presets = remember { Configs.aggregatePresetChannels() }
-    val groups = listOf("央视", "卫视", "其他")
+    // 预设清单只剩央视 + 卫视；按实际内容生成页签，避免出现空组让遥控器白按几格
+    val groups = remember(presets) { presets.map { it.second.label }.distinct() }
 
     LazyVerticalGrid(
         columns = GridCells.Fixed(4),
