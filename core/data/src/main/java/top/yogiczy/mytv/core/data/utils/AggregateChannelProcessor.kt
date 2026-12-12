@@ -3,6 +3,7 @@ package top.yogiczy.mytv.core.data.utils
 import top.yogiczy.mytv.core.data.entities.channel.Channel
 import top.yogiczy.mytv.core.data.entities.channel.ChannelGroup
 import top.yogiczy.mytv.core.data.entities.channel.ChannelGroupList
+import top.yogiczy.mytv.core.data.entities.channel.ChannelGroupList.Companion.channelList
 import top.yogiczy.mytv.core.data.entities.channel.ChannelLineList
 import top.yogiczy.mytv.core.data.entities.channel.ChannelList
 
@@ -37,9 +38,10 @@ object AggregateChannelProcessor {
 
         // 1) 跨源按标准频道名合并线路：同一台在不同源里的多条线路全部收进来
         val byName = LinkedHashMap<String, Channel>()
-        sourceLists.asSequence()
-            .flatMap { it.channelList.asSequence() }
-            .forEach { channel ->
+        val allChannels: Sequence<Channel> = sourceLists
+            .flatMap { groupList: ChannelGroupList -> groupList.channelList.toList() }
+            .asSequence()
+        allChannels.forEach { channel ->
                 val key = channel.standardName.ifBlank { channel.name }
                 if (key.isBlank()) return@forEach
                 val existing = byName[key]
@@ -50,8 +52,9 @@ object AggregateChannelProcessor {
                         epgName = channel.epgName.ifBlank { key },
                     )
                 } else {
-                    val mergedLines = (existing.lineList + channel.lineList)
-                        .distinctBy { it.url }
+                    val mergedLines: List<top.yogiczy.mytv.core.data.entities.channel.ChannelLine> =
+                        (existing.lineList.toList() + channel.lineList.toList())
+                            .distinctBy { line: top.yogiczy.mytv.core.data.entities.channel.ChannelLine -> line.url }
                     byName[key] = existing.copy(
                         lineList = ChannelLineList(mergedLines),
                         logo = existing.logo ?: channel.logo,
