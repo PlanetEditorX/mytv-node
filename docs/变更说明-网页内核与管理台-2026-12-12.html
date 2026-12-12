@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>变更说明 · 网页内核与管理台 · 2026-12-12</title>
+<style>
+  :root{--ink:#1c2430;--muted:#64748b;--line:#e2e8f0;--bg:#f5f7fa;--card:#fff;--accent:#2563eb;--ok:#059669;--warn:#b45309;--bad:#dc2626}
+  *{box-sizing:border-box}
+  body{margin:0;padding:28px 18px 60px;background:var(--bg);color:var(--ink);font:14px/1.65 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
+  .page{max-width:1000px;margin:0 auto;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:32px 38px;box-shadow:0 2px 12px rgba(15,23,42,.06)}
+  h1{font-size:24px;margin:0 0 4px;letter-spacing:.3px}
+  .sub{color:var(--muted);font-size:13px;margin-bottom:22px}
+  h2{font-size:16px;margin:26px 0 10px;padding-left:10px;border-left:3px solid var(--accent)}
+  .lead{background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:12px 16px;margin-bottom:18px}
+  .lead b{color:#1d4ed8}
+  table{width:100%;border-collapse:collapse;font-size:13px;margin:6px 0 4px}
+  th,td{border:1px solid var(--line);padding:7px 10px;text-align:left;vertical-align:top}
+  th{background:#f8fafc;font-weight:600;white-space:nowrap}
+  td code,p code{background:#f1f5f9;border-radius:4px;padding:1px 5px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px}
+  ul{margin:6px 0 0;padding-left:20px}
+  li{margin:3px 0}
+  .tag{display:inline-block;padding:1px 7px;border-radius:10px;font-size:11px;white-space:nowrap}
+  .t-ok{background:#d1fae5;color:var(--ok)}
+  .t-warn{background:#fef3c7;color:var(--warn)}
+  .t-bad{background:#fee2e2;color:var(--bad)}
+  .t-info{background:#dbeafe;color:#1d4ed8}
+  .cols{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  .box{border:1px solid var(--line);border-radius:8px;padding:12px 15px;background:#fcfdff}
+  .box h3{margin:0 0 6px;font-size:13px;color:var(--accent)}
+  .foot{margin-top:28px;padding-top:12px;border-top:1px solid var(--line);color:var(--muted);font-size:12px}
+  @media print{body{background:#fff;padding:0}.page{border:0;box-shadow:none;max-width:none;padding:0}}
+  @media(max-width:760px){.cols{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>变更说明 · 网页内核回退与管理台全量化</h1>
+  <div class="sub">mytv-node · 2026-12-11 ~ 12-12 · 提交范围 <code>6381089..6a9a4d7</code> · 设备已装 <code>1.0.26 (10026)</code></div>
+
+  <div class="lead">
+    <b>一句话结论：</b>网页源内核从 Bromite 108 回退到<b>已实测可硬解的 Chromium 75</b> 并把下载链钉死；管理台从「能改几项」扩展为<b>全量设置台</b>（11 组 / 78 项 + 主题 + 源列表 + 频道别名），同时加了免密钥开关，解决了旧内核语法、浏览器缓存、深链切组等一连串问题。
+  </div>
+
+  <h2>1. 变更清单</h2>
+  <table>
+    <tr><th style="width:110px">模块</th><th>改动</th><th style="width:96px">提交</th></tr>
+    <tr><td>网页内核</td><td>修复注入脚本在 Chromium 75 上因 <code>?.</code> / <code>??</code> 语法整段不执行 → 清晰度、自动全屏、节目信息条隐藏三项同时失效；改逐条 <code>setProperty</code> + 幂等重压 CSS；新增 JS 日志通道</td><td><code>1b89e93</code></td></tr>
+    <tr><td>信息条</td><td>显示时长改为可调 2/3/5 秒（默认 3）；网页线路不再提前关掉信息通道；实测 3.001s / 5.009s</td><td><code>40e6551</code></td></tr>
+    <tr><td>内核下载链</td><td><b>108 → 75</b>：<code>APK_VERSION=75.0.3770.101</code>，指向 Gitee 的 <code>com.android.webview_75.0.3770.101…apk</code>（包名 com.android.webview）；下载后做长度 57,379,318 B + MD5 <code>5ebaefd5…</code> 双校验，失败只换括号编码等价链，<b>绝不挂别的版本兜底</b></td><td><code>6a9a4d7</code></td></tr>
+    <tr><td>管理台 UI</td><td>新增单文件 <code>admin_panel.html</code>（左侧导航 + 卡片，离线无外链），挂 <code>/</code> 与 <code>/admin</code>；旧 Vue 面板保留在 <code>/push</code></td><td><code>59424cf</code></td></tr>
+    <tr><td>全量设置</td><td>按 <code>Configs.Partial</code> 铺 11 组 78 项（开关/下拉/数字/文本/密码/多行/行列表），改动行左侧亮条；直播源与节目单源列表增删改 + 设为当前；原始 JSON 编辑/导出；主题铺图选择（7 组 31 个）+ 恢复默认</td><td><code>094a4a3</code></td></tr>
+    <tr><td>管理接口</td><td>新增 <code>/api/admin-guard</code>（免密钥开关，不进云同步）、<code>/api/app/restart</code>、<code>/api/themes</code>、<code>/api/theme</code>、<code>/api/channel-alias/status|builtin</code>；<code>/api/info</code> 补版本/设备/令牌状态</td><td><code>59424cf</code>~<code>a0c4d18</code></td></tr>
+    <tr><td>频道别名</td><td>新增编辑页：内置表 188 频道 / 2032 别名只读统计，自定义表可编辑，支持「用内置表初始化 / 清空 / 保存」；POST 后立即 <code>ChannelAlias.refresh()</code>，空内容改删文件</td><td><code>a0c4d18</code></td></tr>
+    <tr><td>稳定性</td><td>所有响应加 <code>no-store</code>（否则浏览器一直跑旧面板）；深链 <code>#settings/theme</code> 能直接切组；<code>api()</code> 透传令牌；遥控键白名单扩到 3/4/20~25/66/82</td><td><code>73bd5d4</code> <code>a0c4d18</code></td></tr>
+    <tr><td>CI</td><td>sync 脚本 npm install 失败不再静默吞错，打印 node/npm 版本与日志末 40 行并 <code>exit 1</code>；钉 Node 18</td><td><code>80e8972</code></td></tr>
+  </table>
+
+  <h2>2. 关键事实（开发须知）</h2>
+  <div class="cols">
+    <div class="box">
+      <h3>内核与硬解</h3>
+      <ul>
+        <li>Bromite 108 在本机必现 <code>Cannot start the media codec</code>，Chromium 75 全程 0 条、720p 正常出帧。</li>
+        <li>设备系统内核仍是 66.0.3359.158；替换走进程内 WebViewUpgrade，仅在<b>主进程</b>生效（:node 进程替换会 SIGSEGV）。</li>
+        <li>Gitee 75 资产与本地验证包大小/MD5 完全一致；此前「文件名标 107 实为 75」是本地存盘命名误会，源站没标错。</li>
+      </ul>
+    </div>
+    <div class="box">
+      <h3>配置与兼容</h3>
+      <ul>
+        <li>旧内核 = V8 7.5，<b>不支持 ES2020 <code>?.</code>/<code>??</code></b>，注入脚本必须写 ES5/ES6。</li>
+        <li><code>HTTP_TOKEN_REQUIRED</code> 刻意不进 <code>ConfigsData</code>，避免云同步把开关推到别的设备。</li>
+        <li><code>POST /api/configs</code> 只认出现的键；<code>null</code> = 不改，要清空得单开接口（如 <code>/api/theme</code>）。</li>
+        <li>频道别名页显示 0 是口径问题：设置页只统计自定义表，内置表不计数。</li>
+      </ul>
+    </div>
+  </div>
+
+  <h2>3. 验证证据</h2>
+  <table>
+    <tr><th style="width:140px">项目</th><th>证据</th><th style="width:80px">结论</th></tr>
+    <tr><td>硬解</td><td>CCTV5 网页源：<code>cr_MediaCodecBridge</code> 创建 OMX.amlogic.avc.decoder.awesome，<code>NV:1280x720</code>，<code>Cannot start</code> 计数 0</td><td><span class="tag t-ok">通过</span></td></tr>
+    <tr><td>设置保存</td><td>CDP 驱动无头 Chrome 真实点击：切开关 →「改动 1 项」→ 保存 → <code>/api/configs</code> 读回 true → 改回</td><td><span class="tag t-ok">通过</span></td></tr>
+    <tr><td>主题 / 重启</td><td>选「地海蔚蓝」→ current 变；恢复默认 → null；重启 pid 9436→9836 并回前台</td><td><span class="tag t-ok">通过</span></td></tr>
+    <tr><td>免密钥</td><td>关掉后无令牌 401、带 <code>?t=</code> 200；开回来后全部接口直通</td><td><span class="tag t-ok">通过</span></td></tr>
+    <tr><td>频道别名</td><td>POST 测试表 → status 1/1/1、文件 70B、日志「加载自定义频道名映射表完成，共 2 个映射」→ 清空后文件删除、恢复原状</td><td><span class="tag t-ok">通过</span></td></tr>
+    <tr><td>App 内下载链</td><td>PC 侧下载 Gitee 新直链并核对大小/MD5 通过；设备 BusyBox wget 缺 <code>ssl_helper</code>，<b>App 内 OkHttp 路径未实测触发</b></td><td><span class="tag t-warn">待补测</span></td></tr>
+  </table>
+
+  <h2>4. 遗留与环境备注</h2>
+  <table>
+    <tr><th style="width:140px">项</th><th>说明</th></tr>
+    <tr><td>back 键</td><td><span class="tag t-ok">已证伪</span> 之前判断「全屏后按键被网页吞」有误，用户实测手动返回正常，本轮未改。</td></tr>
+    <tr><td>真 Chromium 107</td><td><span class="tag t-info">不需要</span> 75 已同时满足页面兼容 + 硬解，107 无实测必要。</td></tr>
+    <tr><td>签名冲突</td><td>设备装的是 debug 签名包；tag 正式包需 keystore，覆盖安装会签名冲突，需先卸载（SP 配置会丢）。</td></tr>
+    <tr><td>设备传输</td><td>该盒子 adb file-sync 通道损坏（push 显示成功但设备 0 字节、screencap 卡死）；装机走 HTTP：Windows 起 <code>python -m http.server 8901 --bind 192.168.1.24</code>，设备用 <code>/vendor/xbin/wget</code> 下载后 <code>pm install -r -t</code>。注意 8899 被 SyncClipboard 占用。</td></tr>
+    <tr><td>构建复现</td><td><code>root@192.168.1.190:/root/build/mytv-node-src</code>，scp 单文件过去 → <code>APP_VERSION_NAME=1.0.26 APP_VERSION_CODE=10026 taskset -c 0-3 nice -n 19 ./gradlew :tv:assembleOriginalRelease --no-daemon</code>（约 2 分钟）。</td></tr>
+  </table>
+
+  <div class="foot">同步对象：开发 / 测试 · 详见 <code>docs/网页内核方案决策分析.md</code>（4.5 节记录了内核实测判据与下载链落地） · 仓库 <code>PlanetEditorX/mytv-node</code> main 分支</div>
+</div>
+</body>
+</html>
