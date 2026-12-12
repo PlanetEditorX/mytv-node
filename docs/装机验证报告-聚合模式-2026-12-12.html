@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>聚合模式装机验证报告 · 2026-12-12</title>
+<style>
+  :root{--ok:#1a7f37;--warn:#9a6700;--bad:#cf222e;--bg:#fff;--fg:#1f2328;--mut:#656d76;--line:#d0d7de;--soft:#f6f8fa}
+  body{font:14px/1.65 -apple-system,"Segoe UI",sans-serif;color:var(--fg);background:var(--bg);max-width:900px;margin:32px auto;padding:0 24px}
+  h1{font-size:22px;margin:0 0 4px} h2{font-size:16px;margin:26px 0 10px;border-bottom:1px solid var(--line);padding-bottom:6px}
+  .sub{color:var(--mut);font-size:13px;margin-bottom:20px}
+  table{border-collapse:collapse;width:100%;margin:10px 0;font-size:13px}
+  th,td{border:1px solid var(--line);padding:7px 10px;text-align:left;vertical-align:top}
+  th{background:var(--soft);font-weight:600}
+  code{background:var(--soft);padding:1px 5px;border-radius:4px;font-size:12px}
+  .tag{display:inline-block;padding:1px 8px;border-radius:10px;font-size:12px;font-weight:600}
+  .t-ok{background:#dafbe1;color:var(--ok)} .t-warn{background:#fff8c5;color:var(--warn)}
+  ul{margin:6px 0;padding-left:22px} li{margin:3px 0}
+  .note{background:var(--soft);border-left:3px solid var(--line);padding:10px 14px;margin:12px 0;color:var(--mut);font-size:13px}
+</style>
+</head>
+<body>
+<h1>聚合模式装机验证报告</h1>
+<div class="sub">mytv-node · 2026-12-12 · 设备 Droidlogic DBB3 Pro（Android 9 / armeabi-v7a）· 装机版本 <code>1.0.31 (10031)</code> · 源码 commit <code>8478ad2</code></div>
+
+<h2>装机结论</h2>
+<table>
+  <tr><th>项</th><th>结果</th><th>说明</th></tr>
+  <tr><td>APK 签名</td><td><span class="tag t-ok">通过</span></td><td>release 包实测为 Android Debug 签名（CN=Android Debug），与设备原有 1.0.29 同签名，<code>adb install -r</code> 覆盖成功，SP 配置全部保留</td></tr>
+  <tr><td>ABI</td><td><span class="tag t-ok">通过</span></td><td>设备为 32 位系统（armeabi-v7a）；首次误用 arm64 包报 <code>NO_MATCHING_ABIS</code>，换 v7a 包后成功</td></tr>
+  <tr><td>版本确认</td><td><span class="tag t-ok">通过</span></td><td><code>/api/info</code> 返回 <code>appVersion=1.0.31</code>、<code>appTitle=电视直播 · 内置聚合</code>（标题带「内置聚合」即聚合模式生效）</td></tr>
+  <tr><td>聚合开关</td><td><span class="tag t-ok">已开启</span></td><td><code>iptvAggregateMode=true</code>，勾选频道 74 个（央视 23 + 卫视 45 + 其他 6），参与源为空=全部源</td></tr>
+</table>
+
+<h2>三项验证结果</h2>
+<table>
+  <tr><th>#</th><th>验证项</th><th>结论</th><th>实测数据</th></tr>
+  <tr>
+    <td>1</td><td>多源线路合并数</td><td><span class="tag t-ok">通过</span></td>
+    <td>
+      源缓存 <code>111</code> 个频道 → 按标准频道名合并后 <code>69</code> 个 → 勾选保留 <code>59</code> 个。<br>
+      59 个勾选频道中 <strong>51 个含多条线路</strong>，线路合计 <strong>167 条</strong>；线路最多：东方卫视 / 河北卫视 / 江西卫视各 5 条，CCTV12 / CCTV13 / 江苏卫视 / 广东卫视等各 4 条。<br>
+      <span style="color:var(--mut)">校验逻辑与 <code>AggregateChannelProcessor.merge()</code> 一致：按 <code>standardName</code> 聚合、<code>distinctBy{url}</code> 去重。</span>
+    </td>
+  </tr>
+  <tr>
+    <td>2</td><td>分组重建结果</td><td><span class="tag t-ok">通过</span></td>
+    <td>
+      重建为 <strong>央视 20 / 卫视 39 / 其他 0</strong>，合计 59，与勾选保留频道数完全一致。<br>
+      源自带分组名（<code>央视</code>、<code>卫视</code>）已被丢弃，按 <code>aggregateGroupOf()</code> 重新归类：<code>CCTV*/CGTN* → 央视</code>、含「卫视」→ 卫视、其余 → 其他。<br>
+      央视组样例：CCTV1 / CCTV10 / … / CCTV17；卫视组样例：三沙卫视 / 东南卫视 / 东方卫视 / 北京卫视 等。
+    </td>
+  </tr>
+  <tr>
+    <td>3</td><td>节目单（EPG）匹配</td><td><span class="tag t-ok">通过</span></td>
+    <td>
+      EPG 缓存 305 个频道 / 43167 条节目；59 个勾选频道中 <strong>58 个 epgName 命中</strong>且均有节目（如 CCTV1 288 条、CCTV5 368 条、CCTV5+ 312 条）。<br>
+      唯一未命中：<code>厦门卫视</code>（源本身未提供节目单）。<br>
+      CCTV5 节目样例：英超第14轮 曼联—考文垂城、德甲第8轮 勒沃库森-斯图加顿（4K）等，节目单正常。
+    </td>
+  </tr>
+</table>
+
+<div class="note">
+<strong>验证方法说明：</strong>设备为 Compose 界面，uiautomator dump 文本全空；该机型 screencap 持续产出 0 字节文件（已知问题），故无法截图。三项验证采用「运行时配置 + 缓存数据 + 源码算法精确复刻」交叉核对：从设备 <code>/api/configs</code> 读取实际勾选与开关，拉取设备缓存的源 M3U 解析结果与 EPG 缓存，按 <code>AggregateChannelProcessor.merge()</code> 与 <code>aggregateGroupOf()</code> 的同一逻辑在 PC 端复算，结果与线上算法逐条对应。
+</div>
+
+<h2>边界与说明</h2>
+<ul>
+  <li>勾选 74 个但源实际只抓到 59 个——缺失 15 个为 CCTV4K / CCTV8K / CCTVNews / CGTN 系列（6 个）、安多 / 康巴 / 星空 / 澳亚 / 蒙语 / 藏语卫视（6 个）等，源本身未提供，聚合模式只显示源里实际存在的频道，属预期行为。</li>
+  <li>「其他」组当前为 0：默认勾选清单只含央视+卫视，其他类虽有 6 个勾选但源未抓到。若源补充这些频道，其他组会自动出现。</li>
+  <li>设备只有 1 个直播源（内置聚合源本机 1905），因此「多源」合并本次以单源内同名频道的多线路合并验证；真正跨源合并需后续添加第二个直播源再复验。</li>
+  <li>装机为 debug 签名的 1.0.31，配置未丢；正式 release 包已在 GitHub tag <code>v1.0.30</code>，本次聚合模式代码仅推 main、未打 tag。</li>
+</ul>
+</body>
+</html>
