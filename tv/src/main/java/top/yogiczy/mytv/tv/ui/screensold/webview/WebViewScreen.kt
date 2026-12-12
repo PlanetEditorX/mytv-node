@@ -48,6 +48,10 @@ fun WebViewScreen(
     // 不然盒子会落到站点默认（往往是低码率），画面看起来糊。
     val url = WebViewManager.withResolution(urlProvider().removePrefix("webview://"))
     var placeholderVisible by remember { mutableStateOf(true) }
+    // 进度 / 黑屏模式下，遮罩要一直盖到视频真的有画面为止。
+    // onPageFinished 只说明 DOM 加载完了，视频往往还在起播；那时撤掉遮罩，
+    // 就会先闪一段网页内容，再跳成视频。
+    var videoReady by remember { mutableStateOf(false) }
 
     val context = LocalContext.current
     // 装了 X5 就直接用，没装就走系统 WebView。
@@ -68,6 +72,14 @@ fun WebViewScreen(
         }
     }
 
+    // 切台（url 变化）时立刻重新盖住，别让上一条线路的视频就绪状态
+    // 把新线路还没起播时的网页内容漏出来。
+    LaunchedEffect(url) {
+        placeholderVisible = true
+        videoReady = false
+        loadProgress = 0
+    }
+
     Box(modifier = modifier.fillMaxSize()) {
         if (useX5 && coreChecked) {
             AndroidView(
@@ -78,7 +90,11 @@ fun WebViewScreen(
                 factory = {
                     X5WebView(it).apply {
                         webViewClient = X5WebviewClient(
-                            onPageStarted = { placeholderVisible = true },
+                            onPageStarted = {
+                                placeholderVisible = true
+                                // 页面重新加载（含切台、页面自己跳线）：遮罩重新盖上等新视频
+                                videoReady = false
+                            },
                             onPageFinished = { placeholderVisible = false },
                         )
                         webChromeClient = object : com.tencent.smtt.sdk.WebChromeClient() {
@@ -123,6 +139,7 @@ fun WebViewScreen(
                             WebViewInterface(
                                 onVideoResolutionChanged = onVideoResolutionChanged,
                                 onPlaybackFailed = onPlaybackFailed,
+                                onVideoReady = { videoReady = true },
                             ), "Android"
                         )
 
@@ -137,7 +154,14 @@ fun WebViewScreen(
                         )
                     }
                 },
-                update = { it.loadUrl(url) },
+                // AndroidView 的 update 每次重组都会调用；现在遮罩状态、进度都会触发重组，
+                // 不去重就会把页面反复 loadUrl，永远停在「刚加载完、视频还没起播」的空窗。
+                update = { view ->
+                    if (view.tag != url) {
+                        view.tag = url
+                        view.loadUrl(url)
+                    }
+                },
             )
         } else if (coreChecked) {
             AndroidView(
@@ -148,7 +172,11 @@ fun WebViewScreen(
                 factory = {
                     SystemWebView(it).apply {
                         webViewClient = SystemWebviewClient(
-                            onPageStarted = { placeholderVisible = true },
+                            onPageStarted = {
+                                placeholderVisible = true
+                                // 页面重新加载（含切台、页面自己跳线）：遮罩重新盖上等新视频
+                                videoReady = false
+                            },
                             onPageFinished = { placeholderVisible = false },
                         )
                         webChromeClient = object : android.webkit.WebChromeClient() {
@@ -193,6 +221,7 @@ fun WebViewScreen(
                             WebViewInterface(
                                 onVideoResolutionChanged = onVideoResolutionChanged,
                                 onPlaybackFailed = onPlaybackFailed,
+                                onVideoReady = { videoReady = true },
                             ), "Android"
                         )
 
@@ -207,19 +236,29 @@ fun WebViewScreen(
                         )
                     }
                 },
-                update = { it.loadUrl(url) },
+                // AndroidView 的 update 每次重组都会调用；现在遮罩状态、进度都会触发重组，
+                // 不去重就会把页面反复 loadUrl，永远停在「刚加载完、视频还没起播」的空窗。
+                update = { view ->
+                    if (view.tag != url) {
+                        view.tag = url
+                        view.loadUrl(url)
+                    }
+                },
             )
         }
 
-        // 加载风格：默认直接看网页骨架；另外两种盖黑，差别是要不要显示百分比
-        val loading = placeholderVisible || !coreChecked
+        // 加载风格：
+        // - 默认：DOM 加载完就撤占位（用户本来就想看网页骨架）；
+        // - 只显示进度 / 只显示黑屏：除了 DOM 加载完，还必须等视频出首帧，
+        //   否则中间那段空窗会露出网页内容，再突然跳成视频。
+        val coverScreen = !coreChecked || placeholderVisible || !videoReady
         when (Configs.webviewLoadingStyle) {
             Configs.WebviewLoadingStyle.DEFAULT -> {
-                Visibility({ loading }) { WebViewPlaceholder() }
+                Visibility({ !coreChecked || placeholderVisible }) { WebViewPlaceholder() }
             }
 
             Configs.WebviewLoadingStyle.PERCENT -> {
-                Visibility({ loading }) {
+                Visibility({ coverScreen }) {
                     Box(
                         modifier = Modifier.fillMaxSize().background(Color.Black),
                         contentAlignment = Alignment.Center,
@@ -230,7 +269,7 @@ fun WebViewScreen(
             }
 
             Configs.WebviewLoadingStyle.BLACK -> {
-                Visibility({ loading }) {
+                Visibility({ coverScreen }) {
                     Box(modifier = Modifier.fillMaxSize().background(Color.Black))
                 }
             }
@@ -321,10 +360,22 @@ private class X5WebView(context: Context) : com.tencent.smtt.sdk.WebView(context
 private class WebViewInterface(
     private val onVideoResolutionChanged: (width: Int, height: Int) -> Unit = { _, _ -> },
     private val onPlaybackFailed: () -> Unit = {},
+    private val onVideoReady: () -> Unit = {},
 ) {
     @JavascriptInterface
     fun changeVideoResolution(width: Int, height: Int) {
         onVideoResolutionChanged(width, height)
+    }
+
+    /**
+     * 视频已经有首帧了，进度 / 黑屏遮罩可以撤掉。
+     *
+     * 只有 DOM 加载完（onPageFinished）不足以判断：网页播放器往往还要再等几秒
+     * 才拿到视频流。提前撤遮罩就会先露出网页骨架，再突然跳成视频。
+     */
+    @JavascriptInterface
+    fun videoReady() {
+        onVideoReady()
     }
 
     /**
@@ -874,6 +925,46 @@ var WebviewVideoPlayerImpl_hostBeforeInitialize = {
     localStorage.setItem('cctv_live_resolution', resolutionValues[resolution] || 'auto')
   },
 }
+
+// 进度 / 黑屏遮罩必须盖到视频真出画面才撤：DOM 加载完（onPageFinished）时，
+// 网页播放器往往还在起播，提前撤掉就会先闪一段网页内容、再突然跳成视频。
+// 这里单独轮询，不挂在 _initialize 后面 —— hostInitialize 可能还要等点清晰度，那段更久。
+var mytvVideoReadySent = false
+function mytvFindVideo() {
+  var v = document.querySelector('video')
+  if (v) return v
+  // 有些站点把播放器放在同域 iframe 里，顶层 document 找不到
+  var frames = document.querySelectorAll('iframe')
+  for (var i = 0; i < frames.length; i++) {
+    try {
+      var doc = frames[i].contentDocument
+      if (doc) {
+        var fv = doc.querySelector('video')
+        if (fv) return fv
+      }
+    } catch (e) {
+      // 跨域 iframe 读不到，忽略
+    }
+  }
+  return null
+}
+var mytvVideoReadyTimer = setInterval(function () {
+  if (mytvVideoReadySent) {
+    clearInterval(mytvVideoReadyTimer)
+    return
+  }
+  var v = mytvFindVideo()
+  if (!v) return
+  var w = v.videoWidth || 0
+  var h = v.videoHeight || 0
+  // HAVE_CURRENT_DATA(2) + 真实尺寸 ≈ 已经能出画面；只等尺寸会漏掉某些站点
+  if (v.readyState >= 2 && w > 0 && h > 0) {
+    mytvVideoReadySent = true
+    clearInterval(mytvVideoReadyTimer)
+    if (window.Android && window.Android.videoReady) window.Android.videoReady()
+    mytvLog('videoReady sent ' + w + 'x' + h + ' state=' + v.readyState)
+  }
+}, 200)
 
 WebviewVideoPlayerImpl.initialize()
 
