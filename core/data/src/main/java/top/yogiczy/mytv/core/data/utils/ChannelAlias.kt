@@ -99,6 +99,40 @@ object ChannelAlias : Loggable("ChannelAlias") {
     /** 只剩台标没有频道号的裸名，不能当作剥离后缀的结果 */
     private val bareNetworkNames = setOf("CCTV", "CGTN")
 
+    /**
+     * 标准台名：拿来**显示**的规范写法。
+     *
+     * 归一化键（`standardName`）为了跨源合并稳定，用无符号的 `CCTV1`、`CCTV5+`；
+     * 但央视官方台标写法是 `CCTV-1 综合`（连字符 + 空格 + 频道名），频道表上的
+     * `CCTV1综合`、`CCTV-1`、`CCTV1 综合 HD` 都不是标准写法。
+     *
+     * 两者分工：键负责合并 / 清单匹配 / 节目单索引，显示名只上屏，互不影响。
+     * 表里没有的（各省卫视、用户手写频道）原样返回——`湖南卫视` 本身就是标准名。
+     */
+    private val standardDisplayNames = mapOf(
+        "CCTV1" to "CCTV-1 综合",
+        "CCTV2" to "CCTV-2 财经",
+        "CCTV3" to "CCTV-3 综艺",
+        "CCTV4" to "CCTV-4 中文国际",
+        "CCTV5" to "CCTV-5 体育",
+        "CCTV5+" to "CCTV-5+ 体育赛事",
+        "CCTV6" to "CCTV-6 电影",
+        "CCTV7" to "CCTV-7 国防军事",
+        "CCTV8" to "CCTV-8 电视剧",
+        "CCTV9" to "CCTV-9 纪录",
+        "CCTV10" to "CCTV-10 科教",
+        "CCTV11" to "CCTV-11 戏曲",
+        "CCTV12" to "CCTV-12 社会与法",
+        "CCTV13" to "CCTV-13 新闻",
+        "CCTV14" to "CCTV-14 少儿",
+        "CCTV15" to "CCTV-15 音乐",
+        "CCTV16" to "CCTV-16 奥林匹克",
+    )
+
+    /** 归一化键 → 标准台名（上屏用）；未收录的原样返回 */
+    fun standardDisplayName(standardName: String): String =
+        standardDisplayNames[standardName] ?: standardName
+
     /** 名字尾部用**空格**分隔的画质标记："CCTV-4K HD"、"湖南卫视 高清" */
     private val spacedTailTokens =
         listOf("UHD", "HDR", "SDR", "HD", "高清", "超清", "标清", "4K", "8K")

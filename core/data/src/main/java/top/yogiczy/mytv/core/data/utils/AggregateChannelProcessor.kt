@@ -47,7 +47,9 @@ object AggregateChannelProcessor {
                 val existing = byName[key]
                 if (existing == null) {
                     byName[key] = channel.copy(
-                        name = key,
+                        // 显示名走标准台名（CCTV-1 综合），键仍是 CCTV1：
+                        // 键要稳（合并 / 清单 / 节目单索引都用它），显示要规范。
+                        name = ChannelAlias.standardDisplayName(key),
                         standardName = key,
                         epgName = channel.epgName.ifBlank { key },
                     )
@@ -62,10 +64,10 @@ object AggregateChannelProcessor {
                 }
             }
 
-        // 2) 只保留勾选的频道；名称统一成标准名，保证 epgName 与预设清单一致
+        // 2) 只保留勾选的频道；名称统一成标准台名，保证 epgName 与预设清单一致
         val selected = byName.values
             .filter { it.standardName in selectedChannels }
-            .map { it.copy(name = it.standardName) }
+            .map { it.copy(name = ChannelAlias.standardDisplayName(it.standardName)) }
 
         // 3) 丢掉源分组，按固定三组重建；组内按标准名排序，方便遥控器顺序浏览
         val groups = groupOrder.mapNotNull { groupName ->
