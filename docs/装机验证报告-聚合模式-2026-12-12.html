@@ -64,12 +64,40 @@
 <strong>验证方法说明：</strong>设备为 Compose 界面，uiautomator dump 文本全空；该机型 screencap 持续产出 0 字节文件（已知问题），故无法截图。三项验证采用「运行时配置 + 缓存数据 + 源码算法精确复刻」交叉核对：从设备 <code>/api/configs</code> 读取实际勾选与开关，拉取设备缓存的源 M3U 解析结果与 EPG 缓存，按 <code>AggregateChannelProcessor.merge()</code> 与 <code>aggregateGroupOf()</code> 的同一逻辑在 PC 端复算，结果与线上算法逐条对应。
 </div>
 
+<h2>跨源验证（接入第二个直播源）</h2>
+<div class="sub" style="margin-top:-4px">2026-12-13 00:18 复跑 · 第二源 <code>IPTV-org 中国</code>（iptv-org.github.io/iptv/countries/cn.m3u）</div>
+<table>
+  <tr><th>项</th><th>单源基线</th><th>双源（跨源合并）</th><th>增量</th></tr>
+  <tr><td>合并后总频道名</td><td>69</td><td>213</td><td>+144（第二源 160 个频道名多数不在标准清单内）</td></tr>
+  <tr><td>勾选命中的频道</td><td>59</td><td><strong>61</strong></td><td>+2：<code>CCTV4K</code> / <code>CCTV8K</code>（第一源没有，第二源补上）</td></tr>
+  <tr><td>分组重建</td><td>央视 20 / 卫视 39 / 其他 0</td><td><strong>央视 22 / 卫视 39 / 其他 0</strong></td><td>总数 61，与勾选命中一致</td></tr>
+  <tr><td>勾选频道线路总数</td><td>167</td><td><strong>188</strong></td><td><strong>+21 条</strong>（跨源线路真正汇入）</td></tr>
+  <tr><td>多线路频道数</td><td>51</td><td>52</td><td>+1</td></tr>
+  <tr><td>EPG 命中</td><td>58/59</td><td><strong>60/61</strong></td><td>新增 CCTV4K(125 节目) / CCTV8K(526 节目) 均有节目单；仍只有厦门卫视无节目单</td></tr>
+</table>
+
+<p style="margin:12px 0 6px"><strong>线路数增加的 18 个频道（跨源合并的直接证据）：</strong></p>
+<table>
+  <tr><th>频道</th><th>单源 → 双源</th><th>频道</th><th>单源 → 双源</th></tr>
+  <tr><td>CCTV1</td><td>3 → 5 (+2)</td><td>CCTV12</td><td>4 → 5 (+1)</td></tr>
+  <tr><td>CCTV6</td><td>3 → 5 (+2)</td><td>CCTV14 / CCTV15 / CCTV17</td><td>3 → 4 (+1)</td></tr>
+  <tr><td>CCTV13</td><td>4 → 6 (+2)</td><td>CCTV16</td><td>1 → 2 (+1)</td></tr>
+  <tr><td>CCTV2 / CCTV3 / CCTV7 / CCTV8 / CCTV9 / CCTV10 / CCTV11</td><td>3 → 4 (+1)</td><td>CCTV5+</td><td>2 → 3 (+1)</td></tr>
+  <tr><td>CCTV4K / CCTV8K</td><td>0 → 1 (+1)</td><td colspan="2">其余 43 个频道线路数不变（第二源无对应线路）</td></tr>
+</table>
+
+<div class="note" style="border-left-color:#1a7f37">
+<strong>关键点：第二源频道名不是标准名，靠源级 <code>transformJs</code> 清洗后才命中。</strong>
+IPTV-org 的频道名形如 <code>CCTV-1 (720p)</code>、<code>CCTV-5+ (1080p)</code>、<code>CCTV-4K HD (1080p)</code>；而 <code>ChannelAlias</code> 的后缀表只认 <code>-HD</code>/<code>-高清</code>/<code>-4K</code> 等，带 <code>(720p)</code> 括号的不清洗、<code>CCTV-1</code> 虽在别名表但带分辨率后缀后失配。因此给该源配置了 <code>transformJs</code>（Rhino 环境，<code>main(channelList)</code> 返回处理后的列表）：去掉 <code>(720p)</code>/<code>[Geo-blocked]</code>/尾部 <code>HD</code>，并把 <code>CCTV-数字</code> 归一为 <code>CCTV数字</code>。<br>
+设备日志实测：<code>解析直播源（IPTV-org 中国）完成 [1.53s]</code> → <code>加载直播源（IPTV-org 中国）：1个分组，160个频道</code>，160 个中 21 个命中标准名（含 CCTV 系列 18 个 + CETV1/2/3）。
+</div>
+
 <h2>边界与说明</h2>
 <ul>
-  <li>勾选 74 个但源实际只抓到 59 个——缺失 15 个为 CCTV4K / CCTV8K / CCTVNews / CGTN 系列（6 个）、安多 / 康巴 / 星空 / 澳亚 / 蒙语 / 藏语卫视（6 个）等，源本身未提供，聚合模式只显示源里实际存在的频道，属预期行为。</li>
-  <li>「其他」组当前为 0：默认勾选清单只含央视+卫视，其他类虽有 6 个勾选但源未抓到。若源补充这些频道，其他组会自动出现。</li>
-  <li>设备只有 1 个直播源（内置聚合源本机 1905），因此「多源」合并本次以单源内同名频道的多线路合并验证；真正跨源合并需后续添加第二个直播源再复验。</li>
-  <li>装机为 debug 签名的 1.0.31，配置未丢；正式 release 包已在 GitHub tag <code>v1.0.30</code>，本次聚合模式代码仅推 main、未打 tag。</li>
+  <li>首轮单源验证时勾选 74 个、源只抓到 59 个；本次复跑前设备上的勾选已变为 <strong>67 个</strong>（CCTVNews + CGTN 六个不在其中，非本次推送所致——<code>Configs.fromPartial</code> 是逐字段 <code>?.let</code>，未传的 <code>iptvAggregateChannels</code> 不会被改写），与源匹配后命中 61 个。</li>
+  <li>「其他」组仍为 0：勾选清单里属「其他」类的频道源均未抓到，逻辑本身正常（分组按 <code>aggregateGroupOf()</code> 实时派生）。</li>
+  <li>第二源 <code>IPTV-org 中国</code> 是公网 HTTPS 源，设备实测可正常抓取；其频道多为境外/地方台英文名，命中标准清单的主要是 CCTV 系列，因此本次跨源增量集中在央视组。</li>
+  <li>装机为 debug 签名的 1.0.31，配置未丢；正式 release 包在 GitHub tag <code>v1.0.30</code>，聚合模式代码仅推 main、未打 tag。</li>
 </ul>
 </body>
 </html>
