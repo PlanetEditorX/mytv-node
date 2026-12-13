@@ -24,6 +24,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,7 +63,10 @@ fun HomeScreen(
     onMediaSelected: (VodItem) -> Unit = {},
     onBackPressed: () -> Unit = {},
 ) {
-    var tab by remember { mutableStateOf(HomeTab.LIVE) }
+    // 进详情再返回时要回到原来的 Tab；普通 remember 在 NavHost 重建后会被重置成直播
+    var tabName by rememberSaveable { mutableStateOf(HomeTab.LIVE.name) }
+    val tab = HomeTab.entries.firstOrNull { it.name == tabName } ?: HomeTab.LIVE
+    val selectTab: (HomeTab) -> Unit = { tabName = it.name }
 
     AppScreen(
         modifier = modifier,
@@ -82,8 +86,8 @@ fun HomeScreen(
                     HomeTabButton(
                         label = item.label,
                         selected = tab == item,
-                        onClick = { tab = item },
-                        onFocused = { tab = item },
+                        onClick = { selectTab(item) },
+                        onFocused = { selectTab(item) },
                     )
                 }
             }
