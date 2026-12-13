@@ -16,6 +16,9 @@ import top.yogiczy.mytv.core.data.entities.epgsource.EpgSource
 import top.yogiczy.mytv.core.data.entities.epgsource.EpgSourceList
 import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSource
 import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSourceList
+import top.yogiczy.mytv.core.data.entities.vod.VodPlayHistoryList
+import top.yogiczy.mytv.core.data.entities.vod.VodSource
+import top.yogiczy.mytv.core.data.entities.vod.VodSourceList
 import top.yogiczy.mytv.tv.sync.CloudSyncProvider
 import top.yogiczy.mytv.tv.ui.screen.Screens
 import top.yogiczy.mytv.tv.ui.screen.components.AppThemeDef
@@ -134,6 +137,32 @@ class SettingsViewModel : ViewModel() {
             _iptvSourceList = value
             Configs.iptvSourceList = value
             afterSetWhenCloudSyncAutoPull()
+        }
+
+    private var _vodSourceCurrent by mutableStateOf(VodSource())
+    var vodSourceCurrent: VodSource
+        get() = _vodSourceCurrent
+        set(value) {
+            _vodSourceCurrent = value
+            Configs.vodSourceCurrent = value
+            afterSetWhenCloudSyncAutoPull()
+        }
+
+    private var _vodSourceList by mutableStateOf(VodSourceList())
+    var vodSourceList: VodSourceList
+        get() = _vodSourceList
+        set(value) {
+            _vodSourceList = value
+            Configs.vodSourceList = value
+            afterSetWhenCloudSyncAutoPull()
+        }
+
+    private var _vodPlayHistory by mutableStateOf(VodPlayHistoryList())
+    var vodPlayHistory: VodPlayHistoryList
+        get() = _vodPlayHistory
+        set(value) {
+            _vodPlayHistory = value
+            Configs.vodPlayHistory = value
         }
 
     private var _iptvChannelGroupHiddenList by mutableStateOf(emptySet<String>())
@@ -862,6 +891,9 @@ class SettingsViewModel : ViewModel() {
         _iptvSourceCacheTime = Configs.iptvSourceCacheTime
         _iptvSourceCurrent = Configs.iptvSourceCurrent
         _iptvSourceList = Configs.iptvSourceList
+        _vodSourceCurrent = Configs.vodSourceCurrent
+        _vodSourceList = Configs.vodSourceList
+        _vodPlayHistory = Configs.vodPlayHistory
         _iptvChannelGroupHiddenList = Configs.iptvChannelGroupHiddenList
         _iptvChannelHiddenList = Configs.iptvChannelHiddenList
         _iptvHybridMode = Configs.iptvHybridMode

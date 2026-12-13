@@ -175,6 +175,7 @@ section.on{display:block}
       <div class="group">数据</div>
       <a class="nav" data-tab="source">订阅源</a>
       <a class="nav" data-tab="epg">节目单源</a>
+      <a class="nav" data-tab="vod">点播源</a>
       <a class="nav" data-tab="alias">频道别名</a>
       <div class="group">排查</div>
       <a class="nav" data-tab="log">日志</a>
@@ -400,6 +401,21 @@ section.on{display:block}
         <button class="btn primary" id="epgPush">推送</button>
       </div>
     </section>
+    <section id="tab-vod">
+      <div class="card">
+        <h2>TVBox 点播源</h2>
+        <div class="sub">推送一份 TVBox 配置（单仓/多仓均可），App 会读取其中的 <code>sites</code>（type 0/1 CMS 采集站）用于影视详情页匹配片源；推送后自动设为当前。</div>
+        <div class="field"><label>名称</label><input id="vodName" placeholder="例如 我的 TVBox 配置"></div>
+        <div class="field"><label>配置链接</label><input id="vodUrl" placeholder="http://…/tvbox.json"></div>
+        <div class="row">
+          <button class="btn primary" id="vodPush">推送</button>
+          <button class="btn" id="vodReload">刷新列表</button>
+        </div>
+        <div class="hint" id="vodHint">正在读取…</div>
+        <div id="vodList" style="margin-top:10px"></div>
+      </div>
+    </section>
+
     <section id="tab-alias">
       <div class="card">
         <h2>频道别名</h2>
@@ -488,7 +504,7 @@ section.on{display:block}
   syncThemeBtn();
 
   // ---- 导航 ----
-  var titles = {home:'首页', settings:'设置', remote:'遥控', screen:'诊断', log:'日志', source:'订阅源', epg:'节目单源', alias:'频道别名'};
+  var titles = {home:'首页', settings:'设置', remote:'遥控', screen:'诊断', log:'日志', source:'订阅源', epg:'节目单源', vod:'点播源', alias:'频道别名'};
   function go(tab){
     // 支持 #settings/iptv 这种「页 + 分组」的深链，方便直接分享到某个设置分组
     if (typeof tab === 'string' && tab.indexOf('/') > 0) {
@@ -510,6 +526,7 @@ section.on{display:block}
     if (location.hash !== '#' + tab) history.replaceState(null, '', '#' + tab);
     if (tab === 'log') loadLog();
     if (tab === 'alias') loadAlias();
+    if (tab === 'vod') loadVodList();
     if (tab === 'settings') {
       if (!S.cfg) {
         loadSettings();
@@ -688,6 +705,59 @@ section.on{display:block}
     api('/api/epg-source/push', {method:'POST', body: {name: name, url: url}}).then(function(r){ return r.json(); })
       .then(function(){ toast('已推送'); })
       .catch(function(e){ if (e.message !== 'unauthorized') toast('推送失败：' + e.message); });
+  };
+
+  // ---- 点播源 ----
+  function loadVodList(){
+    apiJson('/api/vod-source/list').then(function(d){
+      var list = d.list || [];
+      $('vodHint').textContent = list.length
+        ? '共 ' + list.length + ' 个点播源；当前：' + (d.current || '无')
+        : '还没有点播源，先推送一份 TVBox 配置。';
+      var box = $('vodList');
+      box.innerHTML = '';
+      list.forEach(function(it){
+        var row = document.createElement('div');
+        row.style.cssText = 'display:flex;gap:10px;align-items:center;padding:10px;border:1px solid var(--line);border-radius:10px;margin-bottom:8px;flex-wrap:wrap';
+        var info = document.createElement('div');
+        info.style.cssText = 'flex:1;min-width:180px';
+        info.innerHTML = '<b>' + (it.current ? '● ' : '') + (it.name || '未命名') + '</b>'
+          + '<div class="sub" style="margin:2px 0 0;word-break:break-all">' + (it.url || '') + '</div>';
+        row.appendChild(info);
+        var use = document.createElement('button');
+        use.className = 'btn';
+        use.textContent = it.current ? '当前' : '设为当前';
+        use.disabled = !!it.current;
+        use.onclick = function(){
+          api('/api/vod-source/set-current', {method:'POST', body:{url:it.url}})
+            .then(function(){ toast('已切换'); loadVodList(); })
+            .catch(function(e){ if (e.message !== 'unauthorized') toast('切换失败：' + e.message); });
+        };
+        var del = document.createElement('button');
+        del.className = 'btn';
+        del.textContent = '删除';
+        del.onclick = function(){
+          api('/api/vod-source/delete', {method:'POST', body:{url:it.url}})
+            .then(function(){ toast('已删除'); loadVodList(); })
+            .catch(function(e){ if (e.message !== 'unauthorized') toast('删除失败：' + e.message); });
+        };
+        row.appendChild(use);
+        row.appendChild(del);
+        box.appendChild(row);
+      });
+    }).catch(function(e){ if (e.message !== 'unauthorized') toast('读取点播源失败：' + e.message); });
+  }
+  $('vodReload').onclick = loadVodList;
+  $('vodPush').onclick = function(){
+    var name = $('vodName').value.trim() || ('TVBox 点播源 ' + new Date().toLocaleTimeString());
+    var url = $('vodUrl').value.trim();
+    if (!url) { toast('先填配置链接'); return; }
+    $('vodPush').disabled = true;
+    api('/api/vod-source/push', {method:'POST', body:{name:name, type:'url', url:url}})
+      .then(function(r){ return r.json(); })
+      .then(function(){ toast('推送成功，进入影视详情页即可匹配片源'); $('vodUrl').value = ''; loadVodList(); })
+      .catch(function(e){ if (e.message !== 'unauthorized') toast('推送失败：' + e.message); })
+      .then(function(){ $('vodPush').disabled = false; });
   };
 
   // ---- 设置 ----

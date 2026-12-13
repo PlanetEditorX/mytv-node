@@ -12,12 +12,18 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -29,29 +35,46 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Button
+import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import coil.compose.AsyncImage
 import top.yogiczy.mytv.core.data.entities.vod.VodDetail
+import top.yogiczy.mytv.core.data.entities.vod.VodEpisode
+import top.yogiczy.mytv.core.data.entities.vod.VodPlayResult
+import top.yogiczy.mytv.core.data.entities.vod.VodSource
+import top.yogiczy.mytv.core.data.entities.vod.VodSourceList
 import top.yogiczy.mytv.core.data.entities.vod.VodType
 import top.yogiczy.mytv.core.data.repositories.vod.DoubanRepository
+import top.yogiczy.mytv.core.data.repositories.vod.VodPlaybackResolver
 import top.yogiczy.mytv.tv.ui.material.CircularProgressIndicator
 import top.yogiczy.mytv.tv.ui.screen.components.AppScreen
+import top.yogiczy.mytv.tv.ui.utils.Configs
 import top.yogiczy.mytv.tv.ui.utils.handleKeyEvents
+
+private sealed interface VodSourceState {
+    data object NoSource : VodSourceState
+    data class Loading(val stage: String) : VodSourceState
+    data class Ready(val result: VodPlayResult) : VodSourceState
+    data class NotFound(val message: String) : VodSourceState
+}
 
 @Composable
 fun VodDetailScreen(
     id: String,
     typeKey: String,
     modifier: Modifier = Modifier,
-    onPlay: (VodDetail) -> Unit = {},
+    onPlay: (VodPlayRequest) -> Unit = {},
     onBackPressed: () -> Unit = {},
 ) {
     val type = VodType.fromKey(typeKey)
     var detail by remember(id, type) { mutableStateOf<VodDetail?>(null) }
     var loading by remember(id, type) { mutableStateOf(true) }
     var error by remember(id, type) { mutableStateOf<String?>(null) }
-    var reloadTick by remember(id, type) { mutableStateOf(0) }
+    var reloadTick by remember(id, type) { mutableIntStateOf(0) }
+    var sourceState by remember(id, type) {
+        mutableStateOf<VodSourceState>(VodSourceState.Loading("准备中…"))
+    }
 
     LaunchedEffect(id, type, reloadTick) {
         loading = true
@@ -60,6 +83,37 @@ fun VodDetailScreen(
             .onSuccess { detail = it }
             .onFailure { error = it.message ?: "加载失败" }
         loading = false
+    }
+
+    LaunchedEffect(detail) {
+        val item = detail?.item ?: return@LaunchedEffect
+        sourceState = VodSourceState.Loading("准备中…")
+
+        val sources: List<VodSource> = if (Configs.vodSourceList.isNotEmpty()) {
+            Configs.vodSourceList
+        } else {
+            listOfNotNull(Configs.vodSourceCurrent.takeIf { it.url.isNotBlank() })
+        }
+
+        if (sources.isEmpty()) {
+            sourceState = VodSourceState.NoSource
+            return@LaunchedEffect
+        }
+
+        val result = runCatching {
+            VodPlaybackResolver.resolve(
+                sources = sources,
+                title = item.title,
+                year = item.year,
+                onStage = { stage -> sourceState = VodSourceState.Loading(stage) },
+            )
+        }.getOrNull()
+
+        sourceState = if (result == null) {
+            VodSourceState.NotFound("当前点播源里没有找到「${item.title}」")
+        } else {
+            VodSourceState.Ready(result)
+        }
     }
 
     AppScreen(
@@ -83,6 +137,9 @@ fun VodDetailScreen(
 
             detail != null -> VodDetailContent(
                 detail = detail!!,
+                historyKey = "${type.name}:$id",
+                typeKey = type.name,
+                sourceState = sourceState,
                 onPlay = onPlay,
             )
         }
@@ -92,14 +149,18 @@ fun VodDetailScreen(
 @Composable
 private fun VodDetailContent(
     detail: VodDetail,
-    onPlay: (VodDetail) -> Unit,
+    historyKey: String,
+    typeKey: String,
+    sourceState: VodSourceState,
+    onPlay: (VodPlayRequest) -> Unit,
 ) {
     val item = detail.item
+    val history = remember(historyKey, sourceState) { Configs.vodHistoryFor(historyKey) }
 
     Row(
         modifier = Modifier
             .fillMaxSize()
-            .padding(top = 8.dp, end = 32.dp),
+            .padding(top = 8.dp, end = 24.dp),
         horizontalArrangement = Arrangement.spacedBy(28.dp),
     ) {
         AsyncImage(
@@ -107,7 +168,7 @@ private fun VodDetailContent(
             contentDescription = item.title,
             contentScale = ContentScale.Crop,
             modifier = Modifier
-                .width(240.dp)
+                .width(220.dp)
                 .aspectRatio(2f / 3f)
                 .clip(RoundedCornerShape(12.dp))
                 .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)),
@@ -166,13 +227,53 @@ private fun VodDetailContent(
                 )
             }
 
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(18.dp))
 
-            Button(
-                onClick = { onPlay(detail) },
-                modifier = Modifier.handleKeyEvents(onSelect = { onPlay(detail) }),
-            ) {
-                Text("播放")
+            if (history != null && history.url.isNotBlank()) {
+                Button(
+                    onClick = {
+                        onPlay(VodPlaySession.fromHistory(history))
+                    },
+                    modifier = Modifier.handleKeyEvents(
+                        onSelect = { onPlay(VodPlaySession.fromHistory(history)) },
+                    ),
+                ) {
+                    Text(
+                        "继续观看  ${history.episodeName.ifBlank { "第${history.episodeIndex + 1}集" }}  " +
+                            formatPlaybackPosition(history.positionMs)
+                    )
+                }
+                Spacer(Modifier.height(14.dp))
+            }
+
+            when (sourceState) {
+                is VodSourceState.NoSource -> VodSourceHint(
+                    "未配置点播源",
+                    "在手机浏览器打开管理台 →「点播源」，推送一份 TVBox 配置链接。",
+                )
+
+                is VodSourceState.Loading -> Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.width(24.dp).height(24.dp))
+                    Text(
+                        text = sourceState.stage,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
+                    )
+                }
+
+                is VodSourceState.NotFound -> VodSourceHint("没有匹配到片源", sourceState.message)
+
+                is VodSourceState.Ready -> VodEpisodes(
+                    result = sourceState.result,
+                    historyKey = historyKey,
+                    typeKey = typeKey,
+                    title = item.title,
+                    poster = item.poster,
+                    history = history,
+                    onPlay = onPlay,
+                )
             }
 
             Spacer(Modifier.height(20.dp))
@@ -183,5 +284,128 @@ private fun VodDetailContent(
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
             )
         }
+    }
+}
+
+@Composable
+private fun VodSourceHint(title: String, message: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(title, color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
+        Text(
+            message,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+        )
+    }
+}
+
+@Composable
+private fun VodEpisodes(
+    result: VodPlayResult,
+    historyKey: String,
+    typeKey: String,
+    title: String,
+    poster: String,
+    history: top.yogiczy.mytv.core.data.entities.vod.VodPlayHistory?,
+    onPlay: (VodPlayRequest) -> Unit,
+) {
+    var lineIndex by remember(result) {
+        mutableIntStateOf(result.lines.indexOfFirst { it.name == history?.lineName }.coerceAtLeast(0))
+    }
+    val line = result.lines.getOrNull(lineIndex) ?: return
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = "片源：${result.siteName} · ${result.sourceName}",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.primary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+
+        if (result.lines.size > 1) {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(result.lines, key = { it.name }) { each ->
+                    val selected = each.name == line.name
+                    Button(
+                        onClick = { lineIndex = result.lines.indexOf(each) },
+                        colors = ButtonDefaults.colors(
+                            containerColor = if (selected) {
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+                            } else {
+                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+                            },
+                        ),
+                        modifier = Modifier.handleKeyEvents(
+                            onSelect = { lineIndex = result.lines.indexOf(each) },
+                        ),
+                    ) {
+                        Text(each.name.ifBlank { "线路" })
+                    }
+                }
+            }
+        }
+
+        Text(
+            text = "选集（${line.episodes.size}）",
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
+        )
+
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(96.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(240.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            items(line.episodes, key = { "${line.name}:${it.index}" }) { episode ->
+                VodEpisodeButton(
+                    episode = episode,
+                    onSelect = {
+                        val start = history
+                            ?.takeIf { it.lineName == line.name && it.episodeIndex == episode.index }
+                            ?.positionMs ?: 0L
+                        onPlay(
+                            VodPlaySession.from(
+                                result = result,
+                                historyKey = historyKey,
+                                vodId = result.vodId,
+                                typeKey = typeKey,
+                                title = title,
+                                poster = poster,
+                                lineName = line.name,
+                                episode = episode,
+                                startPositionMs = start,
+                            )
+                        )
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun VodEpisodeButton(
+    episode: VodEpisode,
+    onSelect: () -> Unit,
+) {
+    Button(
+        onClick = onSelect,
+        colors = ButtonDefaults.colors(
+            containerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
+            focusedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .handleKeyEvents(onSelect = onSelect),
+    ) {
+        Text(
+            text = episode.name.ifBlank { "第${episode.index + 1}集" },
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }

@@ -44,6 +44,9 @@ import top.yogiczy.mytv.tv.ui.screen.update.UpdateScreen
 import top.yogiczy.mytv.tv.ui.screen.update.UpdateViewModel
 import top.yogiczy.mytv.tv.ui.screen.update.updateVM
 import top.yogiczy.mytv.tv.ui.screen.vod.VodDetailScreen
+import top.yogiczy.mytv.tv.ui.screen.vod.VodHistoryScreen
+import top.yogiczy.mytv.tv.ui.screen.vod.VodPlaySession
+import top.yogiczy.mytv.tv.ui.screen.vod.VodPlayerScreen
 import top.yogiczy.mytv.tv.ui.utils.Configs
 import top.yogiczy.mytv.tv.ui.utils.navigateSingleTop
 import java.io.File
@@ -277,8 +280,25 @@ fun MainScreen(
                 VodDetailScreen(
                     id = entry.arguments?.getString("id").orEmpty(),
                     typeKey = entry.arguments?.getString("type").orEmpty(),
-                    onPlay = {
-                        Snackbar.show("点播源将在下一阶段接入")
+                    onPlay = { request ->
+                        VodPlaySession.request = request
+                        navController.navigateSingleTop(Screens.VodPlayer())
+                    },
+                    onBackPressed = { navController.navigateUp() },
+                )
+            }
+
+            composable(Screens.VodPlayer()) {
+                VodPlayerScreen(
+                    onBackPressed = { navController.navigateUp() },
+                )
+            }
+
+            composable(Screens.VodHistory()) {
+                VodHistoryScreen(
+                    onPlay = { history ->
+                        VodPlaySession.request = VodPlaySession.fromHistory(history)
+                        navController.navigateSingleTop(Screens.VodPlayer())
                     },
                     onBackPressed = { navController.navigateUp() },
                 )
@@ -374,6 +394,10 @@ fun MainScreen(
                     toFavoritesScreen = { navigateFromHub(Screens.Favorites()) },
                     toSearchScreen = { navigateFromHub(Screens.Search()) },
                     toPushScreen = { navigateFromHub(Screens.Push()) },
+                    onPlayVodHistory = { history ->
+                        VodPlaySession.request = VodPlaySession.fromHistory(history)
+                        navController.navigateSingleTop(Screens.VodPlayer())
+                    },
                     toAboutScreen = { navigateFromHub(Screens.About()) },
                     onCheckUpdate = { checkUpdate(false) },
                     onUpdateNow = { updateNow() },

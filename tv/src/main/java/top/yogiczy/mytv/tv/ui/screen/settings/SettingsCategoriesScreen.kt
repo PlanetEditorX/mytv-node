@@ -30,6 +30,7 @@ import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.DisplaySettings
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LiveTv
 import androidx.compose.material.icons.outlined.Search
@@ -37,6 +38,7 @@ import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.SmartDisplay
 import androidx.compose.material.icons.outlined.Tv
 import androidx.compose.material.icons.outlined.Update
+import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -100,6 +102,8 @@ fun SettingsCategoriesScreen(
     toFavoritesScreen: () -> Unit = {},
     toSearchScreen: () -> Unit = {},
     toPushScreen: () -> Unit = {},
+    toVodSourceScreen: () -> Unit = {},
+    toVodHistoryScreen: () -> Unit = {},
     toAboutScreen: () -> Unit = {},
     onBackPressed: () -> Unit = {},
 ) {
@@ -117,6 +121,8 @@ fun SettingsCategoriesScreen(
                 HubTile("收藏", Icons.Outlined.FavoriteBorder, toFavoritesScreen),
                 HubTile("搜索", Icons.Outlined.Search, toSearchScreen),
                 HubTile("推送", Icons.Outlined.CloudUpload, toPushScreen),
+                HubTile("观看历史", Icons.Outlined.History, toVodHistoryScreen),
+                HubTile("点播源", Icons.Outlined.VideoLibrary, toVodSourceScreen),
             ),
         ),
         HubGroup(
@@ -334,6 +340,8 @@ enum class SettingsSubCategories {
     VIDEO_PLAYER_STUCK_RECONNECT,
     WEBVIEW_CORE,
     CLOUD_SYNC_PROVIDER,
+    VOD_SOURCE,
+    VOD_HISTORY,
 }
 
 @Preview(device = "id:Android TV (720p)")

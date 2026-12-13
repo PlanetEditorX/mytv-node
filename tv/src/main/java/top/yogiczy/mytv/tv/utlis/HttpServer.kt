@@ -21,8 +21,12 @@ import top.yogiczy.mytv.core.data.entities.epgsource.EpgSource
 import top.yogiczy.mytv.core.data.entities.epgsource.EpgSourceList
 import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSource
 import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSourceList
+import top.yogiczy.mytv.core.data.entities.vod.VodSource
+import top.yogiczy.mytv.core.data.entities.vod.VodSourceList
 import top.yogiczy.mytv.core.data.repositories.epg.EpgRepository
 import top.yogiczy.mytv.core.data.repositories.iptv.IptvRepository
+import top.yogiczy.mytv.core.data.repositories.vod.TvBoxVodRepository
+import top.yogiczy.mytv.core.data.repositories.vod.VodPlaybackResolver
 import top.yogiczy.mytv.core.data.utils.ChannelAlias
 import top.yogiczy.mytv.core.data.utils.Constants
 import top.yogiczy.mytv.core.data.utils.Globals
@@ -132,6 +136,22 @@ object HttpServer : Loggable("HttpServer") {
 
                 server.postGuarded("/api/epg-source/push") { request, response ->
                     handleEpgSourcePush(request, response)
+                }
+
+                server.getGuarded("/api/vod-source/list") { _, response ->
+                    handleVodSourceList(response)
+                }
+
+                server.postGuarded("/api/vod-source/push") { request, response ->
+                    handleVodSourcePush(request, response)
+                }
+
+                server.postGuarded("/api/vod-source/set-current") { request, response ->
+                    handleVodSourceSetCurrent(request, response)
+                }
+
+                server.postGuarded("/api/vod-source/delete") { request, response ->
+                    handleVodSourceDelete(request, response)
                 }
 
                 server.getGuarded("/api/channel-alias") { _, response ->
@@ -555,6 +575,93 @@ object HttpServer : Loggable("HttpServer") {
             Configs.epgSourceCurrent = it
         }
 
+        responseSuccess(response)
+    }
+
+    private fun handleVodSourceList(response: AsyncHttpServerResponse) {
+        wrapResponse(response).apply {
+            setContentType("application/json")
+            send(
+                JSONObject().apply {
+                    put("current", Configs.vodSourceCurrent.url)
+                    put("list", JSONArray().apply {
+                        Configs.vodSourceList.forEach { source ->
+                            put(
+                                JSONObject().apply {
+                                    put("name", source.name)
+                                    put("url", source.url)
+                                    put("isLocal", source.isLocal)
+                                    put("current", source.url == Configs.vodSourceCurrent.url)
+                                }
+                            )
+                        }
+                    })
+                }.toString()
+            )
+        }
+    }
+
+    private fun handleVodSourcePush(
+        request: AsyncHttpServerRequest,
+        response: AsyncHttpServerResponse,
+    ) {
+        val body = request.getBody<JSONObjectBody>().get()
+        val name = body.optString("name").ifBlank { "TVBox 点播源" }
+        val type = body.optString("type", "url")
+        val url = body.optString("url")
+        val content = body.optString("content")
+
+        val source = when {
+            type == "content" && content.isNotBlank() -> {
+                val file =
+                    File(Globals.fileDir, "vod_source_local_${System.currentTimeMillis()}.json")
+                file.writeText(content)
+                VodSource(name = name, url = file.path, isLocal = true)
+            }
+
+            url.isNotBlank() -> VodSource(name = name, url = url)
+
+            else -> null
+        }
+
+        source?.let {
+            val list = Configs.vodSourceList.filterNot { old -> old.url == it.url }
+            Configs.vodSourceList = VodSourceList(list + it)
+            Configs.vodSourceCurrent = it
+            // 配置可能换了采集站，清掉旧缓存下次必然重拉
+            runCatching { TvBoxVodRepository.clearCache() }
+            runCatching { VodPlaybackResolver.clearCache() }
+        }
+
+        responseSuccess(response)
+    }
+
+    private fun handleVodSourceSetCurrent(
+        request: AsyncHttpServerRequest,
+        response: AsyncHttpServerResponse,
+    ) {
+        val body = request.getBody<JSONObjectBody>().get()
+        val url = body.optString("url")
+        Configs.vodSourceList.firstOrNull { it.url == url }?.let {
+            Configs.vodSourceCurrent = it
+            runCatching { VodPlaybackResolver.clearCache() }
+        }
+        responseSuccess(response)
+    }
+
+    private fun handleVodSourceDelete(
+        request: AsyncHttpServerRequest,
+        response: AsyncHttpServerResponse,
+    ) {
+        val body = request.getBody<JSONObjectBody>().get()
+        val url = body.optString("url")
+        val removed = Configs.vodSourceList.firstOrNull { it.url == url }
+        Configs.vodSourceList = VodSourceList(Configs.vodSourceList.filterNot { it.url == url })
+
+        if (removed != null && Configs.vodSourceCurrent.url == url) {
+            Configs.vodSourceCurrent = Configs.vodSourceList.firstOrNull() ?: VodSource()
+        }
+        runCatching { VodPlaybackResolver.clearCache() }
         responseSuccess(response)
     }
 

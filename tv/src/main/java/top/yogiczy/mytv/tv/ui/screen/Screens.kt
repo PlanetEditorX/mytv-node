@@ -14,6 +14,8 @@ enum class Screens(
     Search,
     Push,
     VodDetail(listOf("id", "type")),
+    VodPlayer,
+    VodHistory,
     Settings(listOf(SettingsScreen.START_DESTINATION)),
     About,
     Update,

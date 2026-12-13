@@ -17,6 +17,8 @@ import top.yogiczy.mytv.core.data.entities.channel.Channel
 import top.yogiczy.mytv.core.data.entities.channel.ChannelGroupList
 import top.yogiczy.mytv.core.data.entities.epgsource.EpgSourceList
 import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSourceList
+import top.yogiczy.mytv.core.data.entities.vod.VodSource
+import top.yogiczy.mytv.core.data.entities.vod.VodSourceList
 import top.yogiczy.mytv.core.data.repositories.epg.EpgRepository
 import top.yogiczy.mytv.core.data.repositories.iptv.IptvRepository
 import top.yogiczy.mytv.tv.NodeIntegration
@@ -56,7 +58,9 @@ import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsVideoPlayerD
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsVideoPlayerLoadTimeoutScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsVideoPlayerRenderModeScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsVideoPlayerStuckReconnectScreen
+import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsVodSourceScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsWebViewCoreScreen
+import top.yogiczy.mytv.tv.ui.screen.vod.VodHistoryScreen
 import top.yogiczy.mytv.tv.ui.utils.navigateSingleTop
 
 object SettingsScreen {
@@ -74,6 +78,7 @@ fun SettingsScreen(
     toFavoritesScreen: () -> Unit = {},
     toSearchScreen: () -> Unit = {},
     toPushScreen: () -> Unit = {},
+    onPlayVodHistory: (top.yogiczy.mytv.core.data.entities.vod.VodPlayHistory) -> Unit = {},
     toAboutScreen: () -> Unit = {},
     settingsViewModel: SettingsViewModel = settingsVM,
     onCheckUpdate: () -> Unit = {},
@@ -105,6 +110,12 @@ fun SettingsScreen(
                         toFavoritesScreen = toFavoritesScreen,
                         toSearchScreen = toSearchScreen,
                         toPushScreen = toPushScreen,
+                        toVodSourceScreen = {
+                            navController.navigateSingleTop(SettingsSubCategories.VOD_SOURCE.name)
+                        },
+                        toVodHistoryScreen = {
+                            navController.navigateSingleTop(SettingsSubCategories.VOD_HISTORY.name)
+                        },
                         toAboutScreen = toAboutScreen,
                         onBackPressed = onBackPressed,
                     )
@@ -158,6 +169,31 @@ fun SettingsScreen(
 
                 composable(SettingsSubCategories.NODE_SERVICE.name) {
                     SettingsNodeServiceScreen(
+                        onBackPressed = { navController.navigateUp() },
+                    )
+                }
+
+                composable(SettingsSubCategories.VOD_SOURCE.name) {
+                    SettingsVodSourceScreen(
+                        currentProvider = { settingsViewModel.vodSourceCurrent },
+                        listProvider = { settingsViewModel.vodSourceList },
+                        onSetCurrent = { settingsViewModel.vodSourceCurrent = it },
+                        onDelete = { source ->
+                            settingsViewModel.vodSourceList =
+                                VodSourceList(settingsViewModel.vodSourceList - source)
+                            if (settingsViewModel.vodSourceCurrent.url == source.url) {
+                                settingsViewModel.vodSourceCurrent =
+                                    settingsViewModel.vodSourceList.firstOrNull() ?: VodSource()
+                            }
+                        },
+                        onBackPressed = { navController.navigateUp() },
+                    )
+                }
+
+                composable(SettingsSubCategories.VOD_HISTORY.name) {
+                    VodHistoryScreen(
+                        historyProvider = { settingsViewModel.vodPlayHistory },
+                        onPlay = onPlayVodHistory,
                         onBackPressed = { navController.navigateUp() },
                     )
                 }

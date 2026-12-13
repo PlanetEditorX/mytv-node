@@ -11,6 +11,10 @@ import top.yogiczy.mytv.core.data.entities.epgsource.EpgSourceList
 import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSource
 import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSourceList
 import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSourcePriority
+import top.yogiczy.mytv.core.data.entities.vod.VodPlayHistory
+import top.yogiczy.mytv.core.data.entities.vod.VodPlayHistoryList
+import top.yogiczy.mytv.core.data.entities.vod.VodSource
+import top.yogiczy.mytv.core.data.entities.vod.VodSourceList
 import top.yogiczy.mytv.core.data.utils.Constants
 import top.yogiczy.mytv.core.data.utils.Globals
 import top.yogiczy.mytv.core.data.utils.SP
@@ -192,6 +196,16 @@ object Configs {
 
         /** 内置订阅兼容模式（标准 / 兼容 / 全代理） */
         SUBSCRIPTION_COMPAT_MODE,
+
+        /** ==================== 点播（影视） ==================== */
+        /** 当前 TVBox 点播源 */
+        VOD_SOURCE_CURRENT,
+
+        /** TVBox 点播源列表 */
+        VOD_SOURCE_LIST,
+
+        /** 点播观看历史 / 续播记录 */
+        VOD_PLAY_HISTORY,
 
         /** ==================== 节目单 ==================== */
         /** 启用节目单 */
@@ -502,6 +516,47 @@ object Configs {
     var iptvSourceCacheTime: Long
         get() = SP.getLong(KEY.IPTV_SOURCE_CACHE_TIME.name, Constants.IPTV_SOURCE_CACHE_TIME)
         set(value) = SP.putLong(KEY.IPTV_SOURCE_CACHE_TIME.name, value)
+
+    /** ==================== 点播 / 影视 ==================== */
+    /** 当前 TVBox 点播源 */
+    var vodSourceCurrent: VodSource
+        get() = Globals.json.decodeFromString(
+            SP.getString(KEY.VOD_SOURCE_CURRENT.name, Globals.json.encodeToString(VodSource()))
+        )
+        set(value) = SP.putString(KEY.VOD_SOURCE_CURRENT.name, Globals.json.encodeToString(value))
+
+    /** TVBox 点播源列表 */
+    var vodSourceList: VodSourceList
+        get() = Globals.json.decodeFromString(
+            SP.getString(KEY.VOD_SOURCE_LIST.name, Globals.json.encodeToString(VodSourceList()))
+        )
+        set(value) = SP.putString(KEY.VOD_SOURCE_LIST.name, Globals.json.encodeToString(value))
+
+    /** 点播观看历史（按最近更新时间倒序） */
+    var vodPlayHistory: VodPlayHistoryList
+        get() = Globals.json.decodeFromString(
+            SP.getString(
+                KEY.VOD_PLAY_HISTORY.name,
+                Globals.json.encodeToString(VodPlayHistoryList())
+            )
+        )
+        set(value) = SP.putString(KEY.VOD_PLAY_HISTORY.name, Globals.json.encodeToString(value))
+
+    /** 记录/更新一条续播记录，超出上限时丢掉最旧的 */
+    fun recordVodHistory(entry: VodPlayHistory) {
+        if (entry.key.isBlank() || entry.url.isBlank()) return
+        val list = vodPlayHistory.filterNot { it.key == entry.key }
+        vodPlayHistory = VodPlayHistoryList(
+            (listOf(entry) + list).take(VodPlayHistoryList.MAX_SIZE)
+        )
+    }
+
+    fun vodHistoryFor(key: String): VodPlayHistory? =
+        vodPlayHistory.firstOrNull { it.key == key }
+
+    fun removeVodHistory(key: String) {
+        vodPlayHistory = VodPlayHistoryList(vodPlayHistory.filterNot { it.key == key })
+    }
 
     /** 直播源分组隐藏列表 */
     var iptvChannelGroupHiddenList: Set<String>
@@ -1448,6 +1503,9 @@ object Configs {
             iptvChannelNoSelectEnable = iptvChannelNoSelectEnable,
             iptvChannelChangeListLoop = iptvChannelChangeListLoop,
             subscriptionCompatMode = subscriptionCompatMode,
+            vodSourceCurrent = vodSourceCurrent,
+            vodSourceList = vodSourceList,
+            vodPlayHistory = vodPlayHistory,
             epgEnable = epgEnable,
             epgSourceCurrent = epgSourceCurrent,
             epgSourceList = epgSourceList,
@@ -1543,6 +1601,9 @@ object Configs {
         configs.iptvChannelNoSelectEnable?.let { iptvChannelNoSelectEnable = it }
         configs.iptvChannelChangeListLoop?.let { iptvChannelChangeListLoop = it }
         configs.subscriptionCompatMode?.let { subscriptionCompatMode = it }
+        configs.vodSourceCurrent?.let { vodSourceCurrent = it }
+        configs.vodSourceList?.let { vodSourceList = it }
+        configs.vodPlayHistory?.let { vodPlayHistory = it }
         configs.epgEnable?.let { epgEnable = it }
         configs.epgSourceCurrent?.let { epgSourceCurrent = it }
         configs.epgSourceList?.let { epgSourceList = it }
@@ -1639,6 +1700,9 @@ object Configs {
         val iptvChannelNoSelectEnable: Boolean? = null,
         val iptvChannelChangeListLoop: Boolean? = null,
         val subscriptionCompatMode: SubscriptionCompatMode? = null,
+        val vodSourceCurrent: VodSource? = null,
+        val vodSourceList: VodSourceList? = null,
+        val vodPlayHistory: VodPlayHistoryList? = null,
         val epgEnable: Boolean? = null,
         val epgSourceCurrent: EpgSource? = null,
         val epgSourceList: EpgSourceList? = null,
