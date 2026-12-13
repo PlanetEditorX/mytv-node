@@ -1,0 +1,394 @@
+#EXTM3U
+#EXTINF:-1 group-title="央视",CCTV-1 综合
+webview://https://tv.cctv.com/live/cctv1/
+#EXTINF:-1 group-title="央视",CCTV-1 综合
+webview://https://www.yangshipin.cn/tv/home?pid=600001859
+#EXTINF:-1 group-title="央视",CCTV-1 综合
+webview://https://m-live.cctvnews.cctv.com/live/landscape.html?liveRoomNumber=11200132825562653886
+#EXTINF:-1 group-title="央视",CCTV-2 财经
+webview://https://tv.cctv.com/live/cctv2/
+#EXTINF:-1 group-title="央视",CCTV-2 财经
+webview://https://www.yangshipin.cn/tv/home?pid=600001800
+#EXTINF:-1 group-title="央视",CCTV-2 财经
+webview://https://m-live.cctvnews.cctv.com/live/landscape.html?liveRoomNumber=12030532124776958103
+#EXTINF:-1 group-title="央视",CCTV-3 综艺
+webview://https://tv.cctv.com/live/cctv3/
+#EXTINF:-1 group-title="央视",CCTV-3 综艺
+webview://https://www.yangshipin.cn/tv/home?pid=600001801
+#EXTINF:-1 group-title="央视",CCTV-4 中文国际
+webview://https://tv.cctv.com/live/cctv4/
+#EXTINF:-1 group-title="央视",CCTV-4 中文国际
+webview://https://www.yangshipin.cn/tv/home?pid=600001814
+#EXTINF:-1 group-title="央视",CCTV-4 中文国际
+webview://https://m-live.cctvnews.cctv.com/live/landscape.html?liveRoomNumber=10620168294224708952
+#EXTINF:-1 group-title="央视",CCTV-4 中文国际（欧洲）
+webview://https://tv.cctv.com/live/cctveurope/
+#EXTINF:-1 group-title="央视",CCTV-4 中文国际（美洲）
+webview://https://tv.cctv.com/live/cctvamerica/
+#EXTINF:-1 group-title="央视",CCTV-5 体育
+webview://https://tv.cctv.com/live/cctv5/
+#EXTINF:-1 group-title="央视",CCTV-5 体育
+webview://https://www.yangshipin.cn/tv/home?pid=600001818
+#EXTINF:-1 group-title="央视",CCTV-5+ 体育赛事
+webview://https://tv.cctv.com/live/cctv5plus/
+#EXTINF:-1 group-title="央视",CCTV-5+ 体育赛事
+webview://https://www.yangshipin.cn/tv/home?pid=600001817
+#EXTINF:-1 group-title="央视",CCTV-6 电影
+webview://https://tv.cctv.com/live/cctv6/
+#EXTINF:-1 group-title="央视",CCTV-6 电影
+webview://https://www.yangshipin.cn/tv/home?pid=600108442
+#EXTINF:-1 group-title="央视",CCTV-7 国防军事
+webview://https://tv.cctv.com/live/cctv7/
+#EXTINF:-1 group-title="央视",CCTV-7 国防军事
+webview://https://www.yangshipin.cn/tv/home?pid=600004092
+#EXTINF:-1 group-title="央视",CCTV-7 国防军事
+webview://https://m-live.cctvnews.cctv.com/live/landscape.html?liveRoomNumber=8516529981177953694
+#EXTINF:-1 group-title="央视",CCTV-8 电视剧
+webview://https://tv.cctv.com/live/cctv8/
+#EXTINF:-1 group-title="央视",CCTV-8 电视剧
+webview://https://www.yangshipin.cn/tv/home?pid=600001803
+#EXTINF:-1 group-title="央视",CCTV-9 纪录
+webview://https://tv.cctv.com/live/cctvjilu/
+#EXTINF:-1 group-title="央视",CCTV-9 纪录
+webview://https://www.yangshipin.cn/tv/home?pid=600004078
+#EXTINF:-1 group-title="央视",CCTV-9 纪录
+webview://https://m-live.cctvnews.cctv.com/live/landscape.html?liveRoomNumber=7252237247689203957
+#EXTINF:-1 group-title="央视",CCTV-10 科教
+webview://https://tv.cctv.com/live/cctv10/
+#EXTINF:-1 group-title="央视",CCTV-10 科教
+webview://https://www.yangshipin.cn/tv/home?pid=600001805
+#EXTINF:-1 group-title="央视",CCTV-10 科教
+webview://https://m-live.cctvnews.cctv.com/live/landscape.html?liveRoomNumber=14589146016461298119
+#EXTINF:-1 group-title="央视",CCTV-11 戏曲
+webview://https://tv.cctv.com/live/cctv11/
+#EXTINF:-1 group-title="央视",CCTV-11 戏曲
+webview://https://www.yangshipin.cn/tv/home?pid=600001806
+#EXTINF:-1 group-title="央视",CCTV-12 社会与法
+webview://https://tv.cctv.com/live/cctv12/
+#EXTINF:-1 group-title="央视",CCTV-12 社会与法
+webview://https://www.yangshipin.cn/tv/home?pid=600001807
+#EXTINF:-1 group-title="央视",CCTV-13 新闻
+webview://https://tv.cctv.com/live/cctv13/
+#EXTINF:-1 group-title="央视",CCTV-13 新闻
+webview://https://www.yangshipin.cn/tv/home?pid=600001811
+#EXTINF:-1 group-title="央视",CCTV-13 新闻
+webview://https://m-live.cctvnews.cctv.com/live/landscape.html?liveRoomNumber=16265686808730585228
+#EXTINF:-1 group-title="央视",CCTV-14 少儿
+webview://https://tv.cctv.com/live/cctvchild/
+#EXTINF:-1 group-title="央视",CCTV-14 少儿
+webview://https://tv.cctv.com/live/cctv14/
+#EXTINF:-1 group-title="央视",CCTV-14 少儿
+webview://https://www.yangshipin.cn/tv/home?pid=600001809
+#EXTINF:-1 group-title="央视",CCTV-15 音乐
+webview://https://tv.cctv.com/live/cctv15/
+#EXTINF:-1 group-title="央视",CCTV-15 音乐
+webview://https://www.yangshipin.cn/tv/home?pid=600001815
+#EXTINF:-1 group-title="央视",CCTV-16 奥林匹克
+webview://https://tv.cctv.com/live/cctv16/
+#EXTINF:-1 group-title="央视",CCTV-16 奥林匹克
+webview://https://www.yangshipin.cn/tv/home?pid=600098637
+#EXTINF:-1 group-title="央视",CCTV-16 奥林匹克（4K）
+webview://https://www.yangshipin.cn/tv/home?pid=600099502
+#EXTINF:-1 group-title="央视",CCTV-17 农业农村
+webview://https://tv.cctv.com/live/cctv17/
+#EXTINF:-1 group-title="央视",CCTV-17 农业农村
+webview://https://www.yangshipin.cn/tv/home?pid=600001810
+#EXTINF:-1 group-title="央视",CCTV-4K 超高清
+webview://https://www.yangshipin.cn/tv/home?pid=600002264
+#EXTINF:-1 group-title="央视",CCTV-4K 超高清
+webview://https://m-live.cctvnews.cctv.com/live/landscape.html?liveRoomNumber=2127841942201075403
+#EXTINF:-1 group-title="央视",CCTV-8K 超高清
+webview://https://www.yangshipin.cn/tv/home?pid=600156816
+#EXTINF:-1 group-title="央视数字",CCTV-第一剧场
+webview://https://www.yangshipin.cn/tv/home?pid=600099655
+#EXTINF:-1 group-title="央视数字",CCTV-风云剧场
+webview://https://www.yangshipin.cn/tv/home?pid=600099658
+#EXTINF:-1 group-title="央视数字",CCTV-怀旧剧场
+webview://https://www.yangshipin.cn/tv/home?pid=600099620
+#EXTINF:-1 group-title="央视数字",CCTV-电视指南
+webview://https://www.yangshipin.cn/tv/home?pid=600099656
+#EXTINF:-1 group-title="央视数字",CCTV-世界地理
+webview://https://www.yangshipin.cn/tv/home?pid=600099637
+#EXTINF:-1 group-title="央视数字",CCTV-风云足球
+webview://https://www.yangshipin.cn/tv/home?pid=600099636
+#EXTINF:-1 group-title="央视数字",CCTV-风云音乐
+webview://https://www.yangshipin.cn/tv/home?pid=600099660
+#EXTINF:-1 group-title="央视数字",CCTV-兵器科技
+webview://https://www.yangshipin.cn/tv/home?pid=600099649
+#EXTINF:-1 group-title="央视数字",CCTV-女性时尚
+webview://https://www.yangshipin.cn/tv/home?pid=600099650
+#EXTINF:-1 group-title="央视数字",CCTV-高尔夫·网球
+webview://https://www.yangshipin.cn/tv/home?pid=600099659
+#EXTINF:-1 group-title="央视数字",CCTV-央视文化精品
+webview://https://www.yangshipin.cn/tv/home?pid=600099653
+#EXTINF:-1 group-title="央视数字",CCTV-央视台球
+webview://https://www.yangshipin.cn/tv/home?pid=600099652
+#EXTINF:-1 group-title="央视数字",CCTV-卫生健康
+webview://https://www.yangshipin.cn/tv/home?pid=600099651
+#EXTINF:-1 group-title="国家",CETV-1 综合教育
+webview://https://www.yangshipin.cn/tv/home?pid=600171827
+#EXTINF:-1 group-title="国家",CGTN
+webview://https://www.yangshipin.cn/tv/home?pid=600014550
+#EXTINF:-1 group-title="国家",CGTN-Español
+webview://https://www.yangshipin.cn/tv/home?pid=600084744
+#EXTINF:-1 group-title="国家",CGTN-Français
+webview://https://www.yangshipin.cn/tv/home?pid=600084704
+#EXTINF:-1 group-title="国家",CGTN-العربية
+webview://https://www.yangshipin.cn/tv/home?pid=600084782
+#EXTINF:-1 group-title="国家",CGTN-Русский
+webview://https://www.yangshipin.cn/tv/home?pid=600084758
+#EXTINF:-1 group-title="国家",CGTN-Documentary
+webview://https://www.yangshipin.cn/tv/home?pid=600084781
+#EXTINF:-1 group-title="卫视",湖南卫视
+webview://https://www.yangshipin.cn/tv/home?pid=600002475
+#EXTINF:-1 group-title="卫视",东方卫视
+webview://https://www.yangshipin.cn/tv/home?pid=600002483
+#EXTINF:-1 group-title="卫视",江苏卫视
+webview://https://www.yangshipin.cn/tv/home?pid=600002521
+#EXTINF:-1 group-title="卫视",北京卫视
+webview://https://www.yangshipin.cn/tv/home?pid=600002309
+#EXTINF:-1 group-title="卫视",广东卫视
+webview://https://m.gdtv.cn/tvChannelDetail/43
+#EXTINF:-1 group-title="卫视",广东卫视
+webview://https://www.yangshipin.cn/tv/home?pid=600002485
+#EXTINF:-1 group-title="卫视",广东卫视（4K）
+webview://https://m.gdtv.cn/tvChannelDetail/110
+#EXTINF:-1 group-title="卫视",大湾区卫视
+webview://https://m.gdtv.cn/tvChannelDetail/51
+#EXTINF:-1 group-title="卫视",大湾区卫视（海外版）
+webview://https://m.gdtv.cn/tvChannelDetail/46
+#EXTINF:-1 group-title="卫视",浙江卫视
+webview://https://www.yangshipin.cn/tv/home?pid=600002520
+#EXTINF:-1 group-title="卫视",天津卫视
+webview://https://www.yangshipin.cn/tv/home?pid=600152137
+#EXTINF:-1 group-title="卫视",东南卫视
+webview://https://live.fjtv.net/setv/
+#EXTINF:-1 group-title="卫视",东南卫视
+webview://https://www.yangshipin.cn/tv/home?pid=600002484
+#EXTINF:-1 group-title="卫视",山东卫视
+webview://https://www.yangshipin.cn/tv/home?pid=600002513
+#EXTINF:-1 group-title="卫视",河南卫视
+webview://https://www.yangshipin.cn/tv/home?pid=600002525
+#EXTINF:-1 group-title="卫视",河北卫视
+webview://https://www.yangshipin.cn/tv/home?pid=600002493
+#EXTINF:-1 group-title="卫视",安徽卫视
+webview://https://www.yangshipin.cn/tv/home?pid=600002532
+#EXTINF:-1 group-title="卫视",海南卫视
+webview://https://www.yangshipin.cn/tv/home?pid=600002506
+#EXTINF:-1 group-title="卫视",辽宁卫视
+webview://https://www.yangshipin.cn/tv/home?pid=600002505
+#EXTINF:-1 group-title="卫视",黑龙江卫视
+webview://https://www.yangshipin.cn/tv/home?pid=600002498
+#EXTINF:-1 group-title="卫视",吉林卫视
+webview://https://www.yangshipin.cn/tv/home?pid=600190405
+#EXTINF:-1 group-title="卫视",山西卫视
+webview://https://www.yangshipin.cn/tv/home?pid=600190407
+#EXTINF:-1 group-title="卫视",湖北卫视
+webview://https://www.yangshipin.cn/tv/home?pid=600002508
+#EXTINF:-1 group-title="卫视",江西卫视
+webview://https://www.yangshipin.cn/tv/home?pid=600002503
+#EXTINF:-1 group-title="卫视",重庆卫视
+webview://https://www.yangshipin.cn/tv/home?pid=600002531
+#EXTINF:-1 group-title="卫视",陕西卫视
+webview://https://www.yangshipin.cn/tv/home?pid=600190400
+#EXTINF:-1 group-title="卫视",贵州卫视
+webview://https://www.yangshipin.cn/tv/home?pid=600002490
+#EXTINF:-1 group-title="卫视",四川卫视
+webview://https://www.yangshipin.cn/tv/home?pid=600002516
+#EXTINF:-1 group-title="卫视",宁夏卫视
+webview://https://www.yangshipin.cn/tv/home?pid=600190737
+#EXTINF:-1 group-title="卫视",广西卫视
+webview://https://www.yangshipin.cn/tv/home?pid=600002509
+#EXTINF:-1 group-title="卫视",云南卫视
+webview://https://www.yangshipin.cn/tv/home?pid=600190402
+#EXTINF:-1 group-title="卫视",青海卫视
+webview://https://www.yangshipin.cn/tv/home?pid=600190406
+#EXTINF:-1 group-title="卫视",内蒙古卫视
+webview://https://www.yangshipin.cn/tv/home?pid=600190401
+#EXTINF:-1 group-title="卫视",内蒙古蒙古语卫视
+webview://http://tv.haoqu99.com/3/neimenggu/nmgmy.html
+#EXTINF:-1 group-title="卫视",新疆卫视
+webview://https://www.yangshipin.cn/tv/home?pid=600152138
+#EXTINF:-1 group-title="卫视",兵团卫视
+webview://https://www.yangshipin.cn/tv/home?pid=600193252
+#EXTINF:-1 group-title="卫视",西藏卫视
+webview://https://www.yangshipin.cn/tv/home?pid=600190403
+#EXTINF:-1 group-title="少儿",CCTV-14 少儿
+webview://https://tv.cctv.com/live/cctvchild/
+#EXTINF:-1 group-title="少儿",CCTV-14 少儿
+webview://https://tv.cctv.com/live/cctv14/
+#EXTINF:-1 group-title="少儿",CCTV-14 少儿
+webview://https://www.yangshipin.cn/tv/home?pid=600001809
+#EXTINF:-1 group-title="少儿",广东少儿
+webview://https://m.gdtv.cn/tvChannelDetail/54
+#EXTINF:-1 group-title="少儿",嘉佳卡通
+webview://https://m.gdtv.cn/tvChannelDetail/66
+#EXTINF:-1 group-title="少儿",福建少儿
+webview://https://www.fjtv.net/front-cloudlive-manage-h5/index.html?id=665248553475870720&company_id=468
+
+#EXTINF:-1 group-title="少儿",江西少儿
+webview://http://tv.haoqu99.com/3/jiangxi/jiangxtv6.html
+#EXTINF:-1 group-title="少儿",内蒙古少儿
+webview://http://tv.haoqu99.com/3/neimenggu/nmgse.html
+#EXTINF:-1 group-title="超清体验",CCTV-16 奥林匹克（4K）
+webview://https://www.yangshipin.cn/tv/home?pid=600099502
+#EXTINF:-1 group-title="超清体验",CCTV-4K 超高清
+webview://https://www.yangshipin.cn/tv/home?pid=600002264
+#EXTINF:-1 group-title="超清体验",CCTV-4K 超高清
+webview://https://m-live.cctvnews.cctv.com/live/landscape.html?liveRoomNumber=2127841942201075403
+#EXTINF:-1 group-title="超清体验",CCTV-8K 超高清
+webview://https://www.yangshipin.cn/tv/home?pid=600156816
+#EXTINF:-1 group-title="超清体验",广东卫视（4K）
+webview://https://m.gdtv.cn/tvChannelDetail/110
+#EXTINF:-1 group-title="超清体验",4K 超高清
+webview://https://m.gdtv.cn/tvChannelDetail/16
+#EXTINF:-1 group-title="湖南",湖南卫视
+webview://https://www.yangshipin.cn/tv/home?pid=600002475
+#EXTINF:-1 group-title="上海",东方卫视
+webview://https://www.yangshipin.cn/tv/home?pid=600002483
+#EXTINF:-1 group-title="江苏",江苏卫视
+webview://https://www.yangshipin.cn/tv/home?pid=600002521
+#EXTINF:-1 group-title="江苏",淮安综合
+webview://https://m.miguvideo.com/m/liveDetail/639731826
+#EXTINF:-1 group-title="江苏",江宁综合
+webview://http://tv.haoqu99.com/3/jiangsu/jiangning.html
+#EXTINF:-1 group-title="江苏",泰州新闻综合
+webview://https://m.miguvideo.com/m/liveDetail/639731818
+#EXTINF:-1 group-title="江苏",宿迁综合
+webview://https://m.miguvideo.com/m/liveDetail/639731832
+#EXTINF:-1 group-title="江苏",连云港新闻综合
+webview://https://m.miguvideo.com/m/liveDetail/639731715
+#EXTINF:-1 group-title="北京",北京卫视
+webview://https://www.yangshipin.cn/tv/home?pid=600002309
+#EXTINF:-1 group-title="广东",广东卫视
+webview://https://m.gdtv.cn/tvChannelDetail/43
+#EXTINF:-1 group-title="广东",广东卫视
+webview://https://www.yangshipin.cn/tv/home?pid=600002485
+#EXTINF:-1 group-title="广东",广东卫视（4K）
+webview://https://m.gdtv.cn/tvChannelDetail/110
+#EXTINF:-1 group-title="广东",广东珠江
+webview://https://m.gdtv.cn/tvChannelDetail/44
+#EXTINF:-1 group-title="广东",广东新闻
+webview://https://m.gdtv.cn/tvChannelDetail/45
+#EXTINF:-1 group-title="广东",广东民生
+webview://https://m.gdtv.cn/tvChannelDetail/48
+#EXTINF:-1 group-title="广东",广东体育
+webview://https://m.gdtv.cn/tvChannelDetail/47
+#EXTINF:-1 group-title="广东",大湾区卫视
+webview://https://m.gdtv.cn/tvChannelDetail/51
+#EXTINF:-1 group-title="广东",大湾区卫视（海外版）
+webview://https://m.gdtv.cn/tvChannelDetail/46
+#EXTINF:-1 group-title="广东",广东影视
+webview://https://m.gdtv.cn/tvChannelDetail/53
+#EXTINF:-1 group-title="广东",4K 超高清
+webview://https://m.gdtv.cn/tvChannelDetail/16
+#EXTINF:-1 group-title="广东",广东少儿
+webview://https://m.gdtv.cn/tvChannelDetail/54
+#EXTINF:-1 group-title="广东",嘉佳卡通
+webview://https://m.gdtv.cn/tvChannelDetail/66
+#EXTINF:-1 group-title="广东",岭南戏曲
+webview://https://m.gdtv.cn/tvChannelDetail/15
+#EXTINF:-1 group-title="广东",广东移动
+webview://https://m.gdtv.cn/tvChannelDetail/74
+#EXTINF:-1 group-title="广东",现代教育
+webview://https://m.gdtv.cn/tvChannelDetail/111
+#EXTINF:-1 group-title="广东",经典剧
+webview://https://m.gdtv.cn/tvChannelDetail/100
+#EXTINF:-1 group-title="广东",GRTN 健康频道
+webview://https://m.gdtv.cn/tvChannelDetail/99
+#EXTINF:-1 group-title="广东",GRTN 文化频道
+webview://https://m.gdtv.cn/tvChannelDetail/75
+#EXTINF:-1 group-title="广东",GRTN 生活频道
+webview://https://m.gdtv.cn/tvChannelDetail/102
+#EXTINF:-1 group-title="浙江",浙江卫视
+webview://https://www.yangshipin.cn/tv/home?pid=600002520
+#EXTINF:-1 group-title="天津",天津卫视
+webview://https://www.yangshipin.cn/tv/home?pid=600152137
+#EXTINF:-1 group-title="福建",东南卫视
+webview://https://live.fjtv.net/setv/
+#EXTINF:-1 group-title="福建",东南卫视
+webview://https://www.yangshipin.cn/tv/home?pid=600002484
+#EXTINF:-1 group-title="福建",福建综合
+webview://https://www.fjtv.net/front-cloudlive-manage-h5/index.html?id=665248990102917120&company_id=468
+
+#EXTINF:-1 group-title="福建",福建新闻
+webview://https://www.fjtv.net/front-cloudlive-manage-h5/index.html?id=665248914378952704&company_id=468
+
+#EXTINF:-1 group-title="福建",福建文旅·体育
+webview://https://www.fjtv.net/front-cloudlive-manage-h5/index.html?id=665248752898248704&company_id=468
+
+#EXTINF:-1 group-title="福建",福建少儿
+webview://https://www.fjtv.net/front-cloudlive-manage-h5/index.html?id=665248553475870720&company_id=468
+
+#EXTINF:-1 group-title="山东",山东卫视
+webview://https://www.yangshipin.cn/tv/home?pid=600002513
+#EXTINF:-1 group-title="河南",河南卫视
+webview://https://www.yangshipin.cn/tv/home?pid=600002525
+#EXTINF:-1 group-title="河北",河北卫视
+webview://https://www.yangshipin.cn/tv/home?pid=600002493
+#EXTINF:-1 group-title="安徽",安徽卫视
+webview://https://www.yangshipin.cn/tv/home?pid=600002532
+#EXTINF:-1 group-title="海南",海南卫视
+webview://https://www.yangshipin.cn/tv/home?pid=600002506
+#EXTINF:-1 group-title="辽宁",辽宁卫视
+webview://https://www.yangshipin.cn/tv/home?pid=600002505
+#EXTINF:-1 group-title="黑龙江",黑龙江卫视
+webview://https://www.yangshipin.cn/tv/home?pid=600002498
+#EXTINF:-1 group-title="吉林",吉林卫视
+webview://https://www.yangshipin.cn/tv/home?pid=600190405
+#EXTINF:-1 group-title="山西",山西卫视
+webview://https://www.yangshipin.cn/tv/home?pid=600190407
+#EXTINF:-1 group-title="湖北",湖北卫视
+webview://https://www.yangshipin.cn/tv/home?pid=600002508
+#EXTINF:-1 group-title="江西",江西卫视
+webview://https://www.yangshipin.cn/tv/home?pid=600002503
+#EXTINF:-1 group-title="江西",江西都市
+webview://http://tv.haoqu99.com/3/jiangxi/jiangxidushi.html
+#EXTINF:-1 group-title="江西",江西经济生活
+webview://http://tv.haoqu99.com/3/jiangxi/jiangxijingshi.html
+#EXTINF:-1 group-title="江西",江西公共农业
+webview://http://tv.haoqu99.com/3/jiangxi/jiangxtv5.html
+#EXTINF:-1 group-title="江西",江西少儿
+webview://http://tv.haoqu99.com/3/jiangxi/jiangxtv6.html
+#EXTINF:-1 group-title="江西",江西新闻
+webview://http://tv.haoqu99.com/3/jiangxi/jiangxtv7.html
+#EXTINF:-1 group-title="重庆",重庆卫视
+webview://https://www.yangshipin.cn/tv/home?pid=600002531
+#EXTINF:-1 group-title="陕西",陕西卫视
+webview://https://www.yangshipin.cn/tv/home?pid=600190400
+#EXTINF:-1 group-title="贵州",贵州卫视
+webview://https://www.yangshipin.cn/tv/home?pid=600002490
+#EXTINF:-1 group-title="四川",四川卫视
+webview://https://www.yangshipin.cn/tv/home?pid=600002516
+#EXTINF:-1 group-title="宁夏",宁夏卫视
+webview://https://www.yangshipin.cn/tv/home?pid=600190737
+#EXTINF:-1 group-title="广西",广西卫视
+webview://https://www.yangshipin.cn/tv/home?pid=600002509
+#EXTINF:-1 group-title="云南",云南卫视
+webview://https://www.yangshipin.cn/tv/home?pid=600190402
+#EXTINF:-1 group-title="青海",青海卫视
+webview://https://www.yangshipin.cn/tv/home?pid=600190406
+#EXTINF:-1 group-title="内蒙古",内蒙古卫视
+webview://https://www.yangshipin.cn/tv/home?pid=600190401
+#EXTINF:-1 group-title="内蒙古",内蒙古蒙古语卫视
+webview://http://tv.haoqu99.com/3/neimenggu/nmgmy.html
+#EXTINF:-1 group-title="内蒙古",内蒙古新闻综合
+webview://http://tv.haoqu99.com/3/neimenggu/nmgxwzh.html
+#EXTINF:-1 group-title="内蒙古",内蒙古经济生活
+webview://http://tv.haoqu99.com/3/neimenggu/nmgjj.html
+#EXTINF:-1 group-title="内蒙古",内蒙古少儿
+webview://http://tv.haoqu99.com/3/neimenggu/nmgse.html
+#EXTINF:-1 group-title="内蒙古",内蒙古文体娱乐
+webview://http://tv.haoqu99.com/3/neimenggu/nmgwt.html
+#EXTINF:-1 group-title="内蒙古",内蒙古农牧
+webview://http://tv.haoqu99.com/3/neimenggu/nongmu.html
+#EXTINF:-1 group-title="内蒙古",内蒙古蒙语文化
+webview://http://tv.haoqu99.com/3/neimenggu/wenhua.html
+#EXTINF:-1 group-title="内蒙古",呼和浩特新闻综合
+webview://http://tv.haoqu99.com/3/neimenggu/hhhtxwzh.html
+#EXTINF:-1 group-title="新疆",新疆卫视
+webview://https://www.yangshipin.cn/tv/home?pid=600152138
+#EXTINF:-1 group-title="新疆",兵团卫视
+webview://https://www.yangshipin.cn/tv/home?pid=600193252
+#EXTINF:-1 group-title="西藏",西藏卫视
+webview://https://www.yangshipin.cn/tv/home?pid=600190403
