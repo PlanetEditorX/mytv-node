@@ -147,6 +147,7 @@ fun MainContent(
             switchingOverlay = {
                 ChannelSwitchScreen(
                     channelProvider = { mainContentState.currentChannel },
+                    channelLineIdxProvider = { mainContentState.currentChannelLineIdx },
                 )
             },
         )
