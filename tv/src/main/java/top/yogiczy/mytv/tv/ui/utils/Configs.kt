@@ -4,11 +4,13 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import top.yogiczy.mytv.core.data.entities.channel.Channel
 import top.yogiczy.mytv.core.data.entities.channel.ChannelFavoriteList
+import top.yogiczy.mytv.core.data.entities.channel.ChannelLineOrderMap
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgrammeReserveList
 import top.yogiczy.mytv.core.data.entities.epgsource.EpgSource
 import top.yogiczy.mytv.core.data.entities.epgsource.EpgSourceList
 import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSource
 import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSourceList
+import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSourcePriority
 import top.yogiczy.mytv.core.data.utils.Constants
 import top.yogiczy.mytv.core.data.utils.Globals
 import top.yogiczy.mytv.core.data.utils.SP
@@ -148,6 +150,12 @@ object Configs {
 
         /** 聚合显示频道清单的版本，用于把老设备上的旧清单迁移到精简清单 */
         IPTV_AGGREGATE_CHANNELS_VERSION,
+
+        /** 线路手动顺序（频道标准名 → 线路 url 顺序） */
+        IPTV_CHANNEL_LINE_ORDER,
+
+        /** 直播源优先级（名称从高到低） */
+        IPTV_SOURCE_PRIORITY,
 
         /** 频道图标提供 */
         IPTV_CHANNEL_LOGO_PROVIDER,
@@ -554,6 +562,55 @@ object Configs {
     var iptvAggregateSourceNames: Set<String>
         get() = SP.getStringSet(KEY.IPTV_AGGREGATE_SOURCE_NAMES.name, emptySet())
         set(value) = SP.putStringSet(KEY.IPTV_AGGREGATE_SOURCE_NAMES.name, value)
+
+    /**
+     * 线路手动顺序：频道标准名 → 线路 url 顺序。
+     *
+     * 用户在线路浮层里上移/置顶/自动排序后写入；下次加载频道表时按它重排线路，
+     * 从而同时影响默认选线和浮层里的「线路N」顺序。
+     */
+    var iptvChannelLineOrder: ChannelLineOrderMap
+        get() = Globals.json.decodeFromString(
+            SP.getString(
+                KEY.IPTV_CHANNEL_LINE_ORDER.name,
+                Globals.json.encodeToString(ChannelLineOrderMap())
+            )
+        )
+        set(value) = SP.putString(
+            KEY.IPTV_CHANNEL_LINE_ORDER.name,
+            Globals.json.encodeToString(value)
+        )
+
+    fun iptvChannelLineOrderOf(standardName: String): List<String>? =
+        iptvChannelLineOrder.orderOf(standardName)
+
+    fun setIptvChannelLineOrder(standardName: String, order: List<String>) {
+        if (standardName.isBlank()) return
+        iptvChannelLineOrder = iptvChannelLineOrder.withOrder(standardName, order)
+    }
+
+    /**
+     * 直播源优先级：名称从高到低。聚合合并后同名频道的线路先按它排。
+     * 空列表表示不干预，按源列表顺序 + 源内顺序。
+     */
+    var iptvSourcePriority: IptvSourcePriority
+        get() = Globals.json.decodeFromString(
+            SP.getString(
+                KEY.IPTV_SOURCE_PRIORITY.name,
+                Globals.json.encodeToString(IptvSourcePriority())
+            )
+        )
+        set(value) = SP.putString(
+            KEY.IPTV_SOURCE_PRIORITY.name,
+            Globals.json.encodeToString(value)
+        )
+
+    /** 参与聚合的源按优先级排序（未列入的源保持原顺序排在后面） */
+    fun orderedSources(sources: IptvSourceList): IptvSourceList {
+        val priority = iptvSourcePriority
+        if (priority.names.isEmpty()) return sources
+        return IptvSourceList(sources.sortedBy { priority.rankOf(it.name) })
+    }
 
     /**
      * 聚合模式显示的标准频道名。
@@ -999,7 +1056,7 @@ object Configs {
             value.coerceIn(0, 120),
         )
 
-    /** 播放器 换台时先黑屏：新画面出来前不显示上一台的残影 */
+    /** 播放器 换台遮挡：首帧出来前用频道信息加载页遮住上一台残影 */
     var videoPlayerBlackScreenOnSwitch: Boolean
         get() = SP.getBoolean(KEY.VIDEO_PLAYER_BLACK_SCREEN_ON_SWITCH.name, true)
         set(value) = SP.putBoolean(KEY.VIDEO_PLAYER_BLACK_SCREEN_ON_SWITCH.name, value)

@@ -35,6 +35,7 @@ fun VideoPlayerScreen(
     modifier: Modifier = Modifier,
     state: VideoPlayerState = rememberVideoPlayerState(),
     showMetadataProvider: () -> Boolean = { false },
+    switchingOverlay: (@Composable () -> Unit)? = null,
 ) {
     val context = LocalContext.current
 
@@ -82,10 +83,15 @@ fun VideoPlayerScreen(
             )
         }
 
-        // 换台遮黑：SurfaceView 的 surface 在窗口下层，上一层黑 View 能盖住它，
+        // 换台遮挡：SurfaceView 的 surface 在窗口下层，上一层 View 能盖住它，
         // 等首帧回调到了再撤（VideoPlayerState 里有 1.5s 兜底）。
+        // 有 switchingOverlay 时显示频道信息加载页（参考「我的电视」），否则退回纯黑。
         if (Configs.videoPlayerBlackScreenOnSwitch && state.isSwitching) {
-            Box(modifier = Modifier.fillMaxSize().background(Color.Black))
+            if (switchingOverlay != null) {
+                Box(modifier = Modifier.fillMaxSize()) { switchingOverlay() }
+            } else {
+                Box(modifier = Modifier.fillMaxSize().background(Color.Black))
+            }
         }
     }
 

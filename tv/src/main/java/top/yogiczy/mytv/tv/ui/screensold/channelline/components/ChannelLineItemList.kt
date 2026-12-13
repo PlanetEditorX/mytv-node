@@ -24,6 +24,7 @@ fun ChannelLineItemList(
     lineListProvider: () -> ChannelLineList = { ChannelLineList() },
     currentLineProvider: () -> ChannelLine = { ChannelLine() },
     onSelected: (ChannelLine) -> Unit = {},
+    onLongSelected: (ChannelLine) -> Unit = {},
     onUserAction: () -> Unit = {},
 ) {
     val lineList = lineListProvider()
@@ -48,6 +49,7 @@ fun ChannelLineItemList(
                 lineIdxProvider = { index },
                 isSelectedProvider = { line == currentLineProvider() },
                 onSelected = { onSelected(line) },
+                onLongSelected = { onLongSelected(line) },
             )
         }
     }

@@ -42,6 +42,7 @@ fun ChannelLineItem(
     lineIdxProvider: () -> Int = { 0 },
     isSelectedProvider: () -> Boolean = { false },
     onSelected: () -> Unit = {},
+    onLongSelected: () -> Unit = {},
 ) {
     val line = lineProvider()
     val lineIdx = lineIdxProvider()
@@ -52,7 +53,7 @@ fun ChannelLineItem(
     ListItem(
         modifier = modifier
             .ifElse(isSelected, Modifier.focusOnLaunchedSaveable())
-            .handleKeyEvents(onSelect = onSelected),
+            .handleKeyEvents(onSelect = onSelected, onLongSelect = onLongSelected),
         selected = false,
         onClick = {},
         headlineContent = { Text(line.name ?: "线路${lineIdx + 1}", maxLines = 1) },
@@ -66,6 +67,8 @@ fun ChannelLineItem(
                     Tag("网页")
                     Tag(ChannelUtil.getHybridWebViewUrlProvider(line.url))
                 } else {
+                    line.sourceName?.takeIf { it.isNotBlank() }?.let { Tag(it) }
+
                     Tag(if (line.url.isIPv6()) "IPv6" else "IPv4")
 
                     if (ChannelUtil.urlSupportPlayback(line.url)) Tag("回放")

@@ -27,6 +27,7 @@ import top.yogiczy.mytv.tv.ui.screen.settings.settingsVM
 import top.yogiczy.mytv.tv.ui.screensold.audiotracks.AudioTracksScreen
 import top.yogiczy.mytv.tv.ui.screensold.channel.ChannelNumberSelectScreen
 import top.yogiczy.mytv.tv.ui.screensold.channel.ChannelScreen
+import top.yogiczy.mytv.tv.ui.screensold.channel.ChannelSwitchScreen
 import top.yogiczy.mytv.tv.ui.screensold.channel.ChannelTempScreen
 import top.yogiczy.mytv.tv.ui.screensold.channel.rememberChannelNumberSelectState
 import top.yogiczy.mytv.tv.ui.screensold.channelline.ChannelLineScreen
@@ -142,6 +143,19 @@ fun MainContent(
         VideoPlayerScreen(
             state = videoPlayerState,
             showMetadataProvider = { settingsViewModel.debugShowVideoPlayerMetadata },
+            switchingOverlay = {
+                ChannelSwitchScreen(
+                    channelProvider = { mainContentState.currentChannel },
+                    channelLineIdxProvider = { mainContentState.currentChannelLineIdx },
+                    recentEpgProgrammeProvider = {
+                        epgListProvider().recentProgramme(mainContentState.currentChannel)
+                    },
+                    currentPlaybackEpgProgrammeProvider = {
+                        mainContentState.currentPlaybackEpgProgramme
+                    },
+                    playerMetadataProvider = { videoPlayerState.metadata },
+                )
+            },
         )
 
         Visibility({ mainContentState.currentChannelLine.url.startsWith("webview://") }) {
@@ -191,6 +205,7 @@ fun MainContent(
 
     Visibility({
         mainContentState.isTempChannelScreenVisible
+                && !videoPlayerState.isSwitching
                 && !mainContentState.isChannelScreenVisible
                 && !mainContentState.isQuickOpScreenVisible
                 && !mainContentState.isEpgScreenVisible
@@ -256,6 +271,9 @@ fun MainContent(
                     mainContentState.currentChannel,
                     mainContentState.currentChannel.lineList.indexOf(it),
                 )
+            },
+            onApplyOrder = { order ->
+                mainContentState.applyCurrentChannelLineOrder(order)
             },
             onClose = { mainContentState.isChannelLineScreenVisible = false },
         )

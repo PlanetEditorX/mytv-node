@@ -12,6 +12,7 @@ import top.yogiczy.mytv.core.data.repositories.iptv.parser.IptvParser
 import top.yogiczy.mytv.core.data.repositories.iptv.parser.IptvParser.ChannelItem.Companion.toChannelGroupList
 import top.yogiczy.mytv.core.data.utils.Globals
 import top.yogiczy.mytv.core.data.utils.Logger
+import top.yogiczy.mytv.core.data.utils.TvBoxExtractor
 import kotlin.time.measureTimedValue
 
 /**
@@ -35,6 +36,16 @@ class IptvRepository(private val source: IptvSource) :
         transform: suspend ((List<IptvParser.ChannelItem>) -> List<IptvParser.ChannelItem>) = { it -> it },
     ): String {
         val raw = rawRepository.getRaw()
+        if (TvBoxExtractor.looksLikeConfig(raw)) {
+            log.d("识别为 TVBox 配置（${source.name}），展开直播线路...")
+            return measureTimedValue {
+                val list = TvBoxExtractor.loadChannels(raw)
+                Globals.json.encodeToString(list.toChannelGroupList())
+            }.let {
+                log.i("解析 TVBox 配置（${source.name}）完成", null, it.duration)
+                it.value
+            }
+        }
         val parser = IptvParser.instances.first { it.isSupport(source.url, raw) }
 
         log.d("开始解析直播源（${source.name}）...")
@@ -102,6 +113,7 @@ class IptvRepository(private val source: IptvSource) :
     suspend fun getEpgUrl(): String? {
         return runCatching {
             val sourceData = rawRepository.getRaw(Long.MAX_VALUE)
+            if (TvBoxExtractor.looksLikeConfig(sourceData)) return@runCatching null
             val parser = IptvParser.instances.first { it.isSupport(source.url, sourceData) }
             parser.getEpgUrl(sourceData)
         }.getOrNull()

@@ -61,8 +61,8 @@ fun SettingsVideoPlayerScreen(
 
         item {
             SettingsListItem(
-                headlineContent = "换台时先黑屏",
-                supportingContent = "新画面出来前不显示上一个台的残影",
+                headlineContent = "换台时显示频道信息",
+                supportingContent = "首帧出来前用频道信息卡遮住上一个台的残影",
                 trailingContent = {
                     Switch(settingsViewModel.videoPlayerBlackScreenOnSwitch, null)
                 },

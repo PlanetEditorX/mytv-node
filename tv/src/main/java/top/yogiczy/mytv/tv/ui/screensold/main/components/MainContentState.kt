@@ -26,6 +26,8 @@ import top.yogiczy.mytv.core.data.entities.channel.ChannelList
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgramme
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgrammeReserve
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgrammeReserveList
+import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSourcePriority
+import top.yogiczy.mytv.core.data.utils.ChannelLineOrdering
 import top.yogiczy.mytv.core.data.utils.ChannelUtil
 import top.yogiczy.mytv.core.data.utils.Loggable
 import top.yogiczy.mytv.core.util.utils.urlHost
@@ -36,6 +38,7 @@ import top.yogiczy.mytv.tv.ui.screen.settings.settingsVM
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.VideoPlayerState
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.VideoPlayer
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.rememberVideoPlayerState
+import top.yogiczy.mytv.tv.ui.utils.Configs
 import java.net.URI
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -65,6 +68,30 @@ class MainContentState(
     val currentChannelLineIdx get() = _currentChannelLineIdx
 
     val currentChannelLine get() = _currentChannel.lineList[_currentChannelLineIdx]
+
+    /**
+     * 应用线路新顺序到当前频道：保持正在播放的那条线路不变，只重排列表。
+     * 供线路浮层的上移/置顶/自动排序使用；同时写入配置，下次加载也按新顺序。
+     */
+    fun applyCurrentChannelLineOrder(order: List<String>) {
+        val playing = currentChannelLine
+        val reordered = ChannelLineOrdering.reorder(
+            lines = _currentChannel.lineList,
+            order = order,
+            sourcePriority = IptvSourcePriority(),
+        )
+        Configs.setIptvChannelLineOrder(
+            _currentChannel.standardName.ifBlank { _currentChannel.name },
+            reordered.map { it.url },
+        )
+        if (reordered.size == _currentChannel.lineList.size &&
+            reordered.indices.all { reordered[it] == _currentChannel.lineList[it] }
+        ) {
+            return
+        }
+        _currentChannel = _currentChannel.copy(lineList = ChannelLineList(reordered))
+        _currentChannelLineIdx = reordered.indexOfFirst { it.url == playing.url }.coerceAtLeast(0)
+    }
 
     private var _currentPlaybackEpgProgramme by mutableStateOf<EpgProgramme?>(null)
     val currentPlaybackEpgProgramme get() = _currentPlaybackEpgProgramme

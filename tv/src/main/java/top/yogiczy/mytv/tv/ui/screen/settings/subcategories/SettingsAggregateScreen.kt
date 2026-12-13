@@ -23,6 +23,7 @@ import androidx.tv.material3.ListItemDefaults
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSourceList
+import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSourcePriority
 import top.yogiczy.mytv.tv.ui.material.Padding
 import top.yogiczy.mytv.tv.ui.rememberChildPadding
 import top.yogiczy.mytv.tv.ui.screen.components.AppScreen
@@ -138,6 +139,13 @@ private fun AggregateSourceTab(
     onChange: (Set<String>) -> Unit,
     onNext: () -> Unit,
 ) {
+    // 源优先级：按当前优先级排列，未列入的按源顺序补在后面；长按 OK 把该源上移一位
+    val sourceNames = sourceList.map { it.name }
+    var priorityNames by remember(sourceList) {
+        val listed = Configs.iptvSourcePriority.names.filter { it in sourceNames }
+        mutableStateOf(listed + sourceNames.filter { it !in listed })
+    }
+
     LazyVerticalGrid(
         columns = GridCells.Fixed(4),
         contentPadding = childPadding.copy(top = 10.dp).paddingValues,
@@ -156,14 +164,24 @@ private fun AggregateSourceTab(
         }
         items(sourceList) { source ->
             val checked = source.name in selected
+            val idx = priorityNames.indexOf(source.name)
             AggregateCheckItem(
                 label = source.name,
-                sub = if (source.isLocal) "本地" else "远程",
+                sub = "${if (source.isLocal) "本地" else "远程"} · 优先级 ${idx + 1}",
                 checked = checked,
                 onToggle = {
                     onChange(
                         if (checked) selected - source.name else selected + source.name
                     )
+                },
+                onLongSelect = {
+                    if (idx > 0) {
+                        val moved = priorityNames.toMutableList()
+                        moved.removeAt(idx)
+                        moved.add(idx - 1, source.name)
+                        priorityNames = moved
+                        Configs.iptvSourcePriority = IptvSourcePriority(moved)
+                    }
                 },
             )
         }
@@ -222,12 +240,13 @@ private fun AggregateCheckItem(
     sub: String?,
     checked: Boolean,
     onToggle: () -> Unit,
+    onLongSelect: (() -> Unit)? = null,
 ) {
     var isFocused by remember { mutableStateOf(false) }
     ListItem(
         modifier = Modifier
             .onFocusChanged { isFocused = it.isFocused || it.hasFocus }
-            .handleKeyEvents(onSelect = onToggle),
+            .handleKeyEvents(onSelect = onToggle, onLongSelect = { onLongSelect?.invoke() }),
         headlineContent = {
             Text(label, maxLines = 1, modifier = Modifier.ifElse(isFocused, Modifier.basicMarquee()))
         },

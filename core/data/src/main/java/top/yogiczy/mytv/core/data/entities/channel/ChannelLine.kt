@@ -13,6 +13,8 @@ data class ChannelLine(
     val manifestType: String? = null,
     val licenseType: String? = null,
     val licenseKey: String? = null,
+    /** 线路来源的直播源名称，合并时写入，用于按源优先级排序 */
+    val sourceName: String? = null,
 ) {
 
     val playableUrl: String

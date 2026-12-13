@@ -48,17 +48,22 @@ object AggregateChannelProcessor {
         selectedChannels: Set<String>,
         groupOf: (String) -> String,
         presetOrder: List<String> = emptyList(),
+        sourceNames: List<String> = emptyList(),
     ): ChannelGroupList {
         if (sourceLists.isEmpty() || selectedChannels.isEmpty()) return ChannelGroupList()
 
         // 1) 跨源按标准频道名合并线路：同一台在不同源里的多条线路全部收进来
         val byName = LinkedHashMap<String, Channel>()
-        val allChannels: Sequence<Channel> = sourceLists
-            .flatMap { groupList: ChannelGroupList -> groupList.channelList.toList() }
-            .asSequence()
-        allChannels.forEach { channel ->
+        sourceLists.forEachIndexed { sourceIdx, groupList ->
+            val sourceName = sourceNames.getOrNull(sourceIdx)
+            for (rawChannel in groupList.channelList) {
+                val channel = if (sourceName.isNullOrBlank()) rawChannel else rawChannel.copy(
+                    lineList = ChannelLineList(
+                        rawChannel.lineList.map { it.copy(sourceName = it.sourceName ?: sourceName) }
+                    )
+                )
                 val key = channel.standardName.ifBlank { channel.name }
-                if (key.isBlank()) return@forEach
+                if (key.isBlank()) continue
                 val existing = byName[key]
                 if (existing == null) {
                     byName[key] = channel.copy(
@@ -78,6 +83,7 @@ object AggregateChannelProcessor {
                     )
                 }
             }
+        }
 
         // 2) 只保留勾选的频道；名称统一成标准台名，保证 epgName 与预设清单一致
         val selected = byName.values

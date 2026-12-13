@@ -31,11 +31,13 @@ import top.yogiczy.mytv.core.data.entities.epg.EpgList
 import top.yogiczy.mytv.core.data.entities.epg.EpgList.Companion.match
 import top.yogiczy.mytv.core.data.entities.epgsource.EpgSource
 import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSource
+import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSourceList
 import top.yogiczy.mytv.core.data.network.HttpException
 import top.yogiczy.mytv.core.data.repositories.epg.EpgRepository
 import top.yogiczy.mytv.core.data.repositories.iptv.IptvRepository
 import top.yogiczy.mytv.core.data.utils.AggregateChannelProcessor
 import top.yogiczy.mytv.core.data.utils.ChannelAlias
+import top.yogiczy.mytv.core.data.utils.ChannelLineOrdering
 import top.yogiczy.mytv.core.data.utils.ChannelUtil
 import top.yogiczy.mytv.core.data.utils.Constants
 import top.yogiczy.mytv.core.data.utils.Globals
@@ -205,26 +207,29 @@ class MainViewModel : ViewModel() {
         val sources = if (selectedNames.isEmpty()) allSources
         else allSources.filter { it.name in selectedNames }
 
-        val usable = sources.ifEmpty { listOf(Configs.iptvSourceCurrent) }
+        val usable = Configs.orderedSources(
+            IptvSourceList(sources.ifEmpty { listOf(Configs.iptvSourceCurrent) }.toList())
+        )
         _uiState.value = MainUiState.Loading("聚合 ${usable.size} 个直播源…")
 
         val results = usable.map { source ->
             async {
-                runCatching {
+                source.name to runCatching {
                     IptvRepository(source).getChannelGroupList(Configs.iptvSourceCacheTime)
                 }.getOrNull()
             }
-        }.awaitAll().filterNotNull()
+        }.awaitAll().mapNotNull { (name, list) -> list?.let { name to it } }
 
         if (results.isEmpty()) {
             throw IllegalStateException("聚合失败：所有直播源都不可用")
         }
 
         AggregateChannelProcessor.merge(
-            sourceLists = results,
+            sourceLists = results.map { it.second },
             selectedChannels = Configs.iptvAggregateChannels,
             groupOf = { name -> Configs.aggregateGroupOf(name).label },
             presetOrder = Configs.aggregateChannelOrder(),
+            sourceNames = results.map { it.first },
         )
     }
 
@@ -254,6 +259,13 @@ class MainViewModel : ViewModel() {
             // 显示哪些频道由勾选清单控制，隐藏规则在聚合模式下也不生效。
             .map { if (Configs.iptvAggregateMode) it else mergeSimilarChannel(it) }
             .map { hybridChannel(it) }
+            .map { groupList ->
+                ChannelLineOrdering.reorderGroupList(
+                    groupList = groupList,
+                    orderOf = { Configs.iptvChannelLineOrderOf(it) },
+                    sourcePriority = Configs.iptvSourcePriority,
+                )
+            }
             .map { groupList ->
                 // 隐藏频道对界面生效，但设置页要能看到「被隐藏的那些台」才能取消隐藏，
                 // 所以同时把隐藏前的全量留一份在状态里
