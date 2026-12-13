@@ -43,7 +43,30 @@ class MyTVApplication : Application(), ImageLoaderFactory {
     }
 
     override fun newImageLoader(): ImageLoader {
+        // 豆瓣图片有防盗链，补 Referer/UA；其余图片不额外加头，避免影响直播台标等源。
+        val imageClient = okhttp3.OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val request = chain.request()
+                val host = request.url.host
+                if (host.endsWith("doubanio.com") || host.endsWith("douban.com")) {
+                    chain.proceed(
+                        request.newBuilder()
+                            .header("Referer", "https://m.douban.com/")
+                            .header(
+                                "User-Agent",
+                                "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 " +
+                                        "(KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36",
+                            )
+                            .build()
+                    )
+                } else {
+                    chain.proceed(request)
+                }
+            }
+            .build()
+
         return ImageLoader(this).newBuilder()
+            .okHttpClient(imageClient)
             .logger(DebugLogger())
             .components {
                 add(SvgDecoder.Factory())

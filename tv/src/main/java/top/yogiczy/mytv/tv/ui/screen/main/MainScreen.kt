@@ -33,6 +33,7 @@ import top.yogiczy.mytv.tv.ui.screen.about.AboutScreen
 import top.yogiczy.mytv.tv.ui.screen.agreement.AgreementScreen
 import top.yogiczy.mytv.tv.ui.screen.channels.ChannelsScreen
 import top.yogiczy.mytv.tv.ui.screen.favorites.FavoritesScreen
+import top.yogiczy.mytv.tv.ui.screen.home.HomeScreen
 import top.yogiczy.mytv.tv.ui.screen.loading.LoadingScreen
 import top.yogiczy.mytv.tv.ui.screen.push.PushScreen
 import top.yogiczy.mytv.tv.ui.screen.search.SearchScreen
@@ -42,6 +43,7 @@ import top.yogiczy.mytv.tv.ui.screen.settings.settingsVM
 import top.yogiczy.mytv.tv.ui.screen.update.UpdateScreen
 import top.yogiczy.mytv.tv.ui.screen.update.UpdateViewModel
 import top.yogiczy.mytv.tv.ui.screen.update.updateVM
+import top.yogiczy.mytv.tv.ui.screen.vod.VodDetailScreen
 import top.yogiczy.mytv.tv.ui.utils.Configs
 import top.yogiczy.mytv.tv.ui.utils.navigateSingleTop
 import java.io.File
@@ -243,6 +245,42 @@ fun MainScreen(
                     },
                     toSettingsScreen = { navController.navigateSingleTop(Screens.Settings()) },
                     onBackPressed = onBackPressed,
+                )
+            }
+
+            composable(Screens.Home()) {
+                HomeScreen(
+                    onOpenLive = { navController.navigateSingleTop(Screens.Live()) },
+                    onOpenSettings = { navController.navigateSingleTop(Screens.Settings()) },
+                    onMediaSelected = {
+                        navController.navigateSingleTop(
+                            Screens.VodDetail.withArgs(it.id, it.type.name)
+                        )
+                    },
+                    onBackPressed = {
+                        if (settingsViewModel.appStartupScreen == Screens.Home.name) {
+                            onBackPressed()
+                        } else {
+                            navController.navigateUp()
+                        }
+                    },
+                )
+            }
+
+            composable(
+                route = Screens.VodDetail(),
+                arguments = listOf(
+                    navArgument("id") { type = NavType.StringType },
+                    navArgument("type") { type = NavType.StringType },
+                ),
+            ) { entry ->
+                VodDetailScreen(
+                    id = entry.arguments?.getString("id").orEmpty(),
+                    typeKey = entry.arguments?.getString("type").orEmpty(),
+                    onPlay = {
+                        Snackbar.show("点播源将在下一阶段接入")
+                    },
+                    onBackPressed = { navController.navigateUp() },
                 )
             }
 

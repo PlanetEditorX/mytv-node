@@ -438,7 +438,7 @@ object Configs {
      */
     var appStartupScreen: String
         get() = SP.getString(KEY.APP_STARTUP_SCREEN.name, Screens.Live.name).takeIf {
-            it == Screens.Live.name
+            it == Screens.Live.name || it == Screens.Home.name
         } ?: Screens.Live.name
         set(value) = SP.putString(KEY.APP_STARTUP_SCREEN.name, value)
 

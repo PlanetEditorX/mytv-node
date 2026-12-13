@@ -27,6 +27,7 @@ import top.yogiczy.mytv.core.util.utils.FsUtil
 import top.yogiczy.mytv.core.util.utils.humanizeBytes
 import top.yogiczy.mytv.tv.ui.material.Snackbar
 import top.yogiczy.mytv.tv.ui.screen.settings.SettingsViewModel
+import top.yogiczy.mytv.tv.ui.screen.Screens
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.MediaStreamRules
 import top.yogiczy.mytv.tv.utlis.HttpServer
 import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsCategoryScreen
@@ -77,6 +78,23 @@ fun SettingsAppScreen(
                 trailingContent = if (delay == 0) "不延迟" else "${delay} 秒",
                 onSelect = toBootLaunchDelayScreen,
                 link = true,
+            )
+        }
+
+        item {
+            val isHome = settingsViewModel.appStartupScreen == Screens.Home.name
+            SettingsListItem(
+                headlineContent = "启动页",
+                supportingContent = if (isHome) {
+                    "打开应用先进入影视主页，可随时切到直播"
+                } else {
+                    "打开应用直接进直播，可随时切到影视主页"
+                },
+                trailingContent = if (isHome) "影视" else "直播",
+                onSelect = {
+                    settingsViewModel.appStartupScreen =
+                        if (isHome) Screens.Live.name else Screens.Home.name
+                },
             )
         }
 

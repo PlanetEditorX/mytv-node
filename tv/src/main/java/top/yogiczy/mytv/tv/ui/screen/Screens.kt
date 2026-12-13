@@ -7,11 +7,13 @@ enum class Screens(
 ) {
     Agreement,
     Loading,
+    Home,
     Live,
     Channels,
     Favorites,
     Search,
     Push,
+    VodDetail(listOf("id", "type")),
     Settings(listOf(SettingsScreen.START_DESTINATION)),
     About,
     Update,
