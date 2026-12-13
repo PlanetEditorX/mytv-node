@@ -36,10 +36,12 @@ fun ChannelSwitchScreen(
     modifier: Modifier = Modifier,
     channelProvider: () -> Channel = { Channel() },
     channelLineIdxProvider: () -> Int = { 0 },
+    progressProvider: () -> Int = { -1 },
 ) {
     val channel = channelProvider()
     val lineCount = channel.lineList.size
     val lineIdx = channelLineIdxProvider().coerceIn(0, (lineCount - 1).coerceAtLeast(0))
+    val progress = progressProvider()
     val secondaryColor = LocalContentColor.current.copy(0.65f)
 
     Box(
@@ -84,7 +86,7 @@ fun ChannelSwitchScreen(
             ) {
                 CircularProgressIndicator()
                 Text(
-                    text = "加载中…",
+                    text = if (progress in 0..100) "加载中… $progress%" else "加载中…",
                     style = MaterialTheme.typography.titleMedium.copy(color = secondaryColor),
                 )
             }

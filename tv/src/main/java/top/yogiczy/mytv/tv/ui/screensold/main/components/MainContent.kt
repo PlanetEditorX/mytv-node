@@ -155,6 +155,8 @@ fun MainContent(
         Visibility({ mainContentState.currentChannelLine.url.startsWith("webview://") }) {
             WebViewScreen(
                 urlProvider = { mainContentState.currentChannelLine.url },
+                channelProvider = { mainContentState.currentChannel },
+                channelLineIdxProvider = { mainContentState.currentChannelLineIdx },
                 onVideoResolutionChanged = { width, height ->
                     videoPlayerState.metadata = videoPlayerState.metadata.copy(
                         video = (videoPlayerState.metadata.video

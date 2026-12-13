@@ -29,8 +29,10 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.tv.material3.Text
 import com.tencent.smtt.export.external.interfaces.WebResourceResponse
 import com.tencent.smtt.sdk.WebView
+import top.yogiczy.mytv.core.data.entities.channel.Channel
 import top.yogiczy.mytv.core.data.utils.Logger
 import top.yogiczy.mytv.tv.ui.material.Visibility
+import top.yogiczy.mytv.tv.ui.screensold.channel.ChannelSwitchScreen
 import top.yogiczy.mytv.tv.ui.utils.X5CoreManager
 import top.yogiczy.mytv.tv.ui.utils.Configs
 import top.yogiczy.mytv.tv.ui.screensold.webview.components.WebViewPlaceholder
@@ -41,6 +43,8 @@ import java.io.ByteArrayInputStream
 fun WebViewScreen(
     modifier: Modifier = Modifier,
     urlProvider: () -> String = { "webview://https://tv.cctv.com/live/index.shtml" },
+    channelProvider: () -> Channel = { Channel() },
+    channelLineIdxProvider: () -> Int = { 0 },
     onVideoResolutionChanged: (width: Int, height: Int) -> Unit = { _, _ -> },
     onPlaybackFailed: () -> Unit = {},
 ) {
@@ -259,12 +263,11 @@ fun WebViewScreen(
 
             Configs.WebviewLoadingStyle.PERCENT -> {
                 Visibility({ coverScreen }) {
-                    Box(
-                        modifier = Modifier.fillMaxSize().background(Color.Black),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text("$loadProgress%", color = Color.White)
-                    }
+                    ChannelSwitchScreen(
+                        channelProvider = channelProvider,
+                        channelLineIdxProvider = channelLineIdxProvider,
+                        progressProvider = { loadProgress },
+                    )
                 }
             }
 
