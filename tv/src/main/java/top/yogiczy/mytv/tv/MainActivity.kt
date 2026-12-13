@@ -6,10 +6,15 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import top.yogiczy.mytv.tv.dlna.DlnaCastState
+import top.yogiczy.mytv.tv.dlna.DlnaRenderer
 import top.yogiczy.mytv.tv.ui.App
+import top.yogiczy.mytv.tv.ui.screen.casting.CastingScreen
 import top.yogiczy.mytv.tv.ui.theme.MyTvTheme
 import top.yogiczy.mytv.tv.utlis.HttpServer
 import kotlin.system.exitProcess
@@ -32,19 +37,26 @@ class MainActivity : ComponentActivity() {
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
             MyTvTheme {
-                App(
-                    onBackPressed = {
-                        finish()
-                        exitProcess(0)
-                    },
-                )
+                val castingUrl by DlnaCastState.activeUrl.collectAsState()
+                if (castingUrl != null) {
+                    CastingScreen()
+                } else {
+                    App(
+                        onBackPressed = {
+                            finish()
+                            exitProcess(0)
+                        },
+                    )
+                }
             }
         }
 
         HttpServer.startService(applicationContext)
+        DlnaRenderer.start(applicationContext)
     }
 
     override fun onDestroy() {
+        DlnaRenderer.stop()
         HttpServer.stopService(applicationContext)
         super.onDestroy()
     }
