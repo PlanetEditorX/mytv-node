@@ -143,17 +143,10 @@ fun MainContent(
         VideoPlayerScreen(
             state = videoPlayerState,
             showMetadataProvider = { settingsViewModel.debugShowVideoPlayerMetadata },
+            showErrorProvider = { settingsViewModel.debugDeveloperMode },
             switchingOverlay = {
                 ChannelSwitchScreen(
                     channelProvider = { mainContentState.currentChannel },
-                    channelLineIdxProvider = { mainContentState.currentChannelLineIdx },
-                    recentEpgProgrammeProvider = {
-                        epgListProvider().recentProgramme(mainContentState.currentChannel)
-                    },
-                    currentPlaybackEpgProgrammeProvider = {
-                        mainContentState.currentPlaybackEpgProgramme
-                    },
-                    playerMetadataProvider = { videoPlayerState.metadata },
                 )
             },
         )
@@ -205,7 +198,6 @@ fun MainContent(
 
     Visibility({
         mainContentState.isTempChannelScreenVisible
-                && !videoPlayerState.isSwitching
                 && !mainContentState.isChannelScreenVisible
                 && !mainContentState.isQuickOpScreenVisible
                 && !mainContentState.isEpgScreenVisible

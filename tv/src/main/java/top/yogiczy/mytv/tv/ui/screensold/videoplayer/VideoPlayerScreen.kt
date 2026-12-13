@@ -35,6 +35,7 @@ fun VideoPlayerScreen(
     modifier: Modifier = Modifier,
     state: VideoPlayerState = rememberVideoPlayerState(),
     showMetadataProvider: () -> Boolean = { false },
+    showErrorProvider: () -> Boolean = { false },
     switchingOverlay: (@Composable () -> Unit)? = null,
 ) {
     val context = LocalContext.current
@@ -97,6 +98,7 @@ fun VideoPlayerScreen(
 
     VideoPlayerScreenCover(
         showMetadataProvider = showMetadataProvider,
+        showErrorProvider = showErrorProvider,
         metadataProvider = state::metadata,
         errorProvider = state::error,
     )
@@ -106,6 +108,7 @@ fun VideoPlayerScreen(
 private fun VideoPlayerScreenCover(
     modifier: Modifier = Modifier,
     showMetadataProvider: () -> Boolean = { false },
+    showErrorProvider: () -> Boolean = { false },
     metadataProvider: () -> VideoPlayer.Metadata = { VideoPlayer.Metadata() },
     errorProvider: () -> String? = { null },
 ) {
@@ -119,10 +122,12 @@ private fun VideoPlayerScreenCover(
             )
         }
 
-        VideoPlayerError(
-            modifier = Modifier.align(Alignment.Center),
-            errorProvider = errorProvider,
-        )
+        Visibility(showErrorProvider) {
+            VideoPlayerError(
+                modifier = Modifier.align(Alignment.Center),
+                errorProvider = errorProvider,
+            )
+        }
     }
 }
 

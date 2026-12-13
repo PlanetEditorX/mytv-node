@@ -56,6 +56,10 @@ class MainContentState(
     private var _currentChannel by mutableStateOf(Channel())
     val currentChannel get() = _currentChannel
 
+    /** 播放失败/卡住后的自动换源任务（防抖 + 退避） */
+    private var autoSwitchJob: Job? = null
+    private var retryStreak = 0
+
     /**
      * 当前换台所处的分组下标。同一频道可能出现在多个分组（CCTV5+ 既在「体育」也在「央视」，
      * 而且在这两组里都与 CCTV5 相邻），只靠 `indexOfFirst` 会命中体育组那一份，
@@ -204,27 +208,24 @@ class MainContentState(
         })
 
         videoPlayerState.onReady {
+            autoSwitchJob?.cancel()
+            retryStreak = 0
             settingsViewModel.iptvChannelLinePlayableUrlList += currentChannelLine.url
             settingsViewModel.iptvChannelLinePlayableHostList += currentChannelLine.url.urlHost()
         }
 
         videoPlayerState.onError {
-            if (_currentPlaybackEpgProgramme != null) return@onError
-
             settingsViewModel.iptvChannelLinePlayableUrlList -= currentChannelLine.url
             settingsViewModel.iptvChannelLinePlayableHostList -= currentChannelLine.url.urlHost()
 
-            if (_currentChannelLineIdx < _currentChannel.lineList.size - 1) {
-                changeCurrentChannel(_currentChannel, _currentChannelLineIdx + 1)
-            }
+            // 日常使用不弹错误、不卡住：失败即自动换下一条线路重试。
+            // 具体异常仅在调试/测试模式由播放器错误层展示。
+            scheduleAutoSwitchLine()
         }
 
         videoPlayerState.onInterrupt {
-            changeCurrentChannel(
-                _currentChannel,
-                _currentChannelLineIdx,
-                _currentPlaybackEpgProgramme
-            )
+            // 画面卡住：同样换源重试，而不是原地重载同一个失效地址。
+            scheduleAutoSwitchLine()
         }
 
         videoPlayerState.onIsBuffering { isBuffering ->
@@ -399,32 +400,76 @@ class MainContentState(
     }
 
     /**
+     * 自动换源：优先切到下一条非网页线路；只有一条线路时延时重载。
+     * 连续失败时逐步退避，避免快速空转。
+     */
+    private fun scheduleAutoSwitchLine() {
+        if (autoSwitchJob?.isActive == true) return
+
+        retryStreak += 1
+        val delayMs = when {
+            retryStreak <= 1 -> 1_200L
+            retryStreak <= 3 -> 3_000L
+            else -> 6_000L
+        }
+        val channel = _currentChannel
+
+        autoSwitchJob = coroutineScope.launch {
+            log.d("自动换源：${channel.name} ${delayMs}ms 后重试（第 ${retryStreak} 次）")
+            delay(delayMs)
+            if (channel != _currentChannel) return@launch
+
+            val lineList = channel.lineList
+            if (lineList.isEmpty()) return@launch
+
+            val candidates = lineList.indices
+                .filter { !lineList[it].url.startsWith("webview://") }
+                .ifEmpty { lineList.indices.toList() }
+
+            val next = candidates.firstOrNull { it > _currentChannelLineIdx } ?: candidates.first()
+
+            if (candidates.size <= 1 || next == _currentChannelLineIdx) {
+                forceReloadCurrentLine()
+            } else {
+                log.d("自动换源：${channel.name} 线路 ${_currentChannelLineIdx + 1} → ${next + 1}")
+                changeCurrentChannel(channel, next)
+            }
+        }
+    }
+
+    /** 原地重载当前线路（只有一条线路可用时的兜底）。 */
+    private fun forceReloadCurrentLine() {
+        if (_currentChannel.lineList.isEmpty()) return
+
+        var url = currentChannelLine.playableUrl
+        val epg = _currentPlaybackEpgProgramme
+        if (epg != null) {
+            val timeFormat = SimpleDateFormat("yyyyMMddHHmmss", Locale.getDefault())
+            val query = listOf(
+                "playseek=",
+                timeFormat.format(epg.startAt),
+                "-",
+                timeFormat.format(epg.endAt),
+            ).joinToString("")
+            url = if (URI(url).query.isNullOrBlank()) "$url?$query" else "$url&$query"
+            url = ChannelUtil.urlToCanPlayback(url)
+        }
+
+        if (url.startsWith("webview://")) return
+
+        _isTempChannelScreenVisible = true
+        log.d("重试当前线路：${_currentChannel.name}（${_currentChannelLineIdx + 1}/${_currentChannel.lineList.size}）")
+        videoPlayerState.prepare(currentChannelLine.copy(url = url))
+    }
+
+    /**
      * 当前线路（通常是网页线路）播不出来时自动换线。
      *
-     * 网页线路走 WebView，没有 ExoPlayer 的 onError 可挂：页面黑着、App 也不知道，
-     * 用户只会觉得「点了没反应」。由页面脚本上报失败后，这里优先跳回真实的直播源线路，
-     * 只有一条可用线路时才提示一句，避免把黑屏当成死机。
+     * 网页线路走 WebView，没有 ExoPlayer 的 onError 可挂，由页面脚本上报失败后
+     * 统一走自动换源；只有一条可用线路时用延时重载兜底，避免黑屏当死机。
      */
     fun onCurrentLineFailed() {
-        if (_currentPlaybackEpgProgramme != null) return
-
-        val lineList = _currentChannel.lineList
-        if (lineList.isEmpty()) return
-
-        val realLineIdx = lineList.indices.firstOrNull { idx ->
-            idx != _currentChannelLineIdx && !lineList[idx].url.startsWith("webview://")
-        }
-
-        when {
-            realLineIdx != null -> changeCurrentChannel(_currentChannel, realLineIdx)
-            _currentChannelLineIdx < lineList.size - 1 ->
-                changeCurrentChannel(_currentChannel, _currentChannelLineIdx + 1)
-
-            else -> Snackbar.show(
-                "该频道网页线路无法播放",
-                type = SnackbarType.ERROR,
-            )
-        }
+        scheduleAutoSwitchLine()
     }
 
     fun changeCurrentChannelToPrev() {
