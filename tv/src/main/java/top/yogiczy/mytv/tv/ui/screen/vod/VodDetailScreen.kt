@@ -246,7 +246,13 @@ private fun VodDetailContent(
                             episodeName = history.episodeName,
                         )
                     }
-                    VodPlaySession.fromHistory(history).copy(alternates = alternates)
+                    val upNext = results.getOrNull(index)
+                        ?.let { VodPlaySession.upNextFor(it, history.lineName, history.episodeIndex) }
+                        .orEmpty()
+                    VodPlaySession.fromHistory(history).copy(
+                        alternates = alternates,
+                        upNext = upNext,
+                    )
                 }
 
                 Button(
@@ -421,6 +427,11 @@ private fun VodEpisodes(
                                     currentUrl = episode.url,
                                     episodeIndex = episode.index,
                                     episodeName = episode.name,
+                                ),
+                                upNext = VodPlaySession.upNextFor(
+                                    result = result,
+                                    lineName = line.name,
+                                    episodeIndex = episode.index,
                                 ),
                             )
                         )

@@ -17,6 +17,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -60,18 +61,22 @@ fun VodPlayerScreen(
 
     // 第一条 + 详情页预先算好的同集替代线路/片源；播放失败时自动往后换
     val requests = remember(initial) {
-        if (initial == null) {
-            emptyList()
-        } else {
-            listOf(initial) + initial.alternates.map { alt ->
-                initial.copy(
-                    url = alt.url,
-                    sourceName = alt.sourceName,
-                    siteName = alt.siteName,
-                    lineName = alt.lineName,
-                    episodeName = alt.episodeName,
-                    episodeIndex = alt.episodeIndex,
-                )
+        mutableStateListOf<VodPlayRequest>().apply {
+            if (initial != null) {
+                add(initial)
+                initial.alternates.forEach { alt ->
+                    add(
+                        initial.copy(
+                            url = alt.url,
+                            sourceName = alt.sourceName,
+                            siteName = alt.siteName,
+                            lineName = alt.lineName,
+                            episodeName = alt.episodeName,
+                            episodeIndex = alt.episodeIndex,
+                            alternates = emptyList(),
+                        )
+                    )
+                }
             }
         }
     }
@@ -80,6 +85,8 @@ fun VodPlayerScreen(
 
     var resumedIndex by remember { mutableIntStateOf(-1) }
     var switchSeekMs by remember { mutableLongStateOf(0L) }
+    var lastKnownPosition by remember { mutableLongStateOf(0L) }
+    var lastPositionChangeAt by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
     fun saveProgress() {
         // 必须从最新的 requestIndex 取，不能闭包捕获首次组合时的 active：
@@ -116,15 +123,50 @@ fun VodPlayerScreen(
         return true
     }
 
+    /** 当前线路播完后自动连播下一集（同线路） */
+    fun advanceToNextEpisode(): Boolean {
+        val current = requests.getOrNull(requestIndex) ?: return false
+        val next = current.upNext.firstOrNull() ?: return false
+        val nextRequest = current.copy(
+            url = next.url,
+            sourceName = next.sourceName,
+            siteName = next.siteName,
+            lineName = next.lineName,
+            episodeName = next.episodeName,
+            episodeIndex = next.episodeIndex,
+            startPositionMs = 0L,
+            alternates = emptyList(),
+            upNext = current.upNext.drop(1),
+        )
+        requests.add(nextRequest)
+        switchSeekMs = 0L
+        requestIndex = requests.lastIndex
+        return true
+    }
+
     BackHandler {
         saveProgress()
         onBackPressed()
     }
 
-    // 播放失败/卡住：先试当前片源的其它线路，再试其它采集站
+    // 播放失败/卡住：先判断是不是「正常播完」，否则再换源/换线
     LaunchedEffect(Unit) {
-        playerState.onError { switchToNextAlternate() }
-        playerState.onInterrupt { switchToNextAlternate() }
+        playerState.onError {
+            val duration = playerState.duration
+            val position = maxOf(playerState.currentPosition, lastKnownPosition)
+            val ended = duration > 0L && position >= duration * 9 / 10
+            if (!(ended && advanceToNextEpisode())) {
+                switchToNextAlternate()
+            }
+        }
+        playerState.onInterrupt {
+            val duration = playerState.duration
+            val position = maxOf(playerState.currentPosition, lastKnownPosition)
+            val ended = duration > 0L && position >= duration * 9 / 10
+            if (!(ended && advanceToNextEpisode())) {
+                switchToNextAlternate()
+            }
+        }
     }
 
     LaunchedEffect(active?.url) {
@@ -158,6 +200,32 @@ fun VodPlayerScreen(
         while (true) {
             delay(5_000)
             if (playerState.isPlaying) saveProgress()
+        }
+    }
+
+    // 播完自动下一集
+    LaunchedEffect(active?.url) {
+        if (active == null) return@LaunchedEffect
+        lastKnownPosition = 0L
+        lastPositionChangeAt = System.currentTimeMillis()
+        while (true) {
+            delay(1_000)
+            val now = System.currentTimeMillis()
+            val position = playerState.currentPosition
+            if (position != lastKnownPosition) {
+                lastKnownPosition = position
+                lastPositionChangeAt = now
+            }
+            val duration = playerState.duration
+            if (duration <= 0L) continue
+
+            // 有些源的元数据时长比实际内容长：播到实际结尾会停住不动，
+            // 这时不能只等 position 到 duration，否则永远不触发下一集。
+            val nearEnd = lastKnownPosition >= duration * 9 / 10
+            val stalledAtEnd = nearEnd && now - lastPositionChangeAt >= 8_000L
+            if (lastKnownPosition >= duration - 2_000L || stalledAtEnd) {
+                if (advanceToNextEpisode()) return@LaunchedEffect
+            }
         }
     }
 

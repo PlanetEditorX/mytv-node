@@ -18,6 +18,15 @@ data class VodAlternate(
     val episodeIndex: Int,
 )
 
+data class VodNextEpisode(
+    val url: String,
+    val sourceName: String,
+    val siteName: String,
+    val lineName: String,
+    val episodeName: String,
+    val episodeIndex: Int,
+)
+
 data class VodPlayRequest(
     val historyKey: String,
     val vodId: String,
@@ -32,6 +41,7 @@ data class VodPlayRequest(
     val url: String,
     val startPositionMs: Long = 0L,
     val alternates: List<VodAlternate> = emptyList(),
+    val upNext: List<VodNextEpisode> = emptyList(),
 )
 
 object VodPlaySession {
@@ -48,6 +58,7 @@ object VodPlaySession {
         episode: VodEpisode,
         startPositionMs: Long,
         alternates: List<VodAlternate> = emptyList(),
+        upNext: List<VodNextEpisode> = emptyList(),
     ) = VodPlayRequest(
         historyKey = historyKey,
         vodId = vodId,
@@ -62,6 +73,7 @@ object VodPlaySession {
         url = episode.url,
         startPositionMs = startPositionMs,
         alternates = alternates,
+        upNext = upNext,
     )
 
     /**
@@ -75,8 +87,7 @@ object VodPlaySession {
         currentUrl: String,
         episodeIndex: Int,
         episodeName: String,
-    ): List<VodAlternate> {
-        val out = mutableListOf<VodAlternate>()
+    ): List<VodAlternate> {        val out = mutableListOf<VodAlternate>()
 
         fun add(lineName: String, sourceName: String, siteName: String, episode: VodEpisode) {
             if (episode.url == currentUrl) return
@@ -134,6 +145,27 @@ object VodPlaySession {
             url = history.url,
             startPositionMs = history.positionMs,
         )
+
+    /** 同一条线路后续剧集：播放结束后自动连播 */
+    fun upNextFor(
+        result: VodPlayResult,
+        lineName: String,
+        episodeIndex: Int,
+    ): List<VodNextEpisode> {
+        val line = result.lines.firstOrNull { it.name == lineName } ?: return emptyList()
+        return line.episodes
+            .filter { it.index > episodeIndex && it.url.isNotBlank() }
+            .map {
+                VodNextEpisode(
+                    url = it.url,
+                    sourceName = result.sourceName,
+                    siteName = result.siteName,
+                    lineName = line.name,
+                    episodeName = it.name,
+                    episodeIndex = it.index,
+                )
+            }
+    }
 }
 
 /** 毫秒 -> mm:ss / h:mm:ss */
