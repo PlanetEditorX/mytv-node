@@ -158,6 +158,9 @@ object Configs {
         /** 线路手动顺序（频道标准名 → 线路 url 顺序） */
         IPTV_CHANNEL_LINE_ORDER,
 
+        /** 后台线路优选：播放稳定后探测其它线路，更清晰且稳定才自动切换 */
+        IPTV_LINE_AUTO_QUALITY,
+
         /** 直播源优先级（名称从高到低） */
         IPTV_SOURCE_PRIORITY,
 
@@ -643,6 +646,17 @@ object Configs {
         if (standardName.isBlank()) return
         iptvChannelLineOrder = iptvChannelLineOrder.withOrder(standardName, order)
     }
+
+    /**
+     * 后台线路优选。
+     *
+     * 开启后，频道稳定播放 20 秒起，后台每 30 秒探测少量其它线路；
+     * 只有「清晰度更高 + 连续两次探测稳定 + 延迟可接受」才切换，卡住自动回退。
+     * 默认开：电视用户通常更在意画质，且失败有回退与 10 分钟冷却兜底。
+     */
+    var iptvLineAutoQuality: Boolean
+        get() = SP.getBoolean(KEY.IPTV_LINE_AUTO_QUALITY.name, true)
+        set(value) = SP.putBoolean(KEY.IPTV_LINE_AUTO_QUALITY.name, value)
 
     /**
      * 直播源优先级：名称从高到低。聚合合并后同名频道的线路先按它排。
@@ -1500,6 +1514,7 @@ object Configs {
             iptvChannelLinePlayableHostList = iptvChannelLinePlayableHostList,
             iptvChannelLinePlayableUrlList = iptvChannelLinePlayableUrlList,
             iptvChannelChangeFlip = iptvChannelChangeFlip,
+            iptvLineAutoQuality = iptvLineAutoQuality,
             iptvChannelNoSelectEnable = iptvChannelNoSelectEnable,
             iptvChannelChangeListLoop = iptvChannelChangeListLoop,
             subscriptionCompatMode = subscriptionCompatMode,
@@ -1598,6 +1613,7 @@ object Configs {
         configs.iptvChannelLinePlayableHostList?.let { iptvChannelLinePlayableHostList = it }
         configs.iptvChannelLinePlayableUrlList?.let { iptvChannelLinePlayableUrlList = it }
         configs.iptvChannelChangeFlip?.let { iptvChannelChangeFlip = it }
+        configs.iptvLineAutoQuality?.let { iptvLineAutoQuality = it }
         configs.iptvChannelNoSelectEnable?.let { iptvChannelNoSelectEnable = it }
         configs.iptvChannelChangeListLoop?.let { iptvChannelChangeListLoop = it }
         configs.subscriptionCompatMode?.let { subscriptionCompatMode = it }
@@ -1697,6 +1713,7 @@ object Configs {
         val iptvChannelLinePlayableHostList: Set<String>? = null,
         val iptvChannelLinePlayableUrlList: Set<String>? = null,
         val iptvChannelChangeFlip: Boolean? = null,
+        val iptvLineAutoQuality: Boolean? = null,
         val iptvChannelNoSelectEnable: Boolean? = null,
         val iptvChannelChangeListLoop: Boolean? = null,
         val subscriptionCompatMode: SubscriptionCompatMode? = null,

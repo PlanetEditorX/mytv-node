@@ -27,6 +27,10 @@ object NodeIntegration {
     /** 上游占位源，用于判断用户是不是「还没配过源」 */
     private const val PLACEHOLDER_HOST = "1.2.3.4"
 
+    /** 旧版内置源名称：内置本来就是本机，去掉冗余后缀需要迁移存量配置 */
+    private const val LEGACY_SOURCE_NAME = "内置聚合源（本机）"
+    private const val LEGACY_EPG_NAME = "内置节目单（本机）"
+
     fun bootstrap(context: android.content.Context) {
         // :node 进程里也会走 Application.onCreate，不能重复拉起
         if (!NodeStatus.isMainProcess) return
@@ -117,25 +121,38 @@ object NodeIntegration {
         val epgUrl = NodeStatus.EPG_URL
         val builtin = IptvSource(name = NodeStatus.SOURCE_NAME, url = m3uUrl)
 
-        // 清掉本机服务在旧端口上留下的地址，避免端口切换后列表里堆一堆失效源
-        val list = Configs.iptvSourceList.filterNot { isOwnM3u(it.url) && it.url != m3uUrl }
+        // 清掉本机服务在旧端口上留下的地址，避免端口切换后列表里堆一堆失效源；
+        // 顺便把旧版「内置聚合源（本机）」统一改名为「内置聚合源」。
+        val list = Configs.iptvSourceList
+            .filterNot { isOwnM3u(it.url) && it.url != m3uUrl }
+            .map { source ->
+                if (isOwnM3u(source.url)) source.copy(name = NodeStatus.SOURCE_NAME) else source
+            }
         if (list.none { it.url == m3uUrl }) {
             Configs.iptvSourceList = IptvSourceList(list + builtin)
-        } else if (list.size != Configs.iptvSourceList.size) {
+        } else if (list != Configs.iptvSourceList) {
             Configs.iptvSourceList = IptvSourceList(list)
         }
 
         val current = Configs.iptvSourceCurrent
         val untouched = current.url.isBlank() || current.url.contains(PLACEHOLDER_HOST)
-        if (untouched || (isOwnM3u(current.url) && current.url != m3uUrl)) {
-            Configs.iptvSourceCurrent = builtin
+        when {
+            untouched || (isOwnM3u(current.url) && current.url != m3uUrl) ->
+                Configs.iptvSourceCurrent = builtin
+
+            isOwnM3u(current.url) && current.name != NodeStatus.SOURCE_NAME ->
+                Configs.iptvSourceCurrent = current.copy(name = NodeStatus.SOURCE_NAME)
         }
 
-        val epgList = Configs.epgSourceList.filterNot { isOwnEpg(it.url) && it.url != epgUrl }
+        val epgList = Configs.epgSourceList
+            .filterNot { isOwnEpg(it.url) && it.url != epgUrl }
+            .map { source ->
+                if (isOwnEpg(source.url)) source.copy(name = NodeStatus.EPG_NAME) else source
+            }
         val builtinEpg = EpgSource(name = NodeStatus.EPG_NAME, url = epgUrl)
         if (epgList.none { it.url == epgUrl }) {
             Configs.epgSourceList = EpgSourceList(epgList + builtinEpg)
-        } else if (epgList.size != Configs.epgSourceList.size) {
+        } else if (epgList != Configs.epgSourceList) {
             Configs.epgSourceList = EpgSourceList(epgList)
         }
 
@@ -148,6 +165,29 @@ object NodeIntegration {
         if ((epgUntouched && !Configs.epgBuiltinMigrated) || ownEpgStale) {
             Configs.epgSourceCurrent = builtinEpg
             Configs.epgBuiltinMigrated = true
+        } else if (isOwnEpg(epgCurrent.url) && epgCurrent.name != NodeStatus.EPG_NAME) {
+            Configs.epgSourceCurrent = epgCurrent.copy(name = NodeStatus.EPG_NAME)
+        }
+
+        migrateLegacySourceRefs()
+    }
+
+    /** 旧名「内置聚合源（本机）」在聚合白名单/源优先级里可能被引用，改名时一并替换 */
+    private fun migrateLegacySourceRefs() {
+        val aggregateNames = Configs.iptvAggregateSourceNames
+        if (LEGACY_SOURCE_NAME in aggregateNames) {
+            Configs.iptvAggregateSourceNames = aggregateNames
+                .map { if (it == LEGACY_SOURCE_NAME) NodeStatus.SOURCE_NAME else it }
+                .toSet()
+        }
+
+        val priority = Configs.iptvSourcePriority
+        if (LEGACY_SOURCE_NAME in priority.names) {
+            Configs.iptvSourcePriority = priority.copy(
+                names = priority.names.map {
+                    if (it == LEGACY_SOURCE_NAME) NodeStatus.SOURCE_NAME else it
+                }
+            )
         }
     }
 

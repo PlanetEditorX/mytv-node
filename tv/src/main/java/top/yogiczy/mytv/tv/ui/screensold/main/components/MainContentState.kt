@@ -12,6 +12,7 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import top.yogiczy.mytv.core.data.entities.channel.Channel
 import top.yogiczy.mytv.core.data.entities.channel.ChannelGroupList
@@ -35,6 +36,8 @@ import top.yogiczy.mytv.tv.ui.material.Snackbar
 import top.yogiczy.mytv.tv.ui.material.SnackbarType
 import top.yogiczy.mytv.tv.ui.screen.settings.SettingsViewModel
 import top.yogiczy.mytv.tv.ui.screen.settings.settingsVM
+import top.yogiczy.mytv.tv.ui.screensold.channelline.LineQualityCache
+import top.yogiczy.mytv.tv.ui.screensold.channelline.LineQualityProbe
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.VideoPlayerState
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.VideoPlayer
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.rememberVideoPlayerState
@@ -59,6 +62,21 @@ class MainContentState(
     /** 播放失败/卡住后的自动换源任务（防抖 + 退避） */
     private var autoSwitchJob: Job? = null
     private var retryStreak = 0
+
+    /** 后台线路优选：稳定播放后周期性探测其它线路 */
+    private var qualityJob: Job? = null
+    private var qualityProbeCursor = 0
+    private var lastAutoQualitySwitchAt = 0L
+
+    /** 用户手动选过线路后，当前频道不再自动抢线；换台时复位 */
+    private var manualLineOverride = false
+
+    /** 自动优选切换前的线路，切过去一段时间内失败就回退 */
+    private var pendingAutoSwitchFromIdx: Int? = null
+    private var pendingAutoSwitchAt = 0L
+    private var pendingAutoSwitchToUrl: String? = null
+
+    private val autoQualityFallbackWindowMs = 120_000L
 
     /**
      * 当前换台所处的分组下标。同一频道可能出现在多个分组（CCTV5+ 既在「体育」也在「央视」，
@@ -212,11 +230,15 @@ class MainContentState(
             retryStreak = 0
             settingsViewModel.iptvChannelLinePlayableUrlList += currentChannelLine.url
             settingsViewModel.iptvChannelLinePlayableHostList += currentChannelLine.url.urlHost()
+            restartQualityJob()
         }
 
         videoPlayerState.onError {
             settingsViewModel.iptvChannelLinePlayableUrlList -= currentChannelLine.url
             settingsViewModel.iptvChannelLinePlayableHostList -= currentChannelLine.url.urlHost()
+
+            // 刚被后台优选切过来的线路失败：优先回退到切换前的线路，避免在坏线上来回试。
+            if (tryFallbackFromAutoQuality()) return@onError
 
             // 日常使用不弹错误、不卡住：失败即自动换下一条线路重试。
             // 具体异常仅在调试/测试模式由播放器错误层展示。
@@ -225,6 +247,7 @@ class MainContentState(
 
         videoPlayerState.onInterrupt {
             // 画面卡住：同样换源重试，而不是原地重载同一个失效地址。
+            if (tryFallbackFromAutoQuality()) return@onInterrupt
             scheduleAutoSwitchLine()
         }
 
@@ -328,17 +351,31 @@ class MainContentState(
     }
 
     private fun getLineIdx(lineList: ChannelLineList, lineIdx: Int? = null): Int {
-        val idx = if (lineIdx == null) {
-            val idx = lineList.indexOfFirst { line ->
-                settingsViewModel.iptvChannelLinePlayableUrlList.contains(line.url)
-            }
+        if (lineIdx != null) {
+            return max(0, min((lineIdx + lineList.size) % lineList.size, lineList.size - 1))
+        }
+        if (lineList.isEmpty()) return 0
 
-            if (idx < 0) {
-                lineList.indexOfFirst { line ->
-                    settingsViewModel.iptvChannelLinePlayableHostList.contains(line.url.urlHost())
+        val playable = lineList.indices.filter { idx ->
+            settingsViewModel.iptvChannelLinePlayableUrlList.contains(lineList[idx].url)
+        }
+        val playableHost = lineList.indices.filter { idx ->
+            settingsViewModel.iptvChannelLinePlayableHostList.contains(lineList[idx].url.urlHost())
+        }
+        val candidates = when {
+            playable.isNotEmpty() -> playable
+            playableHost.isNotEmpty() -> playableHost
+            else -> listOf(0)
+        }
+
+        // 已知清晰度时按 1080 > 720 > 480 优先，同档看延迟；没有探测数据则保持原顺序。
+        val idx = candidates.minWithOrNull(
+            compareByDescending<Int> { LineQualityCache.effectiveTier(lineList[it]) }
+                .thenBy { line ->
+                    LineQualityCache.latencyOf(lineList[line].url)
+                        .let { if (it < 0) Long.MAX_VALUE else it }
                 }
-            } else idx
-        } else (lineIdx + lineList.size) % lineList.size
+        ) ?: 0
 
         return max(0, min(idx, lineList.size - 1))
     }
@@ -351,6 +388,15 @@ class MainContentState(
         settingsViewModel.iptvChannelLastPlay = channel
 
         if (channel == _currentChannel && lineIdx == _currentChannelLineIdx && playbackEpgProgramme == _currentPlaybackEpgProgramme) return
+
+        if (channel != _currentChannel) {
+            // 换台后重新允许后台优选，并清掉上一条线路的回退信息
+            manualLineOverride = false
+            pendingAutoSwitchFromIdx = null
+            pendingAutoSwitchToUrl = null
+            lastAutoQualitySwitchAt = 0L
+            qualityJob?.cancel()
+        }
 
         if (channel == _currentChannel && lineIdx != _currentChannelLineIdx) {
             settingsViewModel.iptvChannelLinePlayableUrlList -= currentChannelLine.url
@@ -470,6 +516,150 @@ class MainContentState(
      */
     fun onCurrentLineFailed() {
         scheduleAutoSwitchLine()
+    }
+
+    /**
+     * 用户手动选线：当前频道不再参与后台优选，直到换台。
+     * 否则用户主动选了低码率线路，过一分钟又被后台抢回高码率，体验很怪。
+     */
+    fun selectLineManually(channel: Channel, lineIdx: Int) {
+        manualLineOverride = true
+        pendingAutoSwitchFromIdx = null
+        pendingAutoSwitchToUrl = null
+        qualityJob?.cancel()
+        changeCurrentChannel(channel, lineIdx)
+    }
+
+    /**
+     * 起播成功后启动后台探测。
+     *
+     * 先等 20 秒让当前线路稳定，再每 30 秒探测少量候选；探测本身不碰播放器，
+     * 只有「更清晰 + 连续稳定 + 延迟合格」才真正切线。
+     */
+    private fun restartQualityJob() {
+        qualityJob?.cancel()
+
+        val channel = _currentChannel
+        val lineIdx = _currentChannelLineIdx
+
+        qualityJob = coroutineScope.launch {
+            delay(20_000)
+            while (isActive) {
+                if (!settingsViewModel.iptvLineAutoQuality) return@launch
+                if (channel != _currentChannel || lineIdx != _currentChannelLineIdx) return@launch
+
+                runCatching { maybeUpgradeLine(channel) }
+                    .onFailure { log.e("后台优选探测失败：${channel.name}", it) }
+
+                delay(30_000)
+            }
+        }
+    }
+
+    private suspend fun maybeUpgradeLine(channel: Channel) {
+        if (manualLineOverride) return
+        if (!settingsViewModel.iptvLineAutoQuality) return
+        if (!videoPlayerState.isPlaying || videoPlayerState.isBuffering) return
+        if (isChannelScreenVisible || isChannelLineScreenVisible || isQuickOpScreenVisible ||
+            isEpgScreenVisible || isVideoPlayerControllerScreenVisible
+        ) return
+
+        val currentLine = currentChannelLine
+        if (currentLine.url.startsWith("webview://")) return
+
+        val metadataHeight = videoPlayerState.metadata.video?.height ?: 0
+        val currentTier = maxOf(
+            LineQualityCache.tier(metadataHeight),
+            LineQualityCache.effectiveTier(currentLine),
+        )
+        val currentIdx = _currentChannelLineIdx
+
+        val candidates = channel.lineList.filterIndexed { idx, line ->
+            idx != currentIdx &&
+                !line.url.startsWith("webview://") &&
+                !LineQualityCache.isCooling(line.url)
+        }
+        if (candidates.isEmpty()) return
+
+        val probeCount = min(4, candidates.size)
+        for (offset in 0 until probeCount) {
+            val candidate = candidates[(qualityProbeCursor + offset) % candidates.size]
+            val quality = LineQualityProbe.probeStable(candidate, attempts = 2, gapMs = 1_500L)
+            val entry = LineQualityCache.record(candidate, quality)
+            log.d(
+                "后台优选探测：${channel.name} 线路${channel.lineList.indexOf(candidate) + 1} " +
+                    if (entry.ok) {
+                        "ok ${entry.height}p ${entry.latencyMs}ms stable=${entry.stableCount}"
+                    } else {
+                        "失败（冷却 10 分钟）"
+                    }
+            )
+        }
+        qualityProbeCursor = (qualityProbeCursor + probeCount) % candidates.size
+
+        val now = System.currentTimeMillis()
+        if (now - lastAutoQualitySwitchAt < 60_000L) return
+
+        val best = LineQualityCache.bestCandidate(channel.lineList, currentLine.url, currentTier)
+            ?: return
+        val bestIdx = channel.lineList.indexOfFirst { it.url == best.url }
+        if (bestIdx < 0 || bestIdx == currentIdx) return
+
+        // 探测耗时较长，切之前再看一眼是否已经换台/打开浮层
+        if (channel != _currentChannel || currentIdx != _currentChannelLineIdx) return
+        if (isChannelScreenVisible || isChannelLineScreenVisible || isQuickOpScreenVisible ||
+            isEpgScreenVisible || isVideoPlayerControllerScreenVisible
+        ) return
+
+        pendingAutoSwitchFromIdx = currentIdx
+        pendingAutoSwitchAt = now
+        pendingAutoSwitchToUrl = best.url
+        lastAutoQualitySwitchAt = now
+
+        log.i(
+            "后台优选切换：${channel.name} 线路${currentIdx + 1}（${currentTier}档）→ " +
+                "线路${bestIdx + 1}（${LineQualityCache.effectiveHeight(best)}p，" +
+                "${LineQualityCache.latencyOf(best.url)}ms）"
+        )
+        changeCurrentChannel(channel, bestIdx)
+    }
+
+    /**
+     * 后台优选刚切过去的线路在 2 分钟内失败/卡住：回退到切换前的线路，
+     * 并把候选标记为失败（10 分钟冷却），避免在同一坏线上反复切换。
+     */
+    private fun tryFallbackFromAutoQuality(): Boolean {
+        val from = pendingAutoSwitchFromIdx ?: return false
+        val toUrl = pendingAutoSwitchToUrl ?: return false
+        if (System.currentTimeMillis() - pendingAutoSwitchAt > autoQualityFallbackWindowMs) {
+            pendingAutoSwitchFromIdx = null
+            pendingAutoSwitchToUrl = null
+            return false
+        }
+        if (currentChannelLine.url != toUrl) {
+            pendingAutoSwitchFromIdx = null
+            pendingAutoSwitchToUrl = null
+            return false
+        }
+        pendingAutoSwitchFromIdx = null
+        pendingAutoSwitchToUrl = null
+
+        if (from !in _currentChannel.lineList.indices || from == _currentChannelLineIdx) {
+            return false
+        }
+
+        LineQualityCache.markFailure(currentChannelLine.url)
+        log.w(
+            "后台优选回退：${_currentChannel.name} 线路${_currentChannelLineIdx + 1} → " +
+                "线路${from + 1}（候选进入 10 分钟冷却）"
+        )
+        // 播放器回调栈里直接 prepare 容易重入，挪到下一拍再切
+        val channel = _currentChannel
+        coroutineScope.launch {
+            delay(300L)
+            changeCurrentChannel(channel, from)
+        }
+        return true
     }
 
     fun changeCurrentChannelToPrev() {

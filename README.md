@@ -44,7 +44,7 @@ APK  ┌────────────────────────
 - `NodeProjectInstaller` — 首启解包 `assets/nodejs-project.zip` → `filesDir/node-project`，版本变了自动重解；**数据目录独立**（`filesDir/iptv-data`），升级不丢配置
 - `NodeServerService` — 独立进程 `:node` 的前台服务，退出按 1/2/4/8…60s 指数退避重启，端口探测就绪后更新通知
 - `NodePort` — **端口仲裁**：1905 被占（例如同机还跑着 Docker 版 `akiralereal/iptv`）时自动让位到 1906/1907…
-- `NodeIntegration`（tv 侧）— 自动注入 `内置聚合源（本机）` 的 M3U 与 EPG，仅当用户从未配置过源时切换默认源；首次启动把节目单从外网默认源切到内置 `playback.xml`（一次性标记，之后不覆盖用户选择）
+- `NodeIntegration`（tv 侧）— 自动注入 `内置聚合源` 的 M3U 与 EPG，仅当用户从未配置过源时切换默认源；首次启动把节目单从外网默认源切到内置 `playback.xml`（一次性标记，之后不覆盖用户选择）
 - `NodeRuntime` — 服务进程把状态/端口/启动时间/重启次数落到 `iptv-data/node-runtime.txt`，UI 进程读它，配上「聚合服务状态」页；抓源进度另写 `node-progress.txt`（见下）
 - `NodePlaylistRules` — 只读统计 `my-playlist-config.json` 里各类隐藏规则的条数，用来解释「频道为什么变少了」
 - `MainViewModel.awaitBuiltinSource()` — 首次启动时先等服务起来再拉频道，避免"加载失败"；等待文案跟着抓源进度走

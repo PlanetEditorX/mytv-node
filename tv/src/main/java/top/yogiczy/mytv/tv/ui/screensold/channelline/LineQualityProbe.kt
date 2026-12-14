@@ -1,5 +1,6 @@
 package top.yogiczy.mytv.tv.ui.screensold.channelline
 
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -9,19 +10,22 @@ import top.yogiczy.mytv.core.data.network.TrustAllSSLSocketFactory
 import java.util.concurrent.TimeUnit
 import kotlin.system.measureTimeMillis
 
-/** 线路探测结果：分辨率高度 + 首包延迟 */
+/** 线路探测结果：分辨率高度 + 首包延迟 + 是否成功 */
 data class LineQuality(
     val url: String,
     val latencyMs: Long,
     val height: Int,
+    val ok: Boolean = latencyMs >= 0L,
+    val at: Long = System.currentTimeMillis(),
 )
 
 /**
- * 按需线路探测：只在用户点「自动排序」时对当前频道的线路跑一次。
+ * 线路质量探测。
  *
  * - 拉一次播放列表，测耗时（近似首包延迟）；
  * - 若返回的是 HLS 主列表，解析其中最大的 RESOLUTION 高度作为分辨率；
- * - 拿不到（超时/非 HLS）时 latency = -1、height = 0，排序时排到最后。
+ * - 非主列表（媒体列表）拿不到高度，返回 height=0 但 ok=true；
+ * - 拿不到（超时/HTTP 失败）时 latency=-1、height=0、ok=false。
  *
  * 必须带硬超时：线上不少源会挂起不返回，没有超时会让「自动排序」永远卡在「排序中」。
  */
@@ -61,7 +65,39 @@ object LineQualityProbe {
                 }
             }
         }.isSuccess
-        if (!ok) LineQuality(line.url, -1L, 0) else LineQuality(line.url, latency, height)
+        if (!ok) {
+            LineQuality(line.url, -1L, 0, ok = false)
+        } else {
+            LineQuality(line.url, latency, height, ok = true)
+        }
+    }
+
+    /**
+     * 连续探测多次，全部成功才算稳定。
+     *
+     * 后台优选不能只看一次：线路刚返回一个播放列表不代表能持续出流。
+     * 延迟取多次中的最差值，清晰度取最大值（HLS 主列表可能有多个码率档）。
+     */
+    suspend fun probeStable(
+        line: ChannelLine,
+        attempts: Int = 2,
+        gapMs: Long = 4_000L,
+    ): LineQuality {
+        var maxHeight = 0
+        var worstLatency = -1L
+
+        repeat(attempts.coerceAtLeast(1)) { index ->
+            val result = probe(line)
+            if (!result.ok) {
+                return LineQuality(line.url, -1L, 0, ok = false)
+            }
+            if (result.height > maxHeight) maxHeight = result.height
+            if (result.latencyMs > worstLatency) worstLatency = result.latencyMs
+
+            if (index < attempts - 1 && gapMs > 0) delay(gapMs)
+        }
+
+        return LineQuality(line.url, worstLatency, maxHeight, ok = true)
     }
 
     private fun parseMaxHeight(playlist: String): Int {

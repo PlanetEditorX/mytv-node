@@ -28,6 +28,7 @@ import top.yogiczy.mytv.core.data.utils.ChannelUtil
 import top.yogiczy.mytv.core.util.utils.isIPv6
 import top.yogiczy.mytv.tv.ui.material.Tag
 import top.yogiczy.mytv.tv.ui.material.TagDefaults
+import top.yogiczy.mytv.tv.ui.screensold.channelline.LineQualityCache
 import top.yogiczy.mytv.tv.ui.theme.MyTvTheme
 import top.yogiczy.mytv.tv.ui.utils.focusOnLaunchedSaveable
 import top.yogiczy.mytv.tv.ui.utils.handleKeyEvents
@@ -70,6 +71,17 @@ fun ChannelLineItem(
                     line.sourceName?.takeIf { it.isNotBlank() }?.let { Tag(it) }
 
                     Tag(if (line.url.isIPv6()) "IPv6" else "IPv4")
+
+                    LineQualityCache.get(line.url)
+                        ?.takeIf { it.ok && it.height > 0 }
+                        ?.let { quality ->
+                            Tag(
+                                "${quality.height}p",
+                                colors = TagDefaults.colors(
+                                    containerColor = MaterialTheme.colorScheme.tertiary,
+                                ),
+                            )
+                        }
 
                     if (ChannelUtil.urlSupportPlayback(line.url)) Tag("回放")
 

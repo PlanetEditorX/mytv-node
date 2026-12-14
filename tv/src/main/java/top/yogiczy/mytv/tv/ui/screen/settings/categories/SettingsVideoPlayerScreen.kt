@@ -75,6 +75,20 @@ fun SettingsVideoPlayerScreen(
 
         item {
             SettingsListItem(
+                headlineContent = "后台线路优选",
+                supportingContent = "播放稳定后后台测速；遇到更清晰且稳定的线路自动切换，卡住自动回退",
+                trailingContent = {
+                    Switch(settingsViewModel.iptvLineAutoQuality, null)
+                },
+                onSelect = {
+                    settingsViewModel.iptvLineAutoQuality =
+                        !settingsViewModel.iptvLineAutoQuality
+                },
+            )
+        }
+
+        item {
+            SettingsListItem(
                 headlineContent = "音量均衡",
                 supportingContent = "拉平各台忽大忽小的响度，不用切一个台调一次音量",
                 trailingContent = {

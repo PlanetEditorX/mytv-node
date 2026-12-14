@@ -262,7 +262,7 @@ fun MainContent(
             currentLineProvider = { mainContentState.currentChannelLine },
             onLineSelected = {
                 mainContentState.isChannelLineScreenVisible = false
-                mainContentState.changeCurrentChannel(
+                mainContentState.selectLineManually(
                     mainContentState.currentChannel,
                     mainContentState.currentChannel.lineList.indexOf(it),
                 )

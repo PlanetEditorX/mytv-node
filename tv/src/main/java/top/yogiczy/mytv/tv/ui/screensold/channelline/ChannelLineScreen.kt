@@ -83,6 +83,9 @@ fun ChannelLineScreen(
                             val qualities = lines.map { line ->
                                 async(Dispatchers.IO) { LineQualityProbe.probe(line) }
                             }.awaitAll()
+                            lines.forEachIndexed { index, line ->
+                                LineQualityCache.record(line, qualities[index])
+                            }
                             val ordered = qualities
                                 .sortedWith(
                                     compareByDescending<LineQuality> { it.height }

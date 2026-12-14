@@ -310,6 +310,15 @@ class SettingsViewModel : ViewModel() {
             afterSetWhenCloudSyncAutoPull()
         }
 
+    private var _iptvLineAutoQuality by mutableStateOf(true)
+    var iptvLineAutoQuality: Boolean
+        get() = _iptvLineAutoQuality
+        set(value) {
+            _iptvLineAutoQuality = value
+            Configs.iptvLineAutoQuality = value
+            afterSetWhenCloudSyncAutoPull()
+        }
+
     private var _iptvChannelNoSelectEnable by mutableStateOf(false)
     var iptvChannelNoSelectEnable: Boolean
         get() = _iptvChannelNoSelectEnable
@@ -910,6 +919,7 @@ class SettingsViewModel : ViewModel() {
         _iptvChannelLinePlayableHostList = Configs.iptvChannelLinePlayableHostList
         _iptvChannelLinePlayableUrlList = Configs.iptvChannelLinePlayableUrlList
         _iptvChannelChangeFlip = Configs.iptvChannelChangeFlip
+        _iptvLineAutoQuality = Configs.iptvLineAutoQuality
         _iptvChannelNoSelectEnable = Configs.iptvChannelNoSelectEnable
         _iptvChannelChangeListLoop = Configs.iptvChannelChangeListLoop
         _epgEnable = Configs.epgEnable

@@ -211,10 +211,18 @@ private fun VodGrid(
     }
 
     Column(modifier = Modifier.fillMaxSize().padding(top = 8.dp)) {
-        Text(
-            text = type.label,
-            style = MaterialTheme.typography.headlineMedium,
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = type.label,
+                style = MaterialTheme.typography.headlineMedium,
+            )
+            Spacer(Modifier.width(12.dp))
+            Text(
+                text = "豆瓣热度",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
+            )
+        }
         Spacer(Modifier.height(12.dp))
 
         when {

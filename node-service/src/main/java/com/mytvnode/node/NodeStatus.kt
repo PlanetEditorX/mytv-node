@@ -45,8 +45,8 @@ object NodeStatus {
         port = value
     }
 
-    const val SOURCE_NAME = "内置聚合源（本机）"
-    const val EPG_NAME = "内置节目单（本机）"
+    const val SOURCE_NAME = "内置聚合源"
+    const val EPG_NAME = "内置节目单"
 
     private const val PREF = "node_service"
     private const val KEY_ENABLED = "enabled"
