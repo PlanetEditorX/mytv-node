@@ -72,16 +72,17 @@ fun ChannelLineItem(
 
                     Tag(if (line.url.isIPv6()) "IPv6" else "IPv4")
 
-                    LineQualityCache.get(line.url)
-                        ?.takeIf { it.ok && it.height > 0 }
-                        ?.let { quality ->
+                    LineQualityCache.get(line.url)?.let {
+                        val height = LineQualityCache.effectiveHeight(line)
+                        if (height > 0) {
                             Tag(
-                                "${quality.height}p",
+                                "${height}p",
                                 colors = TagDefaults.colors(
                                     containerColor = MaterialTheme.colorScheme.tertiary,
                                 ),
                             )
                         }
+                    }
 
                     if (ChannelUtil.urlSupportPlayback(line.url)) Tag("回放")
 
