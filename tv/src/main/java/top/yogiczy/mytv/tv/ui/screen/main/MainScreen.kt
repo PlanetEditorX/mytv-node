@@ -23,6 +23,7 @@ import top.yogiczy.mytv.core.data.entities.channel.ChannelGroupList
 import top.yogiczy.mytv.core.data.entities.channel.ChannelGroupList.Companion.chanelGroup
 import top.yogiczy.mytv.core.data.entities.channel.ChannelList
 import top.yogiczy.mytv.core.data.entities.epg.EpgList
+import top.yogiczy.mytv.core.data.entities.vod.VodType
 import top.yogiczy.mytv.core.data.utils.Globals
 import top.yogiczy.mytv.tv.BuildConfig
 import top.yogiczy.mytv.tv.ui.material.Snackbar
@@ -259,6 +260,20 @@ fun MainScreen(
                         navController.navigateSingleTop(
                             Screens.VodDetail.withArgs(it.id, it.type.name)
                         )
+                    },
+                    historyProvider = { settingsViewModel.vodPlayHistory },
+                    onHistorySelected = { history ->
+                        val doubanId = history.key.substringAfter(":", "").ifBlank {
+                            history.key
+                        }
+                        if (doubanId.isNotBlank()) {
+                            navController.navigateSingleTop(
+                                Screens.VodDetail.withArgs(
+                                    doubanId,
+                                    history.type.ifBlank { VodType.TV.name },
+                                )
+                            )
+                        }
                     },
                     onBackPressed = {
                         if (settingsViewModel.appStartupScreen == Screens.Home.name) {

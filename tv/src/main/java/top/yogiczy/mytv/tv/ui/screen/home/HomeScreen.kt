@@ -15,9 +15,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -41,10 +43,13 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import coil.compose.AsyncImage
 import top.yogiczy.mytv.core.data.entities.vod.VodItem
+import top.yogiczy.mytv.core.data.entities.vod.VodPlayHistory
+import top.yogiczy.mytv.core.data.entities.vod.VodPlayHistoryList
 import top.yogiczy.mytv.core.data.entities.vod.VodType
 import top.yogiczy.mytv.core.data.repositories.vod.DoubanRepository
 import top.yogiczy.mytv.tv.ui.material.CircularProgressIndicator
 import top.yogiczy.mytv.tv.ui.screen.components.AppScreen
+import top.yogiczy.mytv.tv.ui.utils.Configs
 import top.yogiczy.mytv.tv.ui.utils.handleKeyEvents
 
 private enum class HomeTab(val label: String) {
@@ -61,6 +66,8 @@ fun HomeScreen(
     onOpenLive: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
     onMediaSelected: (VodItem) -> Unit = {},
+    historyProvider: () -> VodPlayHistoryList = { Configs.vodPlayHistory },
+    onHistorySelected: (VodPlayHistory) -> Unit = {},
     onBackPressed: () -> Unit = {},
 ) {
     // 进详情再返回时要回到原来的 Tab；普通 remember 在 NavHost 重建后会被重置成直播
@@ -113,9 +120,26 @@ fun HomeScreen(
                         onSelect = onOpenSettings,
                     )
 
-                    HomeTab.TV -> VodGrid(type = VodType.TV, onMediaSelected = onMediaSelected)
-                    HomeTab.MOVIE -> VodGrid(type = VodType.MOVIE, onMediaSelected = onMediaSelected)
-                    HomeTab.ANIME -> VodGrid(type = VodType.ANIME, onMediaSelected = onMediaSelected)
+                    HomeTab.TV -> VodGrid(
+                        type = VodType.TV,
+                        onMediaSelected = onMediaSelected,
+                        historyProvider = historyProvider,
+                        onHistorySelected = onHistorySelected,
+                    )
+
+                    HomeTab.MOVIE -> VodGrid(
+                        type = VodType.MOVIE,
+                        onMediaSelected = onMediaSelected,
+                        historyProvider = historyProvider,
+                        onHistorySelected = onHistorySelected,
+                    )
+
+                    HomeTab.ANIME -> VodGrid(
+                        type = VodType.ANIME,
+                        onMediaSelected = onMediaSelected,
+                        historyProvider = historyProvider,
+                        onHistorySelected = onHistorySelected,
+                    )
                 }
             }
         }
@@ -195,6 +219,8 @@ private fun HomeEntryPanel(
 private fun VodGrid(
     type: VodType,
     onMediaSelected: (VodItem) -> Unit,
+    historyProvider: () -> VodPlayHistoryList,
+    onHistorySelected: (VodPlayHistory) -> Unit,
 ) {
     var items by remember(type) { mutableStateOf<List<VodItem>>(emptyList()) }
     var loading by remember(type) { mutableStateOf(true) }
@@ -210,6 +236,10 @@ private fun VodGrid(
         loading = false
     }
 
+    val history = historyProvider()
+        .filter { it.type == type.name && it.url.isNotBlank() }
+        .take(8)
+
     Column(modifier = Modifier.fillMaxSize().padding(top = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -224,6 +254,24 @@ private fun VodGrid(
             )
         }
         Spacer(Modifier.height(12.dp))
+
+        if (!loading && error == null && history.isNotEmpty()) {
+            Text(
+                text = "继续观看",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
+            )
+            Spacer(Modifier.height(8.dp))
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.height(150.dp),
+            ) {
+                items(history, key = { it.key }) { entry ->
+                    VodHistoryCard(entry = entry, onClick = { onHistorySelected(entry) })
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+        }
 
         when {
             loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -316,5 +364,56 @@ private fun VodPosterCard(
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
             )
         }
+    }
+}
+
+@Composable
+private fun VodHistoryCard(
+    entry: VodPlayHistory,
+    onClick: () -> Unit,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val progress = if (entry.durationMs > 0L) {
+        (entry.positionMs * 100 / entry.durationMs).coerceIn(0L, 100L)
+    } else {
+        0L
+    }
+
+    Column(
+        modifier = Modifier
+            .width(100.dp)
+            .onFocusChanged { focused = it.isFocused }
+            .focusable()
+            .handleKeyEvents(onSelect = onClick),
+    ) {
+        AsyncImage(
+            model = entry.poster,
+            contentDescription = entry.title,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(2f / 3f)
+                .clip(RoundedCornerShape(8.dp))
+                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                .border(
+                    width = if (focused) 3.dp else 1.dp,
+                    color = if (focused) MaterialTheme.colorScheme.primary else Color.Transparent,
+                    shape = RoundedCornerShape(8.dp),
+                ),
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = entry.title,
+            style = MaterialTheme.typography.bodySmall,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = "${entry.episodeName.ifBlank { "第${entry.episodeIndex + 1}集" }} · ${progress}%",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.primary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
