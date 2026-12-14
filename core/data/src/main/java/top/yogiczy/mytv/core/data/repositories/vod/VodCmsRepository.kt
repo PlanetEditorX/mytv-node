@@ -186,9 +186,9 @@ object VodPlaybackResolver {
     private const val MIN_SCORE = 55
     private const val CACHE_TTL_MS = 10 * 60 * 1000L
 
-    private data class CachedResult(val result: VodPlayResult, val at: Long)
+    private data class CachedResults(val results: List<VodPlayResult>, val at: Long)
 
-    private val cache = java.util.concurrent.ConcurrentHashMap<String, CachedResult>()
+    private val cache = java.util.concurrent.ConcurrentHashMap<String, CachedResults>()
 
     /** 切换/删除点播源后调用：旧匹配结果指向的采集站可能已经不可用 */
     fun clearCache() {
@@ -198,46 +198,59 @@ object VodPlaybackResolver {
     private data class SiteWithSource(
         val sourceName: String,
         val site: TvBoxVodRepository.Site,
+        val sourceRank: Int,
     )
 
+    /** 单源入口：保留给只关心「能播就行」的调用方 */
     suspend fun resolve(
         sources: List<top.yogiczy.mytv.core.data.entities.vod.VodSource>,
         title: String,
         year: String,
         onStage: (String) -> Unit = {},
-    ): VodPlayResult? {
-        if (sources.isEmpty() || title.isBlank()) return null
+    ): VodPlayResult? = resolveAll(sources, title, year, onStage).firstOrNull()
+
+    /**
+     * 多源打分：返回按匹配度排序的候选列表（最多 5 个），供详情页「换源」与播放失败兜底。
+     *
+     * 分数 = 标题精确度 + 年份 + 直链线路比例 + 线路数量 + 源顺序；
+     * 站点响应差异很大，先到的高分结果会额外等 3 秒收集其它站点，再按分数排序。
+     */
+    suspend fun resolveAll(
+        sources: List<top.yogiczy.mytv.core.data.entities.vod.VodSource>,
+        title: String,
+        year: String,
+        onStage: (String) -> Unit = {},
+    ): List<VodPlayResult> {
+        if (sources.isEmpty() || title.isBlank()) return emptyList()
 
         val cacheKey = "$title|$year"
         cache[cacheKey]?.let { cached ->
             if (System.currentTimeMillis() - cached.at < CACHE_TTL_MS) {
-                log.i("命中点播匹配缓存：$title")
-                return cached.result
+                log.i("命中点播匹配缓存：$title（${cached.results.size} 个候选）")
+                return cached.results
             }
             cache.remove(cacheKey)
         }
 
         val sites = mutableListOf<SiteWithSource>()
-        sources.forEach { source ->
+        sources.forEachIndexed { sourceIndex, source ->
             onStage("读取点播源：${source.name}")
             val loaded = runCatching { TvBoxVodRepository.loadSites(source) }
                 .getOrDefault(emptyList())
             loaded.filter { it.searchable }.forEach {
-                sites += SiteWithSource(source.name, it)
+                sites += SiteWithSource(source.name, it, sourceIndex)
             }
         }
 
         val candidates = sites.take(MAX_SITES)
         if (candidates.isEmpty()) {
             log.e("没有可搜索的采集站")
-            return null
+            return emptyList()
         }
 
         onStage("搜索 ${candidates.size} 个采集站…")
 
-        // 全部并发：哪个站先返回完全匹配就用哪个，慢站直接丢弃。
-        // 采集站响应差异很大（有的 1s，有的直接超时），串行会白白等很久。
-        return coroutineScope {
+        val ranked = coroutineScope {
             val tasks = candidates.map { candidate ->
                 async {
                     runCatching {
@@ -249,32 +262,53 @@ object VodPlaybackResolver {
             }
 
             val deadline = System.currentTimeMillis() + TOTAL_TIMEOUT_MS
-            var best: Scored? = null
+            val collected = mutableListOf<Scored>()
+            val consumed = BooleanArray(tasks.size)
+            var perfectAt: Long? = null
 
             while (true) {
-                tasks.forEach { task ->
-                    if (!task.isCompleted) return@forEach
-                    val scored = runCatching { task.getCompleted() }.getOrNull()
-                    if (scored != null && (best == null || scored.score > best!!.score)) {
-                        best = scored
-                    }
+                tasks.forEachIndexed { index, task ->
+                    if (consumed[index] || !task.isCompleted) return@forEachIndexed
+                    consumed[index] = true
+                    runCatching { task.getCompleted() }.getOrNull()?.let { collected += it }
                 }
 
-                if (best != null && best!!.score >= 95) break
-                if (tasks.all { it.isCompleted }) break
+                if (collected.any { it.score >= 100 }) {
+                    if (perfectAt == null) perfectAt = System.currentTimeMillis()
+                    if (System.currentTimeMillis() - perfectAt > 3_000L) break
+                }
+                if (consumed.all { it }) break
                 if (System.currentTimeMillis() >= deadline) break
 
                 delay(200)
             }
 
             tasks.forEach { it.cancel() }
-            best?.takeIf { it.score >= MIN_SCORE }?.result?.also {
-                cache[cacheKey] = CachedResult(it, System.currentTimeMillis())
-            }
+
+            collected
+                .filter { it.score >= MIN_SCORE }
+                .sortedWith(
+                    compareByDescending<Scored> { it.score }
+                        .thenByDescending { it.directRatio }
+                        .thenBy { it.sourceRank }
+                )
+                .distinctBy { "${it.result.siteName}|${it.result.vodId}" }
+                .take(5)
+                .map { it.result }
         }
+
+        if (ranked.isNotEmpty()) {
+            cache[cacheKey] = CachedResults(ranked, System.currentTimeMillis())
+        }
+        return ranked
     }
 
-    private data class Scored(val score: Int, val result: VodPlayResult)
+    private data class Scored(
+        val score: Int,
+        val directRatio: Int,
+        val sourceRank: Int,
+        val result: VodPlayResult,
+    )
 
     private suspend fun trySite(
         candidate: SiteWithSource,
@@ -297,8 +331,17 @@ object VodPlaybackResolver {
         val lines = item.lines.filter { it.episodes.isNotEmpty() }
         if (lines.isEmpty()) return null
 
+        // 直链比例：全是 m3u8/mp4 的源优先，分享页线路（需要网页解析）排后面
+        val episodes = lines.flatMap { it.episodes }
+        val directCount = episodes.count {
+            it.url.contains(".m3u8", ignoreCase = true) || it.url.contains(".mp4", ignoreCase = true)
+        }
+        val directRatio = if (episodes.isEmpty()) 0 else directCount * 100 / episodes.size
+
         return Scored(
             score = best.second,
+            directRatio = directRatio,
+            sourceRank = candidate.sourceRank,
             result = VodPlayResult(
                 sourceName = candidate.sourceName,
                 siteName = candidate.site.name,

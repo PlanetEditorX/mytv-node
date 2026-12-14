@@ -15,7 +15,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -53,17 +54,37 @@ fun VodPlayerScreen(
     modifier: Modifier = Modifier,
     onBackPressed: () -> Unit = {},
 ) {
-    val request = remember { VodPlaySession.request }
+    val initial = remember { VodPlaySession.request }
     val playerState = rememberVideoPlayerState()
     val focusRequester = remember { FocusRequester() }
 
-    var resumed by remember { mutableStateOf(false) }
-    val skipResume = remember(request) {
-        request == null || request.startPositionMs < 10_000L
+    // 第一条 + 详情页预先算好的同集替代线路/片源；播放失败时自动往后换
+    val requests = remember(initial) {
+        if (initial == null) {
+            emptyList()
+        } else {
+            listOf(initial) + initial.alternates.map { alt ->
+                initial.copy(
+                    url = alt.url,
+                    sourceName = alt.sourceName,
+                    siteName = alt.siteName,
+                    lineName = alt.lineName,
+                    episodeName = alt.episodeName,
+                    episodeIndex = alt.episodeIndex,
+                )
+            }
+        }
     }
+    var requestIndex by remember { mutableIntStateOf(0) }
+    val active = requests.getOrNull(requestIndex)
+
+    var resumedIndex by remember { mutableIntStateOf(-1) }
+    var switchSeekMs by remember { mutableLongStateOf(0L) }
 
     fun saveProgress() {
-        val req = request ?: return
+        // 必须从最新的 requestIndex 取，不能闭包捕获首次组合时的 active：
+        // 自动换源后周期性保存否则会一直写回第一条线路。
+        val req = requests.getOrNull(requestIndex) ?: return
         val position = playerState.currentPosition
         if (position <= 0L && playerState.duration <= 0L) return
 
@@ -87,30 +108,53 @@ fun VodPlayerScreen(
         )
     }
 
+    fun switchToNextAlternate(): Boolean {
+        if (requestIndex + 1 >= requests.size) return false
+        val resumeFrom = requests.getOrNull(requestIndex)?.startPositionMs ?: 0L
+        switchSeekMs = maxOf(playerState.currentPosition, resumeFrom)
+        requestIndex += 1
+        return true
+    }
+
     BackHandler {
         saveProgress()
         onBackPressed()
     }
 
-    LaunchedEffect(request) {
-        val req = request ?: return@LaunchedEffect
+    // 播放失败/卡住：先试当前片源的其它线路，再试其它采集站
+    LaunchedEffect(Unit) {
+        playerState.onError { switchToNextAlternate() }
+        playerState.onInterrupt { switchToNextAlternate() }
+    }
+
+    LaunchedEffect(active?.url) {
+        val req = active ?: return@LaunchedEffect
         playerState.prepare(ChannelLine(url = req.url))
         playerState.play()
     }
 
-    // 起播完成后跳到上次进度；只跳一次
-    LaunchedEffect(playerState.currentPosition, playerState.duration) {
-        val req = request ?: return@LaunchedEffect
-        if (resumed || skipResume) return@LaunchedEffect
+    // 起播完成后跳到指定进度；每条替代线路只跳一次
+    LaunchedEffect(playerState.currentPosition, playerState.duration, requestIndex) {
+        val req = active ?: return@LaunchedEffect
+        if (resumedIndex == requestIndex) return@LaunchedEffect
         if (playerState.duration <= 0L) return@LaunchedEffect
-        if (req.startPositionMs >= playerState.duration - 5_000L) return@LaunchedEffect
 
-        playerState.seekTo(req.startPositionMs)
-        resumed = true
+        val target = if (requestIndex == 0) req.startPositionMs else switchSeekMs
+        if (target < 10_000L) {
+            resumedIndex = requestIndex
+            return@LaunchedEffect
+        }
+        if (target >= playerState.duration - 5_000L) {
+            resumedIndex = requestIndex
+            return@LaunchedEffect
+        }
+
+        playerState.seekTo(target)
+        resumedIndex = requestIndex
     }
 
-    LaunchedEffect(request) {
-        if (request == null) return@LaunchedEffect
+    LaunchedEffect(active?.url) {
+        if (active == null) return@LaunchedEffect
         while (true) {
             delay(5_000)
             if (playerState.isPlaying) saveProgress()
@@ -123,12 +167,13 @@ fun VodPlayerScreen(
 
     LaunchedEffect(Unit) { focusRequester.requestFocus() }
 
-    if (request == null) {
+    if (active == null) {
         Box(modifier = modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
             Text("播放信息已失效，请返回重新选择剧集")
         }
         return
     }
+    val req = active
 
     Box(
         modifier = modifier
@@ -180,7 +225,7 @@ fun VodPlayerScreen(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = "正在加载 ${request.title}…",
+                        text = "正在加载 ${req.title}…",
                         style = MaterialTheme.typography.titleMedium,
                         color = Color.White.copy(alpha = 0.85f),
                     )
@@ -199,14 +244,17 @@ fun VodPlayerScreen(
                 color = Color(0xFF7FD1FF),
             )
             Text(
-                text = request.title,
+                text = req.title,
                 style = MaterialTheme.typography.titleLarge,
                 color = Color.White,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = listOf(request.episodeName, request.lineName)
+                text = (
+                    listOf(req.episodeName, req.lineName) +
+                        if (requests.size > 1) listOf("源 ${requestIndex + 1}/${requests.size}") else emptyList()
+                    )
                     .filter { it.isNotBlank() }
                     .joinToString(" · "),
                 style = MaterialTheme.typography.bodyMedium,
@@ -229,7 +277,10 @@ fun VodPlayerScreen(
                 ) {
                     Text("播放失败：$error", color = Color(0xFFFF8A80))
                     Spacer(Modifier.height(10.dp))
-                    Text("按返回键重新选线路/剧集", color = Color.White.copy(alpha = 0.7f))
+                    Text(
+                        "已尝试 ${requestIndex + 1}/${requests.size} 条线路，按返回键重新选片源",
+                        color = Color.White.copy(alpha = 0.7f),
+                    )
                 }
             }
         }

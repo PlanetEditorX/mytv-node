@@ -55,7 +55,7 @@ import top.yogiczy.mytv.tv.ui.utils.handleKeyEvents
 private sealed interface VodSourceState {
     data object NoSource : VodSourceState
     data class Loading(val stage: String) : VodSourceState
-    data class Ready(val result: VodPlayResult) : VodSourceState
+    data class Ready(val results: List<VodPlayResult>) : VodSourceState
     data class NotFound(val message: String) : VodSourceState
 }
 
@@ -101,15 +101,15 @@ fun VodDetailScreen(
         }
 
         val result = runCatching {
-            VodPlaybackResolver.resolve(
+            VodPlaybackResolver.resolveAll(
                 sources = sources,
                 title = item.title,
                 year = item.year,
                 onStage = { stage -> sourceState = VodSourceState.Loading(stage) },
             )
-        }.getOrNull()
+        }.getOrDefault(emptyList())
 
-        sourceState = if (result == null) {
+        sourceState = if (result.isEmpty()) {
             VodSourceState.NotFound("当前点播源里没有找到「${item.title}」")
         } else {
             VodSourceState.Ready(result)
@@ -230,12 +230,29 @@ private fun VodDetailContent(
             Spacer(Modifier.height(18.dp))
 
             if (history != null && history.url.isNotBlank()) {
+                val continueRequest = {
+                    val results = (sourceState as? VodSourceState.Ready)?.results.orEmpty()
+                    val index = results.indexOfFirst {
+                        it.siteName == history.siteName && it.sourceName == history.sourceName
+                    }.let { if (it >= 0) it else 0 }
+                    val alternates = if (results.isEmpty()) {
+                        emptyList()
+                    } else {
+                        VodPlaySession.alternatesFor(
+                            results = results,
+                            selectedIndex = index,
+                            currentUrl = history.url,
+                            episodeIndex = history.episodeIndex,
+                            episodeName = history.episodeName,
+                        )
+                    }
+                    VodPlaySession.fromHistory(history).copy(alternates = alternates)
+                }
+
                 Button(
-                    onClick = {
-                        onPlay(VodPlaySession.fromHistory(history))
-                    },
+                    onClick = { onPlay(continueRequest()) },
                     modifier = Modifier.handleKeyEvents(
-                        onSelect = { onPlay(VodPlaySession.fromHistory(history)) },
+                        onSelect = { onPlay(continueRequest()) },
                     ),
                 ) {
                     Text(
@@ -266,7 +283,7 @@ private fun VodDetailContent(
                 is VodSourceState.NotFound -> VodSourceHint("没有匹配到片源", sourceState.message)
 
                 is VodSourceState.Ready -> VodEpisodes(
-                    result = sourceState.result,
+                    results = sourceState.results,
                     historyKey = historyKey,
                     typeKey = typeKey,
                     title = item.title,
@@ -301,7 +318,7 @@ private fun VodSourceHint(title: String, message: String) {
 
 @Composable
 private fun VodEpisodes(
-    result: VodPlayResult,
+    results: List<VodPlayResult>,
     historyKey: String,
     typeKey: String,
     title: String,
@@ -309,19 +326,39 @@ private fun VodEpisodes(
     history: top.yogiczy.mytv.core.data.entities.vod.VodPlayHistory?,
     onPlay: (VodPlayRequest) -> Unit,
 ) {
+    var sourceIndex by remember(results) { mutableIntStateOf(0) }
+    val result = results.getOrNull(sourceIndex) ?: results.firstOrNull() ?: return
+
     var lineIndex by remember(result) {
         mutableIntStateOf(result.lines.indexOfFirst { it.name == history?.lineName }.coerceAtLeast(0))
     }
-    val line = result.lines.getOrNull(lineIndex) ?: return
+    val line = result.lines.getOrNull(lineIndex) ?: result.lines.firstOrNull() ?: return
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            text = "片源：${result.siteName} · ${result.sourceName}",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.primary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = "片源 ${sourceIndex + 1}/${results.size}：${result.siteName} · ${result.sourceName}",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+
+            if (results.size > 1) {
+                Button(
+                    onClick = { sourceIndex = (sourceIndex + 1) % results.size },
+                    modifier = Modifier.handleKeyEvents(
+                        onSelect = { sourceIndex = (sourceIndex + 1) % results.size },
+                    ),
+                ) {
+                    Text("换源")
+                }
+            }
+        }
 
         if (result.lines.size > 1) {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -378,6 +415,13 @@ private fun VodEpisodes(
                                 lineName = line.name,
                                 episode = episode,
                                 startPositionMs = start,
+                                alternates = VodPlaySession.alternatesFor(
+                                    results = results,
+                                    selectedIndex = sourceIndex,
+                                    currentUrl = episode.url,
+                                    episodeIndex = episode.index,
+                                    episodeName = episode.name,
+                                ),
                             )
                         )
                     },

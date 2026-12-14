@@ -9,6 +9,15 @@ import top.yogiczy.mytv.core.data.entities.vod.VodPlayResult
  * 导航参数只带片名/集数会很脆弱，这里用进程内单例传递完整信息；
  * 页面重建（进程被杀）时 request 为空，播放页会提示返回重选。
  */
+data class VodAlternate(
+    val url: String,
+    val sourceName: String,
+    val siteName: String,
+    val lineName: String,
+    val episodeName: String,
+    val episodeIndex: Int,
+)
+
 data class VodPlayRequest(
     val historyKey: String,
     val vodId: String,
@@ -22,6 +31,7 @@ data class VodPlayRequest(
     val episodeIndex: Int,
     val url: String,
     val startPositionMs: Long = 0L,
+    val alternates: List<VodAlternate> = emptyList(),
 )
 
 object VodPlaySession {
@@ -37,6 +47,7 @@ object VodPlaySession {
         lineName: String,
         episode: VodEpisode,
         startPositionMs: Long,
+        alternates: List<VodAlternate> = emptyList(),
     ) = VodPlayRequest(
         historyKey = historyKey,
         vodId = vodId,
@@ -50,7 +61,62 @@ object VodPlaySession {
         episodeIndex = episode.index,
         url = episode.url,
         startPositionMs = startPositionMs,
+        alternates = alternates,
     )
+
+    /**
+     * 同一集的可替换线路：当前片源内其它线路 + 其它采集站候选。
+     *
+     * 播放失败时按这个顺序自动换源/换线，不需要回详情页重新搜索。
+     */
+    fun alternatesFor(
+        results: List<VodPlayResult>,
+        selectedIndex: Int,
+        currentUrl: String,
+        episodeIndex: Int,
+        episodeName: String,
+    ): List<VodAlternate> {
+        val out = mutableListOf<VodAlternate>()
+
+        fun add(lineName: String, sourceName: String, siteName: String, episode: VodEpisode) {
+            if (episode.url == currentUrl) return
+            if (out.any { it.url == episode.url }) return
+            out += VodAlternate(
+                url = episode.url,
+                sourceName = sourceName,
+                siteName = siteName,
+                lineName = lineName,
+                episodeName = episode.name,
+                episodeIndex = episode.index,
+            )
+        }
+
+        // 先试当前片源的其它线路（同名集优先，没有就按序号）
+        results.getOrNull(selectedIndex)?.let { current ->
+            current.lines.forEach { line ->
+                val episode = line.episodes.firstOrNull { it.index == episodeIndex }
+                    ?: line.episodes.firstOrNull { it.name == episodeName }
+                    ?: line.episodes.getOrNull(episodeIndex)
+                if (episode != null) {
+                    add(line.name, current.sourceName, current.siteName, episode)
+                }
+            }
+        }
+
+        // 再试其它采集站的第一条线路
+        results.forEachIndexed { index, result ->
+            if (index == selectedIndex) return@forEachIndexed
+            val line = result.lines.firstOrNull { it.episodes.isNotEmpty() } ?: return@forEachIndexed
+            val episode = line.episodes.firstOrNull { it.index == episodeIndex }
+                ?: line.episodes.getOrNull(episodeIndex)
+                ?: line.episodes.firstOrNull()
+            if (episode != null) {
+                add(line.name, result.sourceName, result.siteName, episode)
+            }
+        }
+
+        return out.take(10)
+    }
 
     /** 从历史记录直接续播（不再重新匹配，URL 失效时由播放页提示返回） */
     fun fromHistory(history: top.yogiczy.mytv.core.data.entities.vod.VodPlayHistory) =
