@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -20,6 +21,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -36,9 +39,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Button
 import androidx.tv.material3.ButtonDefaults
+import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import coil.compose.AsyncImage
+import coil.compose.SubcomposeAsyncImage
+import top.yogiczy.mytv.core.data.entities.vod.BUILTIN_VOD_CMS_SOURCES
 import top.yogiczy.mytv.core.data.entities.vod.VodDetail
 import top.yogiczy.mytv.core.data.entities.vod.VodEpisode
 import top.yogiczy.mytv.core.data.entities.vod.VodPlayResult
@@ -89,11 +95,12 @@ fun VodDetailScreen(
         val item = detail?.item ?: return@LaunchedEffect
         sourceState = VodSourceState.Loading("准备中…")
 
-        val sources: List<VodSource> = if (Configs.vodSourceList.isNotEmpty()) {
+        val userSources: List<VodSource> = if (Configs.vodSourceList.isNotEmpty()) {
             Configs.vodSourceList
         } else {
             listOfNotNull(Configs.vodSourceCurrent.takeIf { it.url.isNotBlank() })
         }
+        val sources = (BUILTIN_VOD_CMS_SOURCES + userSources).distinctBy { it.key }
 
         if (sources.isEmpty()) {
             sourceState = VodSourceState.NoSource
@@ -163,7 +170,7 @@ private fun VodDetailContent(
             .padding(top = 8.dp, end = 24.dp),
         horizontalArrangement = Arrangement.spacedBy(28.dp),
     ) {
-        AsyncImage(
+        SubcomposeAsyncImage(
             model = item.poster,
             contentDescription = item.title,
             contentScale = ContentScale.Crop,
@@ -172,6 +179,21 @@ private fun VodDetailContent(
                 .aspectRatio(2f / 3f)
                 .clip(RoundedCornerShape(12.dp))
                 .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)),
+            loading = {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator()
+                }
+            },
+            error = {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Outlined.Movie,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f),
+                        modifier = Modifier.size(64.dp),
+                    )
+                }
+            },
         )
 
         Column(

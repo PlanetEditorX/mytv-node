@@ -436,6 +436,15 @@ class SettingsViewModel : ViewModel() {
             afterSetWhenCloudSyncAutoPull()
         }
 
+    private var _uiShowRecentWatching by mutableStateOf(true)
+    var uiShowRecentWatching: Boolean
+        get() = _uiShowRecentWatching
+        set(value) {
+            _uiShowRecentWatching = value
+            Configs.uiShowRecentWatching = value
+            afterSetWhenCloudSyncAutoPull()
+        }
+
     private var _uiUseClassicPanelScreen by mutableStateOf(Configs.uiUseClassicPanelScreen)
     var uiUseClassicPanelScreen: Boolean
         get() = _uiUseClassicPanelScreen
@@ -942,6 +951,7 @@ class SettingsViewModel : ViewModel() {
         _uiShowEpgProgrammePermanentProgress = Configs.uiShowEpgProgrammePermanentProgress
         _uiShowChannelLogo = Configs.uiShowChannelLogo
         _uiShowChannelPreview = Configs.uiShowChannelPreview
+        _uiShowRecentWatching = Configs.uiShowRecentWatching
         _uiUseClassicPanelScreen = Configs.uiUseClassicPanelScreen
         _uiDensityScaleRatio = Configs.uiDensityScaleRatio
         _uiFontScaleRatio = Configs.uiFontScaleRatio

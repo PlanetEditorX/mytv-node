@@ -87,8 +87,23 @@ fun SettingsUiScreen(
             )
         }
 
-        item {
-            val useClassicPanelScreen = settingsViewModel.uiUseClassicPanelScreen
+    item {
+        val showRecent = settingsViewModel.uiShowRecentWatching
+
+        SettingsListItem(
+            headlineContent = "主界面最近观看",
+            supportingContent = "关闭后主界面不再显示最近观看与播放进度",
+            trailingContent = {
+                Switch(showRecent, null)
+            },
+            onSelect = {
+                settingsViewModel.uiShowRecentWatching = !showRecent
+            },
+        )
+    }
+
+    item {
+        val useClassicPanelScreen = settingsViewModel.uiUseClassicPanelScreen
 
             SettingsListItem(
                 headlineContent = "经典选台界面",

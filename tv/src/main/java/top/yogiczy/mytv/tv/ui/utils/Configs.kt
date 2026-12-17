@@ -248,6 +248,9 @@ object Configs {
         /** 显示频道预览 */
         UI_SHOW_CHANNEL_PREVIEW,
 
+        /** 主界面显示最近观看 */
+        UI_SHOW_RECENT_WATCHING,
+
         /** 使用经典选台界面 */
         UI_USE_CLASSIC_PANEL_SCREEN,
 
@@ -935,6 +938,11 @@ object Configs {
     var uiShowChannelPreview: Boolean
         get() = SP.getBoolean(KEY.UI_SHOW_CHANNEL_PREVIEW.name, false)
         set(value) = SP.putBoolean(KEY.UI_SHOW_CHANNEL_PREVIEW.name, value)
+
+    /** 主界面是否显示「最近观看」 */
+    var uiShowRecentWatching: Boolean
+        get() = SP.getBoolean(KEY.UI_SHOW_RECENT_WATCHING.name, true)
+        set(value) = SP.putBoolean(KEY.UI_SHOW_RECENT_WATCHING.name, value)
 
     /** 使用经典选台界面（默认开：三段式的组/台/节目单一眼看全，比默认列表好用） */
     var uiUseClassicPanelScreen: Boolean

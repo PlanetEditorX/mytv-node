@@ -43,6 +43,17 @@ object TvBoxVodRepository {
         source: VodSource,
         cacheTime: Long = DEFAULT_CACHE_TIME,
     ): List<Site> = withContext(Dispatchers.IO) {
+        if (source.directApi.isNotBlank()) {
+            return@withContext listOf(
+                Site(
+                    name = "内置采集",
+                    api = source.directApi,
+                    searchable = true,
+                    ua = source.userAgent ?: DEFAULT_UA,
+                ),
+            )
+        }
+
         val raw = fetchRaw(source, cacheTime)
         if (raw.isBlank()) return@withContext emptyList()
 

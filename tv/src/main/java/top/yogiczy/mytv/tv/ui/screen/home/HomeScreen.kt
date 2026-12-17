@@ -16,12 +16,23 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.Animation
+import androidx.compose.material.icons.outlined.DateRange
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.LiveTv
+import androidx.compose.material.icons.outlined.Movie
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Tv
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -34,11 +45,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Button
+import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import coil.compose.AsyncImage
@@ -67,17 +80,17 @@ private const val PROGRESS_MAX = 100f
 
 private enum class HomeNav(
     val label: String,
-    val symbol: String,
+    val icon: ImageVector,
 ) {
-    LIVE("直播", "▶"),
-    TV("电视剧", "▤"),
-    MOVIE("电影", "▣"),
-    ANIME("番剧", "✦"),
-    CHANNELS("全部频道", "▦"),
-    FAVORITES("收藏", "♥"),
-    EPG("节目单", "TV"),
-    SEARCH("搜索", "⌕"),
-    SETTINGS("设置", "⚙"),
+    LIVE("直播", Icons.Outlined.LiveTv),
+    TV("电视剧", Icons.Outlined.Tv),
+    MOVIE("电影", Icons.Outlined.Movie),
+    ANIME("番剧", Icons.Outlined.Animation),
+    CHANNELS("全部频道", Icons.Outlined.Apps),
+    FAVORITES("收藏", Icons.Outlined.FavoriteBorder),
+    EPG("节目单", Icons.Outlined.DateRange),
+    SEARCH("搜索", Icons.Outlined.Search),
+    SETTINGS("设置", Icons.Outlined.Settings),
 }
 
 /**
@@ -149,7 +162,10 @@ fun HomeScreen(
                     modifier = Modifier.weight(NAV_WEIGHT).height(280.dp),
                 )
             }
-            if (recentChannels.isNotEmpty() || recentVod.isNotEmpty()) {
+            if (
+                Configs.uiShowRecentWatching &&
+                (recentChannels.isNotEmpty() || recentVod.isNotEmpty())
+            ) {
                 RecentRow(
                     channels = recentChannels,
                     vod = recentVod,
@@ -334,20 +350,25 @@ private fun NavTile(
                 .focusable()
                 .handleKeyEvents(onSelect = onSelect)
                 .clickable(onClick = onSelect)
-                .padding(horizontal = 14.dp, vertical = 8.dp),
+                .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(
-            nav.symbol,
-            style = MaterialTheme.typography.headlineSmall,
-            color = MaterialTheme.colorScheme.onSurface,
+        Icon(
+            imageVector = nav.icon,
+            contentDescription = nav.label,
+            tint = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.size(28.dp),
         )
         Spacer(Modifier.height(4.dp))
         Text(
             nav.label,
-            style = MaterialTheme.typography.titleSmall,
+            style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Visible,
+            modifier = Modifier.padding(bottom = 1.dp),
         )
     }
 }

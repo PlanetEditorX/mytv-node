@@ -18,8 +18,10 @@ data class VodSource(
     val isLocal: Boolean = false,
     /** 拉配置与请求 CMS 时使用的 UA */
     val userAgent: String? = null,
+    /** 直接指定苹果 CMS 采集接口（不经过 TVBox 配置解析），如 https://x/api.php/provide/vod/ */
+    val directApi: String = "",
 ) {
-    val key: String get() = "$isLocal::$url"
+    val key: String get() = if (directApi.isNotBlank()) "direct::$directApi" else "$isLocal::$url"
 }
 
 @Serializable
@@ -31,6 +33,25 @@ data class VodSourceList(
         val EMPTY = VodSourceList()
     }
 }
+
+/**
+ * 内置 CMS 采集源（参考 PandaTv 的 play-sources.json，按优先级排序）。
+ *
+ * 这些接口直接返回苹果 CMS 的 `list`/`vod_play_url`，与 TVBox 配置里的 0/1 型
+ * 采集站完全同构；内置一份可以保证用户没导 TVBox 配置、或配置里的站全挂时
+ * 仍能搜索到可播线路。
+ */
+val BUILTIN_VOD_CMS_SOURCES: List<VodSource> = listOf(
+    VodSource(name = "量子资源", directApi = "https://cj.lzcaiji.com/api.php/provide/vod/"),
+    VodSource(name = "魔都资源", directApi = "https://www.mdzyapi.com/api.php/provide/vod/"),
+    VodSource(name = "非凡资源", directApi = "https://api.ffzyapi.com/api.php/provide/vod/"),
+    VodSource(name = "U酷资源", directApi = "https://api.ukuapi88.com/api.php/provide/vod/"),
+    VodSource(name = "红牛资源", directApi = "https://www.hongniuzy2.com/api.php/provide/vod/"),
+    VodSource(name = "爱坤资源", directApi = "https://ikunzyapi.com/api.php/provide/vod/"),
+    VodSource(name = "光速资源", directApi = "https://api.guangsuapi.com/api.php/provide/vod/"),
+    VodSource(name = "无尽资源", directApi = "https://api.wujinapi.com/api.php/provide/vod/"),
+    VodSource(name = "360资源", directApi = "https://360zy.com/api.php/provide/vod/"),
+)
 
 /** 一条播放线路（对应 CMS 的 vod_play_from 一项） */
 data class VodPlayLine(

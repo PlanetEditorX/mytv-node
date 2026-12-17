@@ -181,6 +181,7 @@ object VodPlaybackResolver {
     private val log = Logger.create("VodPlaybackResolver")
 
     private const val MAX_SITES = 24
+    private const val SOURCE_CONFIG_TIMEOUT_MS = 8_000L
     private const val SITE_TIMEOUT_MS = 12_000L
     private const val TOTAL_TIMEOUT_MS = 20_000L
     private const val MIN_SCORE = 55
@@ -235,8 +236,11 @@ object VodPlaybackResolver {
         val sites = mutableListOf<SiteWithSource>()
         sources.forEachIndexed { sourceIndex, source ->
             onStage("读取点播源：${source.name}")
-            val loaded = runCatching { TvBoxVodRepository.loadSites(source) }
-                .getOrDefault(emptyList())
+            val loaded = runCatching {
+                withTimeoutOrNull(SOURCE_CONFIG_TIMEOUT_MS) {
+                    TvBoxVodRepository.loadSites(source)
+                }
+            }.getOrNull().orEmpty()
             loaded.filter { it.searchable }.forEach {
                 sites += SiteWithSource(source.name, it, sourceIndex)
             }
