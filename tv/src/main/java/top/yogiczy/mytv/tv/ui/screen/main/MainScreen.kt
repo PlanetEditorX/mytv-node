@@ -244,7 +244,13 @@ fun MainScreen(
                     mainUiState = uiState,
                     toDashboardScreen = {
                         navController.navigateUp()
-                        navController.navigateSingleTop(settingsViewModel.appStartupScreen)
+                        val start = settingsViewModel.appStartupScreen
+                        val route = when (start) {
+                            Screens.Live.name -> Screens.Live()
+                            "TV", "MOVIE", "ANIME" -> Screens.VodList.withArgs(start)
+                            else -> Screens.Home()
+                        }
+                        navController.navigateSingleTop(route)
                         checkUpdate()
                     },
                     toSettingsScreen = { navController.navigateSingleTop(Screens.Settings()) },
@@ -260,6 +266,7 @@ fun MainScreen(
                     onOpenSearch = { navController.navigateSingleTop(Screens.Search()) },
                     onOpenEpg = { navController.navigateSingleTop(Screens.Live()) },
                     onOpenSettings = { navController.navigateSingleTop(Screens.Settings()) },
+                    onOpenVod = { navController.navigateSingleTop(Screens.VodList.withArgs(it.name)) },
                     epgListProvider = epgListProvider,
                     recentChannelsProvider = {
                         settingsViewModel.iptvChannelFavoriteList
@@ -297,6 +304,19 @@ fun MainScreen(
                             navController.navigateUp()
                         }
                     },
+                )
+            }
+
+            composable(
+                route = Screens.VodList(),
+                arguments = listOf(navArgument("type") { type = NavType.StringType }),
+            ) { entry ->
+                top.yogiczy.mytv.tv.ui.screen.vod.VodListScreen(
+                    typeKey = entry.arguments?.getString("type").orEmpty(),
+                    onMediaSelected = { item ->
+                        navController.navigateSingleTop(Screens.VodDetail.withArgs(item.id, item.type.name))
+                    },
+                    onBackPressed = { navController.navigateUp() },
                 )
             }
 
@@ -343,6 +363,9 @@ fun MainScreen(
                         favoriteChannelListProvider = favoriteChannelListProvider,
                         epgListProvider = epgListProvider,
                         onChannelFavoriteToggle = { onChannelFavoriteToggle(it) },
+                        toHomeScreen = {
+                            navController.navigateSingleTop(Screens.Home())
+                        },
                         toSettingsScreen = {
                             if (it != null) {
                                 navController.navigateSingleTop(Screens.Settings.withArgs(it))

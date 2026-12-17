@@ -232,6 +232,9 @@ object Configs {
         /** 是否已把默认节目单迁移到内置聚合节目单（一次性，迁移后不再覆盖用户选择） */
         EPG_BUILTIN_MIGRATED,
 
+        /** 节目单时区告警展示模式：OFF / ALWAYS / DEBUG */
+        EPG_TIMEZONE_WARNING_MODE,
+
         /** ==================== 界面 ==================== */
         /** 显示节目进度 */
         UI_SHOW_EPG_PROGRAMME_PROGRESS,
@@ -455,7 +458,7 @@ object Configs {
      */
     var appStartupScreen: String
         get() = SP.getString(KEY.APP_STARTUP_SCREEN.name, Screens.Home.name).takeIf {
-            it == Screens.Live.name || it == Screens.Home.name
+            it in STARTUP_SCREENS
         } ?: Screens.Home.name
         set(value) = SP.putString(KEY.APP_STARTUP_SCREEN.name, value)
 
@@ -859,6 +862,12 @@ object Configs {
     var epgEnable: Boolean
         get() = SP.getBoolean(KEY.EPG_ENABLE.name, true)
         set(value) = SP.putBoolean(KEY.EPG_ENABLE.name, value)
+
+    /** 节目单时区告警展示模式：OFF / ALWAYS / DEBUG（默认不打扰） */
+    var epgTimezoneWarningMode: String
+        get() = SP.getString(KEY.EPG_TIMEZONE_WARNING_MODE.name, "OFF")
+            .takeIf { it in EPG_TIMEZONE_WARNING_MODES } ?: "OFF"
+        set(value) = SP.putString(KEY.EPG_TIMEZONE_WARNING_MODE.name, value)
 
     /** 当前节目单来源 */
     var epgSourceCurrent: EpgSource
@@ -1797,3 +1806,5 @@ object Configs {
         )
     }
 }
+private val STARTUP_SCREENS = setOf(Screens.Home.name, Screens.Live.name, "TV", "MOVIE", "ANIME")
+private val EPG_TIMEZONE_WARNING_MODES = setOf("OFF", "ALWAYS", "DEBUG")

@@ -44,10 +44,17 @@ object DoubanRepository : Loggable("DoubanRepository") {
         } ?: throw IllegalStateException("豆瓣空响应")
     }
 
-    suspend fun recommend(type: VodType, start: Int = 0, count: Int = 30): List<VodItem> {
+    suspend fun recommend(
+        type: VodType,
+        start: Int = 0,
+        count: Int = 30,
+        tag: String = "",
+        sort: String = "recommend",
+    ): List<VodItem> {
         val kind = if (type == VodType.MOVIE) "movie" else "tv"
-        val tag = if (type == VodType.ANIME) "&tags=${URLEncoder.encode("动画", "UTF-8")}" else ""
-        val url = "$BASE/$kind/recommend?start=$start&count=$count&sort=recommend$tag"
+        val effectiveTag = tag.ifBlank { if (type == VodType.ANIME) "动画" else "" }
+        val tagQuery = if (effectiveTag.isNotBlank()) "&tags=${URLEncoder.encode(effectiveTag, "UTF-8")}" else ""
+        val url = "$BASE/$kind/recommend?start=$start&count=$count&sort=$sort$tagQuery"
         return parseItems(get(url)["items"] as? JsonArray, type)
     }
 

@@ -49,6 +49,7 @@ fun QuickOpBtnList(
     onShowVideoTracks: () -> Unit = {},
     onShowAudioTracks: () -> Unit = {},
     onShowSubtitleTracks: () -> Unit = {},
+    onShowHome: () -> Unit = {},
     onShowMoreSettings: () -> Unit = {},
     onClearCache: () -> Unit = {},
     onUserAction: () -> Unit = {},
@@ -159,6 +160,14 @@ fun QuickOpBtnList(
                 title = "清除缓存",
                 imageVector = Icons.Outlined.ClearAll,
                 onSelect = onClearCache,
+            )
+        }
+
+        item {
+            QuickOpBtn(
+                title = "主界面",
+                imageVector = Icons.Outlined.Book,
+                onSelect = onShowHome,
             )
         }
 

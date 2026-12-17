@@ -82,18 +82,16 @@ fun SettingsAppScreen(
         }
 
         item {
-            val isHome = settingsViewModel.appStartupScreen == Screens.Home.name
+            val options = listOf("主界面" to Screens.Home.name, "直播" to Screens.Live.name, "电视剧" to "TV", "电影" to "MOVIE", "番剧" to "ANIME")
+            val current = settingsViewModel.appStartupScreen
+            val currentLabel = options.firstOrNull { it.second == current }?.first ?: "主界面"
             SettingsListItem(
                 headlineContent = "启动页",
-                supportingContent = if (isHome) {
-                    "打开应用先进入影视主页，可随时切到直播"
-                } else {
-                    "打开应用直接进直播，可随时切到影视主页"
-                },
-                trailingContent = if (isHome) "影视" else "直播",
+                supportingContent = "打开应用直接进入所选页面；可选主界面 / 直播 / 电视剧 / 电影 / 番剧",
+                trailingContent = currentLabel,
                 onSelect = {
-                    settingsViewModel.appStartupScreen =
-                        if (isHome) Screens.Live.name else Screens.Home.name
+                    val index = options.indexOfFirst { it.second == current }.coerceAtLeast(0)
+                    settingsViewModel.appStartupScreen = options[(index + 1) % options.size].second
                 },
             )
         }

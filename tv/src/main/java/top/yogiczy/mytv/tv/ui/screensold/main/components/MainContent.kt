@@ -67,6 +67,7 @@ fun MainContent(
     settingsViewModel: SettingsViewModel = settingsVM,
     onChannelFavoriteToggle: (Channel) -> Unit = {},
     toSettingsScreen: (SettingsSubCategories?) -> Unit = {},
+    toHomeScreen: () -> Unit = {},
     onBackPressed: () -> Unit = {},
 ) {
     val coroutineScope = rememberCoroutineScope()
@@ -475,10 +476,14 @@ fun MainContent(
                 mainContentState.isQuickOpScreenVisible = false
                 mainContentState.isSubtitleTracksScreenVisible = true
             },
-            toSettingsScreen = {
-                mainContentState.isQuickOpScreenVisible = false
-                toSettingsScreen(it)
-            },
+        toHomeScreen = {
+            mainContentState.isQuickOpScreenVisible = false
+            toHomeScreen()
+        },
+        toSettingsScreen = {
+            mainContentState.isQuickOpScreenVisible = false
+            toSettingsScreen(it)
+        },
             onClearCache = {
                 settingsViewModel.iptvChannelLinePlayableHostList = emptySet()
                 settingsViewModel.iptvChannelLinePlayableUrlList = emptySet()

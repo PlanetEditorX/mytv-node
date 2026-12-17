@@ -6,6 +6,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.tv.material3.Switch
 import androidx.tv.material3.Text
+import top.yogiczy.mytv.tv.ai.EpgHealth
 import top.yogiczy.mytv.tv.ui.screen.settings.SettingsViewModel
 import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsCategoryScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsListItem
@@ -66,6 +67,33 @@ fun SettingsEpgScreen(
                 supportingContent = "时间不到${epgRefreshTimeThreshold}:00节目单将不会刷新",
                 onSelect = toEpgRefreshTimeThresholdScreen,
                 link = true,
+            )
+        }
+
+        item {
+            val mode = settingsViewModel.epgTimezoneWarningMode
+            val label = when (mode) {
+                "ALWAYS" -> "始终显示"
+                "DEBUG" -> "仅调试"
+                else -> "关闭"
+            }
+            val warning = EpgHealth.warningText
+
+            SettingsListItem(
+                headlineContent = "时区告警",
+                trailingContent = { Text(label) },
+                supportingContent = if (warning != null) {
+                    "当前：$warning（按遥控器确认切换模式）"
+                } else {
+                    "源时区与设备不一致时在直播页提示，默认不显示"
+                },
+                onSelect = {
+                    settingsViewModel.epgTimezoneWarningMode = when (mode) {
+                        "OFF" -> "DEBUG"
+                        "DEBUG" -> "ALWAYS"
+                        else -> "OFF"
+                    }
+                },
             )
         }
     }

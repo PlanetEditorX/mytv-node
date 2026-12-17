@@ -70,6 +70,9 @@ private enum class HomeNav(
     val symbol: String,
 ) {
     LIVE("直播", "▶"),
+    TV("电视剧", "▤"),
+    MOVIE("电影", "▣"),
+    ANIME("番剧", "✦"),
     CHANNELS("全部频道", "▦"),
     FAVORITES("收藏", "♥"),
     EPG("节目单", "TV"),
@@ -90,6 +93,7 @@ fun HomeScreen(
     onOpenSearch: () -> Unit = {},
     onOpenEpg: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
+    onOpenVod: (VodType) -> Unit = {},
     onMediaSelected: (VodItem) -> Unit = {},
     historyProvider: () -> VodPlayHistoryList = { Configs.vodPlayHistory },
     epgListProvider: () -> EpgList = { EpgList() },
@@ -117,7 +121,7 @@ fun HomeScreen(
                 .background(MaterialTheme.colorScheme.background),
     ) {
         Column(
-            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 40.dp, vertical = 28.dp),
+            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 48.dp, end = 48.dp, top = 44.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             HomeTopBar(now = now)
@@ -137,6 +141,9 @@ fun HomeScreen(
                             HomeNav.EPG -> onOpenEpg()
                             HomeNav.SEARCH -> onOpenSearch()
                             HomeNav.SETTINGS -> onOpenSettings()
+                            HomeNav.TV -> onOpenVod(VodType.TV)
+                            HomeNav.MOVIE -> onOpenVod(VodType.MOVIE)
+                            HomeNav.ANIME -> onOpenVod(VodType.ANIME)
                         }
                     },
                     modifier = Modifier.weight(NAV_WEIGHT).height(280.dp),
@@ -151,9 +158,6 @@ fun HomeScreen(
                     onHistorySelected = onHistorySelected,
                 )
             }
-            VodShelves(
-                onMediaSelected = onMediaSelected,
-            )
         }
     }
 }
@@ -214,9 +218,19 @@ private fun HomeHero(
     modifier: Modifier = Modifier,
 ) {
     val recent = channel?.let { epg.recentProgramme(it) }
+    var focused by remember { mutableStateOf(false) }
     Box(
         modifier =
             modifier
+                .onFocusChanged { focused = it.isFocused }
+                .focusable()
+                .handleKeyEvents(onSelect = onOpenLive)
+                .clickable(onClick = onOpenLive)
+                .border(
+                    if (focused) 3.dp else 1.dp,
+                    if (focused) MaterialTheme.colorScheme.primary else Color.Transparent,
+                    RoundedCornerShape(28.dp),
+                )
                 .clip(RoundedCornerShape(28.dp))
                 .background(
                     Brush.linearGradient(
@@ -320,13 +334,21 @@ private fun NavTile(
                 .focusable()
                 .handleKeyEvents(onSelect = onSelect)
                 .clickable(onClick = onSelect)
-                .padding(16.dp),
+                .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(nav.symbol, style = MaterialTheme.typography.headlineMedium)
-        Spacer(Modifier.height(8.dp))
-        Text(nav.label, style = MaterialTheme.typography.titleSmall)
+        Text(
+            nav.symbol,
+            style = MaterialTheme.typography.headlineSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            nav.label,
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
     }
 }
 

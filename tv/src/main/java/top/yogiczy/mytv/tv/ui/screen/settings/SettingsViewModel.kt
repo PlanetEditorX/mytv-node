@@ -346,6 +346,15 @@ class SettingsViewModel : ViewModel() {
             afterSetWhenCloudSyncAutoPull()
         }
 
+    private var _epgTimezoneWarningMode by mutableStateOf("OFF")
+    var epgTimezoneWarningMode: String
+        get() = _epgTimezoneWarningMode
+        set(value) {
+            _epgTimezoneWarningMode = value
+            Configs.epgTimezoneWarningMode = value
+            afterSetWhenCloudSyncAutoPull()
+        }
+
     private var _epgSourceCurrent by mutableStateOf(EpgSource())
     var epgSourceCurrent: EpgSource
         get() = _epgSourceCurrent
@@ -923,6 +932,7 @@ class SettingsViewModel : ViewModel() {
         _iptvChannelNoSelectEnable = Configs.iptvChannelNoSelectEnable
         _iptvChannelChangeListLoop = Configs.iptvChannelChangeListLoop
         _epgEnable = Configs.epgEnable
+        _epgTimezoneWarningMode = Configs.epgTimezoneWarningMode
         _epgSourceCurrent = Configs.epgSourceCurrent
         _epgSourceList = Configs.epgSourceList
         _epgRefreshTimeThreshold = Configs.epgRefreshTimeThreshold

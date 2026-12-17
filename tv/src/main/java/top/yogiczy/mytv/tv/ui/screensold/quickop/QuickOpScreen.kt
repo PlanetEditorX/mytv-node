@@ -24,6 +24,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.LocalTextStyle
 import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Text
 import top.yogiczy.mytv.core.data.entities.channel.Channel
 import top.yogiczy.mytv.core.data.entities.channel.ChannelList
 import top.yogiczy.mytv.core.data.entities.epg.EpgList
@@ -42,7 +43,9 @@ import top.yogiczy.mytv.tv.ui.screensold.videoplayer.VideoPlayerDisplayMode
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.VideoPlayer
 import top.yogiczy.mytv.tv.ui.theme.MyTvTheme
 import top.yogiczy.mytv.tv.ui.tooling.PreviewWithLayoutGrids
+import top.yogiczy.mytv.tv.ui.utils.Configs
 import top.yogiczy.mytv.tv.ui.utils.backHandler
+import top.yogiczy.mytv.tv.ai.EpgHealth
 
 @Composable
 fun QuickOpScreen(
@@ -63,6 +66,7 @@ fun QuickOpScreen(
     onShowAudioTracks: () -> Unit = {},
     onShowSubtitleTracks: () -> Unit = {},
     onClearCache: () -> Unit = {},
+    toHomeScreen: () -> Unit = {},
     toSettingsScreen: (SettingsSubCategories?) -> Unit = {},
     onClose: () -> Unit = {},
 ) {
@@ -97,6 +101,7 @@ fun QuickOpScreen(
             onShowVideoTracks = onShowVideoTracks,
             onShowAudioTracks = onShowAudioTracks,
             onShowSubtitleTracks = onShowSubtitleTracks,
+            onShowHome = toHomeScreen,
             onShowMoreSettings = { toSettingsScreen(null) },
             onClearCache = onClearCache,
             onUserAction = { screenAutoCloseState.active() },
@@ -164,6 +169,7 @@ private fun QuickOpScreenBottom(
     onShowVideoTracks: () -> Unit = {},
     onShowAudioTracks: () -> Unit = {},
     onShowSubtitleTracks: () -> Unit = {},
+    onShowHome: () -> Unit = {},
     onShowMoreSettings: () -> Unit = {},
     onClearCache: () -> Unit = {},
     onUserAction: () -> Unit = {},
@@ -201,6 +207,24 @@ private fun QuickOpScreenBottom(
                 playerMetadataProvider = videoPlayerMetadataProvider,
             )
 
+            val epgWarning = EpgHealth.warningText
+            val epgWarningMode = Configs.epgTimezoneWarningMode
+            if (
+                epgWarning != null &&
+                (epgWarningMode == "ALWAYS" ||
+                    (epgWarningMode == "DEBUG" && Configs.debugDeveloperMode))
+            ) {
+                Text(
+                    text = epgWarning,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color(0xFFFFC107),
+                    modifier = Modifier.padding(
+                        start = childPadding.start,
+                        end = childPadding.end,
+                    ),
+                )
+            }
+
             QuickOpBtnList(
                 channelProvider = currentChannelProvider,
                 channelLineIdxProvider = currentChannelLineIdxProvider,
@@ -210,6 +234,7 @@ private fun QuickOpScreenBottom(
                 onShowChannelLine = onShowChannelLine,
                 onShowVideoPlayerController = onShowVideoPlayerController,
                 onShowVideoPlayerDisplayMode = onShowVideoPlayerDisplayMode,
+                onShowHome = onShowHome,
                 onShowMoreSettings = onShowMoreSettings,
                 onShowVideoTracks = onShowVideoTracks,
                 onShowAudioTracks = onShowAudioTracks,

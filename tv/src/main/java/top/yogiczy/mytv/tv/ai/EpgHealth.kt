@@ -9,6 +9,10 @@ object EpgHealth {
     @Volatile
     private var warning: String? = null
 
+    /** 供设置页/直播页展示的时区告警文本（无告警为 null） */
+    val warningText: String?
+        get() = warning
+
     @Volatile
     private var statusJson: String = "[]"
 
