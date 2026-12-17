@@ -24,6 +24,11 @@ import kotlinx.coroutines.withContext
 import top.yogiczy.mytv.tv.ui.material.Snackbar
 import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsCategoryScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsListItem
+import top.yogiczy.mytv.tv.ai.Diagnostics
+import top.yogiczy.mytv.tv.ai.NodeProjectUpdater
+import top.yogiczy.mytv.core.data.utils.SP
+import org.json.JSONObject
+import java.io.File
 import top.yogiczy.mytv.tv.ui.theme.MyTvTheme
 import java.net.InetSocketAddress
 import java.net.NetworkInterface
@@ -145,6 +150,62 @@ fun SettingsNodeServiceScreen(
                 supportingContent = "同机已有服务占用 1905 时会自动换端口",
                 trailingContent = { Text("$port") },
                 onSelect = { refresh() },
+            )
+        }
+
+        item {
+            val updateUrl = SP.getString("NODE_UPDATE_URL", "")
+            val hasUrl = updateUrl.isNotBlank()
+            SettingsListItem(
+                headlineContent = "项目热更新",
+                supportingContent =
+                    if (hasUrl) {
+                        "已配置：$updateUrl（可带 NODE_UPDATE_SHA256 校验）"
+                    } else {
+                        "未配置热更地址；可写入共享键 NODE_UPDATE_URL / NODE_UPDATE_SHA256"
+                    },
+                trailingContent = { Text(if (hasUrl) "更新" else "未配置") },
+                onSelect = {
+                    if (!hasUrl) {
+                        Snackbar.show("未配置 NODE_UPDATE_URL")
+                    } else {
+                        val args = JSONObject().put("url", updateUrl)
+                        SP.getString("NODE_UPDATE_SHA256", "").takeIf { it.isNotBlank() }?.let {
+                            args.put("sha256", it)
+                        }
+                        coroutineScope.launch(Dispatchers.IO) {
+                            val result = NodeProjectUpdater.update(context, args)
+                            withContext(Dispatchers.Main) {
+                                Snackbar.show(
+                                    if (result.optBoolean("ok")) {
+                                        "聚合服务已热更，等待重启完成"
+                                    } else {
+                                        "热更失败：${result.optString("error")}"
+                                    },
+                                )
+                            }
+                            refresh()
+                        }
+                    }
+                },
+                link = true,
+            )
+        }
+
+        item {
+            SettingsListItem(
+                headlineContent = "导出诊断包",
+                supportingContent = "状态/事件/EPG 健康度/聚合服务运行信息 zip",
+                onSelect = {
+                    coroutineScope.launch(Dispatchers.IO) {
+                        val bytes = Diagnostics.build()
+                        val file = File(context.getExternalFilesDir(null), "mytv-diagnostics.zip")
+                        file.writeBytes(bytes)
+                        withContext(Dispatchers.Main) {
+                            Snackbar.show("诊断包已导出：${file.absolutePath}")
+                        }
+                    }
+                },
             )
         }
 
