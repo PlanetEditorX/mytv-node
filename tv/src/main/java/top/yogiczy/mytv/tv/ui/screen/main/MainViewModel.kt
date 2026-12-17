@@ -33,7 +33,9 @@ import top.yogiczy.mytv.core.data.entities.epgsource.EpgSource
 import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSource
 import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSourceList
 import top.yogiczy.mytv.core.data.network.HttpException
+import top.yogiczy.mytv.core.data.repositories.epg.EpgAggregator
 import top.yogiczy.mytv.core.data.repositories.epg.EpgRepository
+import top.yogiczy.mytv.tv.ai.EpgHealth
 import top.yogiczy.mytv.core.data.repositories.iptv.IptvRepository
 import top.yogiczy.mytv.core.data.utils.AggregateChannelProcessor
 import top.yogiczy.mytv.core.data.utils.ChannelAlias
@@ -464,7 +466,13 @@ class MainViewModel : ViewModel() {
                         }
                     } ?: Configs.epgSourceCurrent
 
-                emit(EpgRepository(epgSource).getEpgList(allowRefresh = !beforeThreshold))
+                val sources =
+                    (listOf(epgSource) + Configs.epgSourceList)
+                        .filter { it.url.isNotBlank() }
+                        .distinctBy { it.url }
+                val result = EpgAggregator.load(sources, allowRefresh = !beforeThreshold)
+                EpgHealth.update(result)
+                emit(result.epgList)
             }
                 .retryWhen { e, attempt ->
                     if (attempt >= Constants.NETWORK_RETRY_COUNT) return@retryWhen false

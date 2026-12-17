@@ -53,3 +53,17 @@
 - `error` / `interrupt` 事件计入 `failures`；自动换线计入 `lineSwitches`；播放就绪计入 `recoveries`。
 - `GET /v1/events?sinceSeq=0&limit=100` 返回最近事件环（最多 200 条）：
   `{seq, events:[{seq,ts,type,channel,line,message}]}`。
+
+## EPG 多源健康度
+
+`/v1/state.epgHealth`：
+
+```json
+{"warning":"EPG 源时区 +09:00 与设备 +08:00 不一致，节目时间可能偏移",
+ "okCount":2,"failedCount":0,
+ "sources":[{"name":"...","url":"...","ok":true,"channels":1,"programmes":1,"offsetMinutes":540,"error":null}]}
+```
+
+- 加载 `Configs.epgSourceList`（当前源优先），并行拉取；单源失败只记 `failedCount`，成功源继续合并。
+- 合并规则：同频道按开始时间去重（高优先级源优先），重叠节目丢弃后出现条目。
+- `offsetMinutes` 从源 XML 缓存头部识别；与设备时区不一致时给出 `warning`。
