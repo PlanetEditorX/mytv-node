@@ -2,6 +2,7 @@ package top.yogiczy.mytv.core.data.repositories.vod
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -234,17 +235,22 @@ object VodPlaybackResolver {
         }
 
         val sites = mutableListOf<SiteWithSource>()
-        sources.forEachIndexed { sourceIndex, source ->
-            onStage("读取点播源：${source.name}")
-            val loaded = runCatching {
-                withTimeoutOrNull(SOURCE_CONFIG_TIMEOUT_MS) {
-                    TvBoxVodRepository.loadSites(source)
+        onStage("读取 ${sources.size} 个点播源…")
+        val loadedBySource = coroutineScope {
+            sources.mapIndexed { sourceIndex, source ->
+                async {
+                    val loaded = runCatching {
+                        withTimeoutOrNull(SOURCE_CONFIG_TIMEOUT_MS) {
+                            TvBoxVodRepository.loadSites(source)
+                        }
+                    }.getOrNull().orEmpty()
+                    loaded.filter { it.searchable }.map {
+                        SiteWithSource(source.name, it, sourceIndex)
+                    }
                 }
-            }.getOrNull().orEmpty()
-            loaded.filter { it.searchable }.forEach {
-                sites += SiteWithSource(source.name, it, sourceIndex)
-            }
+            }.awaitAll()
         }
+        loadedBySource.forEach { sites += it }
 
         val candidates = sites.take(MAX_SITES)
         if (candidates.isEmpty()) {
