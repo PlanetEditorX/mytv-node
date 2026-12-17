@@ -75,3 +75,13 @@
 - `POST /v1/actions {"action":"nodeUpdate","args":{"url":"...zip","sha256":"..."}}`：
   下载项目源码 zip（不含 `node_modules`），校验 sha256 后覆盖 `filesDir/node-project`，
   保留 `node_modules`，重启 `:node`；返回 `{"ok":true,"updated":true}`。
+
+## 冒烟回归
+
+```bash
+# 设备需在前台直播页；token 见 files/access-token.txt
+MYTVNODE_BASE=http://192.168.1.11:10481 MYTVNODE_TOKEN=<token> node tools/ai-smoke/run.mjs
+```
+
+覆盖 9 项：state、ui-tree、events、EPG 健康度、supervisor 指标、pause/resume、换台、
+诊断包下载、nodeUpdate 参数校验。真机最近一次：9/9 通过。
