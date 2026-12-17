@@ -67,3 +67,11 @@
 - 加载 `Configs.epgSourceList`（当前源优先），并行拉取；单源失败只记 `failedCount`，成功源继续合并。
 - 合并规则：同频道按开始时间去重（高优先级源优先），重叠节目丢弃后出现条目。
 - `offsetMinutes` 从源 XML 缓存头部识别；与设备时区不一致时给出 `warning`。
+
+## 诊断包与聚合服务热更新
+
+- `GET /v1/diagnostics/bundle`：下载 zip（`meta.json` / `state.json` / `ui-tree.json` /
+  `events.json` / `epg-health.json` / `node-runtime.txt`），响应头含 `X-Digest-Sha256`。
+- `POST /v1/actions {"action":"nodeUpdate","args":{"url":"...zip","sha256":"..."}}`：
+  下载项目源码 zip（不含 `node_modules`），校验 sha256 后覆盖 `filesDir/node-project`，
+  保留 `node_modules`，重启 `:node`；返回 `{"ok":true,"updated":true}`。

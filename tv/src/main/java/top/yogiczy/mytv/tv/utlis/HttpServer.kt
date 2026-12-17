@@ -153,13 +153,33 @@ object HttpServer : Loggable("HttpServer") {
                     }
                 }
 
+                server.getGuarded("/v1/diagnostics/bundle") { _, response ->
+                    val bytes = top.yogiczy.mytv.tv.ai.Diagnostics.build()
+                    val digest =
+                        java.security.MessageDigest
+                            .getInstance("SHA-256")
+                            .digest(bytes)
+                            .joinToString("") { "%02x".format(it) }
+                    response.setContentType("application/zip")
+                    response.headers.set(
+                        "Content-Disposition",
+                        "attachment; filename=\"mytv-node-diagnostics.zip\"",
+                    )
+                    response.headers.set("X-Digest-Sha256", digest)
+                    response.sendStream(java.io.ByteArrayInputStream(bytes), bytes.size.toLong())
+                }
+
                 server.postGuarded("/v1/actions") { request, response ->
                     val responseObject = wrapResponse(response)
                     runCatching {
                         val body = request.getBody<JSONObjectBody>().get()
                         val action = body.optString("action")
                         val args = body.optJSONObject("args") ?: JSONObject()
-                        top.yogiczy.mytv.tv.ai.AiBridge.action(action, args)
+                        if (action == "nodeUpdate") {
+                            top.yogiczy.mytv.tv.ai.NodeProjectUpdater.update(context, args).toString()
+                        } else {
+                            top.yogiczy.mytv.tv.ai.AiBridge.action(action, args)
+                        }
                     }.onSuccess { json ->
                         responseObject.setContentType("application/json; charset=utf-8")
                         responseObject.send(json)
