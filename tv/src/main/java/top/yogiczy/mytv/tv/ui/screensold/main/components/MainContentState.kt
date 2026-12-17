@@ -32,6 +32,7 @@ import top.yogiczy.mytv.core.data.utils.ChannelLineOrdering
 import top.yogiczy.mytv.core.data.utils.ChannelUtil
 import top.yogiczy.mytv.core.data.utils.Loggable
 import top.yogiczy.mytv.core.util.utils.urlHost
+import top.yogiczy.mytv.tv.ai.LiveMetrics
 import top.yogiczy.mytv.tv.ui.material.Snackbar
 import top.yogiczy.mytv.tv.ui.material.SnackbarType
 import top.yogiczy.mytv.tv.ui.screen.settings.SettingsViewModel
@@ -231,11 +232,13 @@ class MainContentState(
             settingsViewModel.iptvChannelLinePlayableUrlList += currentChannelLine.url
             settingsViewModel.iptvChannelLinePlayableHostList += currentChannelLine.url.urlHost()
             restartQualityJob()
+            LiveMetrics.record("ready", currentChannel.name, currentChannelLine.url, "播放就绪")
         }
 
         videoPlayerState.onError {
             settingsViewModel.iptvChannelLinePlayableUrlList -= currentChannelLine.url
             settingsViewModel.iptvChannelLinePlayableHostList -= currentChannelLine.url.urlHost()
+            LiveMetrics.record("error", currentChannel.name, currentChannelLine.url, "播放错误")
 
             // 刚被后台优选切过来的线路失败：优先回退到切换前的线路，避免在坏线上来回试。
             if (tryFallbackFromAutoQuality()) return@onError
@@ -246,6 +249,7 @@ class MainContentState(
         }
 
         videoPlayerState.onInterrupt {
+            LiveMetrics.record("interrupt", currentChannel.name, currentChannelLine.url, "画面中断")
             // 画面卡住：同样换源重试，而不是原地重载同一个失效地址。
             if (tryFallbackFromAutoQuality()) return@onInterrupt
             scheduleAutoSwitchLine()
@@ -256,6 +260,42 @@ class MainContentState(
                 _isTempChannelScreenVisible = true
             } else {
                 scheduleHideTempChannelScreen()
+            }
+        }
+
+        // 看门狗：播放中 position 长时间不走（>=8s）即视为卡死，记录并触发换线。
+        coroutineScope.launch {
+            var lastPosition = -1L
+            var lastChangeAt = System.currentTimeMillis()
+            var triggered = false
+            while (isActive) {
+                delay(WATCHDOG_TICK_MS)
+                val now = System.currentTimeMillis()
+                val position = videoPlayerState.currentPosition
+                if (!videoPlayerState.isPlaying) {
+                    lastPosition = position
+                    lastChangeAt = now
+                    triggered = false
+                    continue
+                }
+                if (position != lastPosition) {
+                    lastPosition = position
+                    lastChangeAt = now
+                    triggered = false
+                    continue
+                }
+                val stalledMs = now - lastChangeAt
+                if (!triggered && stalledMs >= WATCHDOG_STALL_MS) {
+                    triggered = true
+                    LiveMetrics.noteStall(stalledMs)
+                    LiveMetrics.record(
+                        "watchdog",
+                        currentChannel.name,
+                        currentChannelLine.url,
+                        "position 停滞 ${stalledMs}ms",
+                    )
+                    scheduleAutoSwitchLine()
+                }
             }
         }
     }
@@ -453,6 +493,12 @@ class MainContentState(
         if (autoSwitchJob?.isActive == true) return
 
         retryStreak += 1
+        LiveMetrics.record(
+            "lineSwitch",
+            _currentChannel.name,
+            currentChannelLine.url,
+            "自动换线第 ${retryStreak} 次",
+        )
         val delayMs = when {
             retryStreak <= 1 -> 1_200L
             retryStreak <= 3 -> 3_000L
@@ -722,3 +768,6 @@ fun rememberMainContentState(
         )
     }
 }
+
+private const val WATCHDOG_TICK_MS = 2_000L
+private const val WATCHDOG_STALL_MS = 8_000L

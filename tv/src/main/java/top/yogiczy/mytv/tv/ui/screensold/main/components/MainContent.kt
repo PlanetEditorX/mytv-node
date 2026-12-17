@@ -23,6 +23,7 @@ import top.yogiczy.mytv.core.data.repositories.iptv.IptvRepository
 import org.json.JSONArray
 import org.json.JSONObject
 import top.yogiczy.mytv.tv.ai.AiBridge
+import top.yogiczy.mytv.tv.ai.LiveMetrics
 import top.yogiczy.mytv.tv.ui.material.PopupContent
 import top.yogiczy.mytv.tv.ui.material.Snackbar
 import top.yogiczy.mytv.tv.ui.material.Visibility
@@ -121,7 +122,7 @@ fun MainContent(
                         JSONObject()
                             .put("now", recent?.now?.title.orEmpty())
                             .put("next", recent?.next?.title.orEmpty()),
-                    )
+                    ).put("supervisor", LiveMetrics.snapshot())
             },
             ui = {
                 bridgeUiTree(

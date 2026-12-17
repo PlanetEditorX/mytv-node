@@ -144,6 +144,15 @@ object HttpServer : Loggable("HttpServer") {
                     }
                 }
 
+                server.getGuarded("/v1/events") { request, response ->
+                    val since = runCatching { request.query.getString("sinceSeq")?.toLongOrNull() }.getOrNull() ?: 0L
+                    val limit = runCatching { request.query.getString("limit")?.toIntOrNull() }.getOrNull() ?: 100
+                    wrapResponse(response).apply {
+                        setContentType("application/json; charset=utf-8")
+                        send(top.yogiczy.mytv.tv.ai.LiveMetrics.eventsJson(since, limit).toString())
+                    }
+                }
+
                 server.postGuarded("/v1/actions") { request, response ->
                     val responseObject = wrapResponse(response)
                     runCatching {

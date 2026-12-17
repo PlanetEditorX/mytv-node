@@ -40,3 +40,16 @@
 - `tv/.../ai/AiBridge.kt`：状态/UI/动作提供者注册与异常兜底。
 - `tv/.../ui/screensold/main/components/MainContent.kt`：注册直播状态与动作。
 - `tv/.../utlis/HttpServer.kt`：`/v1/state`、`/v1/ui/tree`、`/v1/actions`（复用 `getGuarded/postGuarded`）。
+
+## 可观测指标与事件
+
+`/v1/state` 额外返回：
+
+```json
+"supervisor": {"lineSwitches":0,"failures":0,"watchdogTriggers":0,"recoveries":1,"lastStallMs":0,"events":1}
+```
+
+- `watchdog`：播放中 position 连续 8s 不前进记为卡死（`lastStallMs`），自动触发换线并计数。
+- `error` / `interrupt` 事件计入 `failures`；自动换线计入 `lineSwitches`；播放就绪计入 `recoveries`。
+- `GET /v1/events?sinceSeq=0&limit=100` 返回最近事件环（最多 200 条）：
+  `{seq, events:[{seq,ts,type,channel,line,message}]}`。
