@@ -32,6 +32,7 @@ import top.yogiczy.mytv.core.data.utils.Constants
 import top.yogiczy.mytv.core.data.utils.Globals
 import top.yogiczy.mytv.core.data.utils.Loggable
 import top.yogiczy.mytv.core.data.utils.Logger
+import top.yogiczy.mytv.core.data.utils.SP
 import top.yogiczy.mytv.core.util.utils.ApkInstaller
 import top.yogiczy.mytv.tv.BuildConfig
 import top.yogiczy.mytv.tv.NodeIntegration
@@ -51,6 +52,11 @@ import java.net.SocketException
 
 object HttpServer : Loggable("HttpServer") {
     private const val SERVER_PORT = 10481
+
+    /** 监听成功后置 true，设置页据此显示「运行中」 */
+    @Volatile
+    var isServing: Boolean = false
+        private set
 
     /** 令牌三个入口：请求头（页面内 fetch 用）、查询串（地址栏/扫码用）、Cookie（换一次之后自动带） */
     private const val TOKEN_HEADER = "X-Auth-Token"
@@ -83,6 +89,7 @@ object HttpServer : Loggable("HttpServer") {
                 }
 
                 server.listen(AsyncServer.getDefault(), SERVER_PORT)
+                isServing = true
 
                 // 预热：令牌是懒生成的，若从不访问 UI 侧入口就不会落盘，
                 // 401 说明页上的「去设置里看令牌」就无从谈起
@@ -241,6 +248,30 @@ object HttpServer : Loggable("HttpServer") {
 
                 server.postGuarded("/api/configs") { request, response ->
                     handleConfigsPush(request, response, context)
+                }
+
+                // 热更地址不参与 Configs 的云同步，单独落 SharedPreferences。
+                // 用查询串而不是 JSON body：这台设备上的 AsyncHttpServer 解析非空 JSON body 会断连接。
+                server.postGuarded("/api/node-update") { request, response ->
+                    runCatching {
+                        val url = runCatching { request.query.getString("url") }.getOrNull().orEmpty()
+                        val sha = runCatching { request.query.getString("sha256") }.getOrNull().orEmpty()
+                        SP.putString("NODE_UPDATE_URL", url.trim())
+                        SP.putString("NODE_UPDATE_SHA256", sha.trim())
+                    }.onSuccess {
+                        responseSuccess(response)
+                    }.onFailure {
+                        wrapResponse(response).apply {
+                            code(500)
+                            setContentType("application/json; charset=utf-8")
+                            send(
+                                JSONObject()
+                                    .put("ok", false)
+                                    .put("error", it.message ?: "保存失败")
+                                    .toString(),
+                            )
+                        }
+                    }
                 }
 
                 // 免密钥开关不在 ConfigsData 里（刻意不进云同步），网页要能单独读写它
@@ -796,7 +827,10 @@ object HttpServer : Loggable("HttpServer") {
     private fun handleConfigsGet(response: AsyncHttpServerResponse) {
         wrapResponse(response).apply {
             setContentType("application/json")
-            send(Globals.json.encodeToString(Configs.toPartial()))
+            val json = JSONObject(Globals.json.encodeToString(Configs.toPartial()))
+            json.put("nodeUpdateUrl", SP.getString("NODE_UPDATE_URL", ""))
+            json.put("nodeUpdateSha256", SP.getString("NODE_UPDATE_SHA256", ""))
+            send(json.toString())
         }
     }
 
@@ -806,7 +840,16 @@ object HttpServer : Loggable("HttpServer") {
         context: Context,
     ) {
         val body = request.getBody<JSONObjectBody>().get()
-        val configs = Globals.json.decodeFromString<Configs.Partial>(body.toString())
+        val payload = JSONObject(body.toString())
+        if (payload.has("nodeUpdateUrl")) {
+            SP.putString("NODE_UPDATE_URL", payload.optString("nodeUpdateUrl").trim())
+            payload.remove("nodeUpdateUrl")
+        }
+        if (payload.has("nodeUpdateSha256")) {
+            SP.putString("NODE_UPDATE_SHA256", payload.optString("nodeUpdateSha256").trim())
+            payload.remove("nodeUpdateSha256")
+        }
+        val configs = Globals.json.decodeFromString<Configs.Partial>(payload.toString())
         Configs.fromPartial(configs)
 
         // 这两项不是「存下来就完事」：兼容模式要重排订阅地址，代理要落到聚合服务的配置文件里

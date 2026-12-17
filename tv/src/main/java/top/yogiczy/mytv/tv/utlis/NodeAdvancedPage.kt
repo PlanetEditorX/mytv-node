@@ -119,6 +119,19 @@ window.MYTV_TOKEN = "__MYTV_TOKEN__";
   所以默认留空直连；国内网络较慢时可填一个可用的加速站，结尾带不带斜杠都行。</small>
 </div>
 
+<div class="card">
+  <label for="nodeupdate">聚合服务热更新包地址</label>
+  <input id="nodeupdate" placeholder="留空 = 不热更；例：https://example.com/node-project.zip"/>
+  <small>电视端「设置 / 应用 / 聚合服务状态 → 项目热更新」会下载这个 zip 并替换 node-project。
+  建议同时填写下面的 SHA256，防止下载到半包。</small>
+</div>
+
+<div class="card">
+  <label for="nodesha">热更新包 SHA256</label>
+  <input id="nodesha" placeholder="留空 = 不校验"/>
+  <small>64 位十六进制。填了但校验不符时热更会拒绝执行。</small>
+</div>
+
 <button id="save">保存</button>
 <div id="msg"></div>
 
@@ -136,6 +149,8 @@ window.MYTV_TOKEN = "__MYTV_TOKEN__";
       document.getElementById('release').value = c.updateReleaseBaseUrl || '';
       document.getElementById('repo').value = c.appRepoUrl || '';
       document.getElementById('ghproxy').value = c.githubProxy || '';
+      document.getElementById('nodeupdate').value = c.nodeUpdateUrl || '';
+      document.getElementById('nodesha').value = c.nodeUpdateSha256 || '';
       var mode = c.subscriptionCompatMode || 'STANDARD';
       var sel = document.getElementById('compat');
       for (var i = 0; i < sel.options.length; i++) {
@@ -153,14 +168,23 @@ window.MYTV_TOKEN = "__MYTV_TOKEN__";
       subscriptionCompatMode: document.getElementById('compat').value,
       updateReleaseBaseUrl: document.getElementById('release').value.trim(),
       appRepoUrl: document.getElementById('repo').value.trim(),
-      githubProxy: document.getElementById('ghproxy').value.trim()
+      githubProxy: document.getElementById('ghproxy').value.trim(),
+      nodeUpdateUrl: document.getElementById('nodeupdate').value.trim(),
+      nodeUpdateSha256: document.getElementById('nodesha').value.trim()
     };
     fetch('/api/configs', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload)
-    }).then(function (r) { return r.json(); }).then(function () {
-      say('已保存。若改了代理，请回电视重启一次聚合服务。', true);
+    }).then(function (r) {
+      return fetch('/api/node-update?url=' + encodeURIComponent(payload.nodeUpdateUrl) +
+        '&sha256=' + encodeURIComponent(payload.nodeUpdateSha256), {
+        method: 'POST'
+      }).then(function (nr) {
+        if (!r.ok) throw new Error('配置保存失败 HTTP ' + r.status);
+        if (!nr.ok) throw new Error('热更地址保存失败 HTTP ' + nr.status);
+        say('已保存。若改了代理，请回电视重启一次聚合服务。', true);
+      });
     }).catch(function (e) {
       say('保存失败：' + e, false);
     }).then(function () { btn.disabled = false; });

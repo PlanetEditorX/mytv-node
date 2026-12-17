@@ -41,6 +41,7 @@ fun SettingsAppScreen(
     settingsViewModel: SettingsViewModel = settingsVM,
     onReload: () -> Unit = {},
     toNodeServiceScreen: () -> Unit = {},
+    toAiBridgeScreen: () -> Unit = {},
     toSubscriptionCompatScreen: () -> Unit = {},
     toBootLaunchDelayScreen: () -> Unit = {},
     onBackPressed: () -> Unit = {},
@@ -101,6 +102,15 @@ fun SettingsAppScreen(
                 headlineContent = "聚合服务状态",
                 supportingContent = "内置直播源的运行情况，可打开局域网管理台",
                 onSelect = toNodeServiceScreen,
+                link = true,
+            )
+        }
+
+        item {
+            SettingsListItem(
+                headlineContent = "AI Bridge",
+                supportingContent = "令牌、鉴权开关与 /v1 接口地址，可导出诊断包",
+                onSelect = toAiBridgeScreen,
                 link = true,
             )
         }

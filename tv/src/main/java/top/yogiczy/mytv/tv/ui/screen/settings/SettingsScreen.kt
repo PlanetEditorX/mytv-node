@@ -47,6 +47,7 @@ import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsEpgSourceScr
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsIptvHybridModeScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsIptvSourceCacheTimeScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsIptvSourceScreen
+import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsAiBridgeScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsNodeServiceScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsSubscriptionCompatScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsUiDensityScaleRatioScreen
@@ -124,9 +125,12 @@ fun SettingsScreen(
                 composable(SettingsCategories.APP.name) {
                     SettingsAppScreen(
                         onReload = onReload,
-                        toNodeServiceScreen = {
-                            navController.navigateSingleTop(SettingsSubCategories.NODE_SERVICE.name)
-                        },
+        toNodeServiceScreen = {
+            navController.navigateSingleTop(SettingsSubCategories.NODE_SERVICE.name)
+        },
+        toAiBridgeScreen = {
+            navController.navigateSingleTop(SettingsSubCategories.AI_BRIDGE.name)
+        },
                         toSubscriptionCompatScreen = {
                             navController.navigateSingleTop(
                                 SettingsSubCategories.SUBSCRIPTION_COMPAT_MODE.name
@@ -167,11 +171,17 @@ fun SettingsScreen(
                     )
                 }
 
-                composable(SettingsSubCategories.NODE_SERVICE.name) {
-                    SettingsNodeServiceScreen(
-                        onBackPressed = { navController.navigateUp() },
-                    )
-                }
+        composable(SettingsSubCategories.NODE_SERVICE.name) {
+            SettingsNodeServiceScreen(
+                onBackPressed = { navController.navigateUp() },
+            )
+        }
+
+        composable(SettingsSubCategories.AI_BRIDGE.name) {
+            SettingsAiBridgeScreen(
+                onBackPressed = { navController.navigateUp() },
+            )
+        }
 
                 composable(SettingsSubCategories.VOD_SOURCE.name) {
                     SettingsVodSourceScreen(
