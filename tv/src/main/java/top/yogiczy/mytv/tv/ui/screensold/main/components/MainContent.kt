@@ -2,12 +2,15 @@ package top.yogiczy.mytv.tv.ui.screensold.main.components
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import kotlinx.coroutines.launch
 import top.yogiczy.mytv.core.data.entities.channel.Channel
 import top.yogiczy.mytv.core.data.entities.channel.ChannelGroupList
 import top.yogiczy.mytv.core.data.entities.channel.ChannelGroupList.Companion.channelList
+import top.yogiczy.mytv.core.data.entities.channel.ChannelGroupList.Companion.chanelGroup
 import top.yogiczy.mytv.core.data.entities.channel.ChannelLine
 import top.yogiczy.mytv.core.data.entities.channel.ChannelList
 import top.yogiczy.mytv.core.data.entities.epg.Epg
@@ -17,6 +20,9 @@ import top.yogiczy.mytv.core.data.entities.epg.EpgList.Companion.recentProgramme
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgrammeReserveList
 import top.yogiczy.mytv.core.data.repositories.epg.EpgRepository
 import top.yogiczy.mytv.core.data.repositories.iptv.IptvRepository
+import org.json.JSONArray
+import org.json.JSONObject
+import top.yogiczy.mytv.tv.ai.AiBridge
 import top.yogiczy.mytv.tv.ui.material.PopupContent
 import top.yogiczy.mytv.tv.ui.material.Snackbar
 import top.yogiczy.mytv.tv.ui.material.Visibility
@@ -39,6 +45,7 @@ import top.yogiczy.mytv.tv.ui.screensold.epgreverse.EpgReverseScreen
 import top.yogiczy.mytv.tv.ui.screensold.quickop.QuickOpScreen
 import top.yogiczy.mytv.tv.ui.screensold.subtitletracks.SubtitleTracksScreen
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.VideoPlayerScreen
+import top.yogiczy.mytv.tv.ui.screensold.videoplayer.VideoPlayerState
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.VideoPlayer
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.rememberVideoPlayerState
 import top.yogiczy.mytv.tv.ui.screensold.videoplayercontroller.VideoPlayerControllerScreen
@@ -74,6 +81,61 @@ fun MainContent(
         filteredChannelGroupListProvider().channelList.getOrNull(idx)?.let { channel ->
             mainContentState.changeCurrentChannel(channel)
         }
+    }
+
+    LaunchedEffect(mainContentState, videoPlayerState) {
+        AiBridge.register(
+            state = {
+                val channel = mainContentState.currentChannel
+                val line = runCatching { mainContentState.currentChannelLine }.getOrNull()
+                val recent = runCatching { epgListProvider().recentProgramme(channel) }.getOrNull()
+                JSONObject()
+                    .put("page", if (mainContentState.isChannelScreenVisible) "channels" else "live")
+                    .put(
+                        "channel",
+                        JSONObject()
+                            .put("id", channel.standardName.ifBlank { channel.name })
+                            .put("name", channel.name)
+                            .put("no", channel.no)
+                            .put("group", ""),
+                    ).put(
+                        "line",
+                        JSONObject()
+                            .put("index", mainContentState.currentChannelLineIdx + 1)
+                            .put("total", channel.lineList.size)
+                            .put("url", line?.url.orEmpty()),
+                    ).put(
+                        "playback",
+                        JSONObject()
+                            .put("playing", videoPlayerState.isPlaying)
+                            .put("buffering", videoPlayerState.isBuffering)
+                            .put("positionMs", videoPlayerState.currentPosition)
+                            .put("durationMs", videoPlayerState.duration),
+                    ).put(
+                        "video",
+                        JSONObject()
+                            .put("width", videoPlayerState.metadata.video?.width ?: 0)
+                            .put("height", videoPlayerState.metadata.video?.height ?: 0),
+                    ).put(
+                        "epg",
+                        JSONObject()
+                            .put("now", recent?.now?.title.orEmpty())
+                            .put("next", recent?.next?.title.orEmpty()),
+                    )
+            },
+            ui = {
+                bridgeUiTree(
+                    filteredChannelGroupListProvider().channelList,
+                    mainContentState.currentChannel,
+                )
+            },
+            actions = { action, args ->
+                bridgeAction(action, args, mainContentState, videoPlayerState, filteredChannelGroupListProvider)
+            },
+        )
+    }
+    DisposableEffect(Unit) {
+        onDispose { AiBridge.unregister() }
     }
 
     Box(
@@ -508,3 +570,81 @@ fun MainContent(
         },
     )
 }
+private fun bridgeUiTree(
+    channels: List<Channel>,
+    current: Channel,
+): JSONObject {
+    val nodes = JSONArray()
+    nodes.put(
+        JSONObject()
+            .put("id", "page.live")
+            .put("role", "PAGE")
+            .put("text", "直播")
+            .put("focused", false),
+    )
+    nodes.put(
+        JSONObject()
+            .put("id", "nav.channels")
+            .put("role", "BUTTON")
+            .put("text", "频道面板")
+            .put("focused", false),
+    )
+    channels.take(BRIDGE_MAX_CHANNELS).forEach { channel ->
+        val id = channel.standardName.ifBlank { channel.name }
+        nodes.put(
+            JSONObject()
+                .put("id", "channel.$id")
+                .put("role", "LIST_ITEM")
+                .put("text", channel.name)
+                .put("focused", channel.standardName == current.standardName && channel.name == current.name),
+        )
+    }
+    return JSONObject().put("nodes", nodes)
+}
+
+private fun bridgeAction(
+    action: String,
+    args: JSONObject,
+    state: MainContentState,
+    player: VideoPlayerState,
+    groupsProvider: () -> ChannelGroupList,
+): JSONObject {
+    val channels = groupsProvider().channelList
+    fun findChannel(): Channel? {
+        val key = args.optString("channel").ifBlank { args.optString("id") }
+        val index = args.optInt("index", 0)
+        return when {
+            index in 1..channels.size -> channels[index - 1]
+            key.isBlank() -> null
+            else ->
+                channels.firstOrNull {
+                    it.standardName == key || it.name == key || it.no == key
+                }
+        }
+    }
+
+    when (action) {
+        "play" -> {
+            val channel = findChannel() ?: return JSONObject().put("ok", false).put("error", "channel not found")
+            state.changeCurrentChannel(channel)
+        }
+        "next" -> state.changeCurrentChannelToNext()
+        "prev" -> state.changeCurrentChannelToPrev()
+        "switchLine" -> {
+            val index = args.optInt("index", 0)
+            val channel = state.currentChannel
+            if (index !in 1..channel.lineList.size) {
+                return JSONObject().put("ok", false).put("error", "line index out of range")
+            }
+            state.selectLineManually(channel, index - 1)
+        }
+        "pause" -> player.pause()
+        "resume" -> player.play()
+        "togglePause" -> if (player.isPlaying) player.pause() else player.play()
+        "channels" -> state.isChannelScreenVisible = args.optBoolean("open", true)
+        else -> return JSONObject().put("ok", false).put("error", "unknown action: $action")
+    }
+    return JSONObject().put("ok", true).put("action", action)
+}
+
+private const val BRIDGE_MAX_CHANNELS = 200

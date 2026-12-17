@@ -130,6 +130,41 @@ object HttpServer : Loggable("HttpServer") {
                     handleGetInfo(response, context)
                 }
 
+                server.getGuarded("/v1/state") { _, response ->
+                    wrapResponse(response).apply {
+                        setContentType("application/json; charset=utf-8")
+                        send(top.yogiczy.mytv.tv.ai.AiBridge.stateJson())
+                    }
+                }
+
+                server.getGuarded("/v1/ui/tree") { _, response ->
+                    wrapResponse(response).apply {
+                        setContentType("application/json; charset=utf-8")
+                        send(top.yogiczy.mytv.tv.ai.AiBridge.uiTreeJson())
+                    }
+                }
+
+                server.postGuarded("/v1/actions") { request, response ->
+                    val responseObject = wrapResponse(response)
+                    runCatching {
+                        val body = request.getBody<JSONObjectBody>().get()
+                        val action = body.optString("action")
+                        val args = body.optJSONObject("args") ?: JSONObject()
+                        top.yogiczy.mytv.tv.ai.AiBridge.action(action, args)
+                    }.onSuccess { json ->
+                        responseObject.setContentType("application/json; charset=utf-8")
+                        responseObject.send(json)
+                    }.onFailure { error ->
+                        responseObject.setContentType("application/json; charset=utf-8")
+                        responseObject.send(
+                            JSONObject()
+                                .put("ok", false)
+                                .put("error", error.message ?: "bad request")
+                                .toString(),
+                        )
+                    }
+                }
+
                 server.postGuarded("/api/iptv-source/push") { request, response ->
                     handleIptvSourcePush(request, response)
                 }

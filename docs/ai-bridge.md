@@ -1,0 +1,42 @@
+# AI Bridge（v1）
+
+设备内 HttpServer（默认 `:10481`）新增语义接口，用于 AI/脚本读取直播状态并控制播放。
+鉴权沿用现有令牌：`X-Auth-Token` 请求头、`?t=` 查询参数或 Cookie。
+
+## GET `/v1/state`
+
+```json
+{
+  "page": "live",
+  "channel": {"id": "CCTV13", "name": "CCTV-13 新闻", "no": "13", "group": ""},
+  "line": {"index": 1, "total": 9, "url": "http://..."},
+  "playback": {"playing": true, "buffering": false, "positionMs": 36093, "durationMs": 0},
+  "video": {"width": 1920, "height": 1080},
+  "epg": {"now": "东方时空", "next": "新闻联播"}
+}
+```
+
+## GET `/v1/ui/tree`
+
+返回 `{nodes:[{id,role,text,focused}]}`：`page.live`、`nav.channels`、`channel.<标准名>`（最多 200 个）。
+当前 `focused` 仅对当前频道为 true；完整焦点树后续补。
+
+## POST `/v1/actions`
+
+```json
+{"action":"play","args":{"channel":"CCTV1"}}
+{"action":"play","args":{"index":13}}
+{"action":"next"}
+{"action":"prev"}
+{"action":"switchLine","args":{"index":1}}
+{"action":"pause"} / {"action":"resume"} / {"action":"togglePause"}
+{"action":"channels","args":{"open":true}}
+```
+
+返回 `{"ok":true,"action":"next"}`；失败返回 `{"ok":false,"error":"..."}`。
+
+## 实现位置
+
+- `tv/.../ai/AiBridge.kt`：状态/UI/动作提供者注册与异常兜底。
+- `tv/.../ui/screensold/main/components/MainContent.kt`：注册直播状态与动作。
+- `tv/.../utlis/HttpServer.kt`：`/v1/state`、`/v1/ui/tree`、`/v1/actions`（复用 `getGuarded/postGuarded`）。
