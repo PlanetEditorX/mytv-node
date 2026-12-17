@@ -454,9 +454,9 @@ object Configs {
      * 「设置 / 主页」从直播页浮层的「设置」按钮进入。
      */
     var appStartupScreen: String
-        get() = SP.getString(KEY.APP_STARTUP_SCREEN.name, Screens.Live.name).takeIf {
+        get() = SP.getString(KEY.APP_STARTUP_SCREEN.name, Screens.Home.name).takeIf {
             it == Screens.Live.name || it == Screens.Home.name
-        } ?: Screens.Live.name
+        } ?: Screens.Home.name
         set(value) = SP.putString(KEY.APP_STARTUP_SCREEN.name, value)
 
     /**

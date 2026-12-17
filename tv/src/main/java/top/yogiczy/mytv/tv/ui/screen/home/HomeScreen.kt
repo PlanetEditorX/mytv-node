@@ -1,7 +1,9 @@
 package top.yogiczy.mytv.tv.ui.screen.home
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,10 +17,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -26,120 +27,268 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Button
-import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import coil.compose.AsyncImage
+import kotlinx.coroutines.delay
+import top.yogiczy.mytv.core.data.entities.channel.Channel
+import top.yogiczy.mytv.core.data.entities.epg.EpgList
+import top.yogiczy.mytv.core.data.entities.epg.EpgList.Companion.recentProgramme
 import top.yogiczy.mytv.core.data.entities.vod.VodItem
 import top.yogiczy.mytv.core.data.entities.vod.VodPlayHistory
 import top.yogiczy.mytv.core.data.entities.vod.VodPlayHistoryList
 import top.yogiczy.mytv.core.data.entities.vod.VodType
 import top.yogiczy.mytv.core.data.repositories.vod.DoubanRepository
 import top.yogiczy.mytv.tv.ui.material.CircularProgressIndicator
-import top.yogiczy.mytv.tv.ui.screen.components.AppScreen
 import top.yogiczy.mytv.tv.ui.utils.Configs
 import top.yogiczy.mytv.tv.ui.utils.handleKeyEvents
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
-private enum class HomeTab(val label: String) {
-    LIVE("直播"),
-    TV("电视剧"),
-    MOVIE("电影"),
-    ANIME("番剧"),
-    SETTINGS("设置"),
+private const val CLOCK_TICK_MS = 1_000L
+private const val HERO_WEIGHT = 1.45f
+private const val NAV_WEIGHT = 1f
+private const val VOD_SHELF_COUNT = 12
+private const val RECENT_LIMIT = 8
+private const val PROGRESS_MAX = 100f
+
+private enum class HomeNav(
+    val label: String,
+    val symbol: String,
+) {
+    LIVE("直播", "▶"),
+    CHANNELS("全部频道", "▦"),
+    FAVORITES("收藏", "♥"),
+    EPG("节目单", "TV"),
+    SEARCH("搜索", "⌕"),
+    SETTINGS("设置", "⚙"),
 }
 
+/**
+ * 主界面（3.0 首页）：顶部源标识/时钟、Hero 卡、六宫格导航、
+ * 最近观看（直播+点播）以及电视剧/电影/番剧内容横排。
+ */
 @Composable
 fun HomeScreen(
     modifier: Modifier = Modifier,
     onOpenLive: () -> Unit = {},
+    onOpenChannels: () -> Unit = {},
+    onOpenFavorites: () -> Unit = {},
+    onOpenSearch: () -> Unit = {},
+    onOpenEpg: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
     onMediaSelected: (VodItem) -> Unit = {},
     historyProvider: () -> VodPlayHistoryList = { Configs.vodPlayHistory },
+    epgListProvider: () -> EpgList = { EpgList() },
+    recentChannelsProvider: () -> List<Channel> = { emptyList() },
+    onChannelSelected: (Channel) -> Unit = {},
     onHistorySelected: (VodPlayHistory) -> Unit = {},
     onBackPressed: () -> Unit = {},
 ) {
-    // 进详情再返回时要回到原来的 Tab；普通 remember 在 NavHost 重建后会被重置成直播
-    var tabName by rememberSaveable { mutableStateOf(HomeTab.LIVE.name) }
-    val tab = HomeTab.entries.firstOrNull { it.name == tabName } ?: HomeTab.LIVE
-    val selectTab: (HomeTab) -> Unit = { tabName = it.name }
+    BackHandler(onBack = onBackPressed)
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(CLOCK_TICK_MS)
+            now = System.currentTimeMillis()
+        }
+    }
+    val epg = epgListProvider()
+    val recentChannels = recentChannelsProvider().take(RECENT_LIMIT / 2)
+    val recentVod = historyProvider().take(RECENT_LIMIT)
 
-    AppScreen(
-        modifier = modifier,
-        header = { Text("影视") },
-        canBack = true,
-        onBackPressed = onBackPressed,
+    Box(
+        modifier =
+            modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background),
     ) {
-        Row(modifier = Modifier.fillMaxSize()) {
-            Column(
-                modifier = Modifier
-                    .width(190.dp)
-                    .fillMaxHeight()
-                    .padding(start = 32.dp, top = 8.dp, end = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+        Column(
+            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 40.dp, vertical = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
+        ) {
+            HomeTopBar(now = now)
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                HomeHero(
+                    channel = recentChannels.firstOrNull(),
+                    epg = epg,
+                    onOpenLive = onOpenLive,
+                    modifier = Modifier.weight(HERO_WEIGHT).height(280.dp),
+                )
+                HomeNavGrid(
+                    onSelect = { nav ->
+                        when (nav) {
+                            HomeNav.LIVE -> onOpenLive()
+                            HomeNav.CHANNELS -> onOpenChannels()
+                            HomeNav.FAVORITES -> onOpenFavorites()
+                            HomeNav.EPG -> onOpenEpg()
+                            HomeNav.SEARCH -> onOpenSearch()
+                            HomeNav.SETTINGS -> onOpenSettings()
+                        }
+                    },
+                    modifier = Modifier.weight(NAV_WEIGHT).height(280.dp),
+                )
+            }
+            if (recentChannels.isNotEmpty() || recentVod.isNotEmpty()) {
+                RecentRow(
+                    channels = recentChannels,
+                    vod = recentVod,
+                    epg = epg,
+                    onChannelSelected = onChannelSelected,
+                    onHistorySelected = onHistorySelected,
+                )
+            }
+            VodShelves(
+                onMediaSelected = onMediaSelected,
+            )
+        }
+    }
+}
+
+@Composable
+private fun HomeTopBar(now: Long) {
+    val date = SimpleDateFormat("M月d日 EEEE", Locale.CHINA).format(Date(now))
+    val time = SimpleDateFormat("HH:mm:ss", Locale.CHINA).format(Date(now))
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            modifier =
+                Modifier
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .padding(horizontal = 20.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text("⇄", color = MaterialTheme.colorScheme.onSurface)
+            Text(
+                "内置聚合源",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+        Spacer(Modifier.weight(1f))
+        Row(
+            modifier =
+                Modifier
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .padding(horizontal = 24.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                date,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
+            )
+            Text(
+                time,
+                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+    }
+}
+
+@Composable
+private fun HomeHero(
+    channel: Channel?,
+    epg: EpgList,
+    onOpenLive: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val recent = channel?.let { epg.recentProgramme(it) }
+    Box(
+        modifier =
+            modifier
+                .clip(RoundedCornerShape(28.dp))
+                .background(
+                    Brush.linearGradient(
+                        listOf(
+                            MaterialTheme.colorScheme.surface,
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
+                        ),
+                    ),
+                ),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize().padding(36.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.Start,
+        ) {
+            Box(
+                modifier =
+                    Modifier
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                        .padding(14.dp),
             ) {
-                HomeTab.entries.forEach { item ->
-                    HomeTabButton(
-                        label = item.label,
-                        selected = tab == item,
-                        onClick = { selectTab(item) },
-                        onFocused = { selectTab(item) },
+                Text("▶", style = MaterialTheme.typography.headlineMedium)
+            }
+            Spacer(Modifier.height(24.dp))
+            Text(
+                text = channel?.let { "继续观看 ${it.name}" } ?: "从直播开始",
+                style = MaterialTheme.typography.displaySmall,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text =
+                    recent?.now?.title?.let { "正在播出：$it" }
+                        ?: "收藏的频道会出现在这里。",
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+            )
+            Spacer(Modifier.height(28.dp))
+            Button(onClick = onOpenLive, modifier = Modifier.handleKeyEvents(onSelect = onOpenLive)) {
+                Text("进入直播")
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeNavGrid(
+    onSelect: (HomeNav) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Text(
+            text = "导航",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+        )
+        val rows = HomeNav.entries.chunked(3)
+        rows.forEach { rowItems ->
+            Row(
+                modifier = Modifier.weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                rowItems.forEach { item ->
+                    NavTile(
+                        nav = item,
+                        onSelect = { onSelect(item) },
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
                     )
                 }
-            }
-
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .padding(end = 32.dp),
-            ) {
-                when (tab) {
-                    HomeTab.LIVE -> HomeEntryPanel(
-                        title = "直播",
-                        description = "频道、节目单与换台，回到电视直播。",
-                        buttonText = "进入直播",
-                        onSelect = onOpenLive,
-                    )
-
-                    HomeTab.SETTINGS -> HomeEntryPanel(
-                        title = "设置",
-                        description = "直播源、播放、应用与关于。",
-                        buttonText = "进入设置",
-                        onSelect = onOpenSettings,
-                    )
-
-                    HomeTab.TV -> VodGrid(
-                        type = VodType.TV,
-                        onMediaSelected = onMediaSelected,
-                        historyProvider = historyProvider,
-                        onHistorySelected = onHistorySelected,
-                    )
-
-                    HomeTab.MOVIE -> VodGrid(
-                        type = VodType.MOVIE,
-                        onMediaSelected = onMediaSelected,
-                        historyProvider = historyProvider,
-                        onHistorySelected = onHistorySelected,
-                    )
-
-                    HomeTab.ANIME -> VodGrid(
-                        type = VodType.ANIME,
-                        onMediaSelected = onMediaSelected,
-                        historyProvider = historyProvider,
-                        onHistorySelected = onHistorySelected,
-                    )
+                repeat(3 - rowItems.size) {
+                    Spacer(Modifier.weight(1f))
                 }
             }
         }
@@ -147,273 +296,295 @@ fun HomeScreen(
 }
 
 @Composable
-private fun HomeTabButton(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    onFocused: () -> Unit,
+private fun NavTile(
+    nav: HomeNav,
+    onSelect: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var focused by remember { mutableStateOf(false) }
-
-    Button(
-        onClick = onClick,
-        modifier = modifier
-            .fillMaxWidth()
-            .onFocusChanged {
-                focused = it.isFocused
-                if (it.isFocused) onFocused()
-            }
-            .handleKeyEvents(onSelect = onClick),
-        colors = ButtonDefaults.colors(
-            containerColor = when {
-                selected -> MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
-                focused -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)
-                else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
-            },
-            focusedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.30f),
-        ),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (selected) {
-                Text("●", color = MaterialTheme.colorScheme.primary)
-                Spacer(Modifier.width(8.dp))
-            }
-            Text(label, style = MaterialTheme.typography.titleMedium)
-        }
-    }
-}
-
-@Composable
-private fun HomeEntryPanel(
-    title: String,
-    description: String,
-    buttonText: String,
-    onSelect: () -> Unit,
-) {
+    val shape = RoundedCornerShape(18.dp)
     Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(top = 24.dp),
+        modifier =
+            modifier
+                .clip(shape)
+                .background(
+                    if (focused) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
+                    else MaterialTheme.colorScheme.surface,
+                )
+                .border(
+                    if (focused) 3.dp else 1.dp,
+                    if (focused) MaterialTheme.colorScheme.primary else Color.Transparent,
+                    shape,
+                )
+                .onFocusChanged { focused = it.isFocused }
+                .focusable()
+                .handleKeyEvents(onSelect = onSelect)
+                .clickable(onClick = onSelect)
+                .padding(16.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(title, style = MaterialTheme.typography.headlineLarge)
-        Spacer(Modifier.height(12.dp))
-        Text(
-            description,
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
-        )
-        Spacer(Modifier.height(28.dp))
-        Button(onClick = onSelect, modifier = Modifier.handleKeyEvents(onSelect = onSelect)) {
-            Text(buttonText)
-        }
+        Text(nav.symbol, style = MaterialTheme.typography.headlineMedium)
+        Spacer(Modifier.height(8.dp))
+        Text(nav.label, style = MaterialTheme.typography.titleSmall)
     }
 }
 
 @Composable
-private fun VodGrid(
-    type: VodType,
-    onMediaSelected: (VodItem) -> Unit,
-    historyProvider: () -> VodPlayHistoryList,
+private fun RecentRow(
+    channels: List<Channel>,
+    vod: List<VodPlayHistory>,
+    epg: EpgList,
+    onChannelSelected: (Channel) -> Unit,
     onHistorySelected: (VodPlayHistory) -> Unit,
 ) {
-    var items by remember(type) { mutableStateOf<List<VodItem>>(emptyList()) }
-    var loading by remember(type) { mutableStateOf(true) }
-    var error by remember(type) { mutableStateOf<String?>(null) }
-    var reloadTick by remember(type) { mutableStateOf(0) }
-
-    LaunchedEffect(type, reloadTick) {
-        loading = true
-        error = null
-        runCatching { DoubanRepository.recommend(type, count = 40) }
-            .onSuccess { items = it }
-            .onFailure { error = it.message ?: "加载失败" }
-        loading = false
-    }
-
-    val history = historyProvider()
-        .filter { it.type == type.name && it.url.isNotBlank() }
-        .take(8)
-
-    Column(modifier = Modifier.fillMaxSize().padding(top = 8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = type.label,
-                style = MaterialTheme.typography.headlineMedium,
-            )
-            Spacer(Modifier.width(12.dp))
-            Text(
-                text = "豆瓣热度",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
-            )
-        }
-        Spacer(Modifier.height(12.dp))
-
-        if (!loading && error == null && history.isNotEmpty()) {
-            Text(
-                text = "继续观看",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
-            )
-            Spacer(Modifier.height(8.dp))
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.height(150.dp),
-            ) {
-                items(history, key = { it.key }) { entry ->
-                    VodHistoryCard(entry = entry, onClick = { onHistorySelected(entry) })
-                }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(
+            text = "最近观看",
+            style = MaterialTheme.typography.titleLarge,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
+        )
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            items(channels, key = { "ch.${it.standardName}${it.name}" }) { channel ->
+                RecentChannelCard(channel = channel, epg = epg, onClick = { onChannelSelected(channel) })
             }
-            Spacer(Modifier.height(16.dp))
-        }
-
-        when {
-            loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
-            }
-
-            error != null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("豆瓣加载失败：$error", color = MaterialTheme.colorScheme.error)
-                    Spacer(Modifier.height(16.dp))
-                    Button(onClick = { reloadTick++ }) { Text("重试") }
-                }
-            }
-
-            else -> LazyVerticalGrid(
-                columns = GridCells.Fixed(5),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                verticalArrangement = Arrangement.spacedBy(20.dp),
-                modifier = Modifier.fillMaxSize(),
-            ) {
-                items(items, key = { it.key }) { item ->
-                    VodPosterCard(item = item, onClick = { onMediaSelected(item) })
-                }
+            items(vod, key = { "vod.${it.key}" }) { entry ->
+                RecentVodCard(entry = entry, onClick = { onHistorySelected(entry) })
             }
         }
     }
 }
 
 @Composable
-private fun VodPosterCard(
-    item: VodItem,
+private fun RecentChannelCard(
+    channel: Channel,
+    epg: EpgList,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
     var focused by remember { mutableStateOf(false) }
-
-    Column(
-        modifier = modifier
-            .onFocusChanged { focused = it.isFocused }
-            .focusable()
-            .handleKeyEvents(onSelect = onClick),
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(2f / 3f)
-                .clip(RoundedCornerShape(10.dp))
-                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+    val recent = epg.recentProgramme(channel)
+    val progress =
+        recent?.now?.let {
+            val span = (it.endAt - it.startAt).coerceAtLeast(1L)
+            ((System.currentTimeMillis() - it.startAt).toFloat() / span).coerceIn(0f, 1f)
+        } ?: 0f
+    Row(
+        modifier =
+            Modifier
+                .width(330.dp)
+                .height(96.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(MaterialTheme.colorScheme.surface)
                 .border(
-                    width = if (focused) 3.dp else 1.dp,
-                    color = if (focused) MaterialTheme.colorScheme.primary else Color.Transparent,
-                    shape = RoundedCornerShape(10.dp),
-                ),
-        ) {
-            AsyncImage(
-                model = item.poster,
-                contentDescription = item.title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
+                    if (focused) 3.dp else 1.dp,
+                    if (focused) MaterialTheme.colorScheme.primary else Color.Transparent,
+                    RoundedCornerShape(16.dp),
+                )
+                .onFocusChanged { focused = it.isFocused }
+                .focusable()
+                .handleKeyEvents(onSelect = onClick)
+                .clickable(onClick = onClick)
+                .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        AsyncImage(
+            model = channel.logo,
+            contentDescription = channel.name,
+            contentScale = ContentScale.Crop,
+            modifier =
+                Modifier
+                    .width(112.dp)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)),
+        )
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(channel.name, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+            Text(
+                recent?.now?.title ?: "暂无节目信息",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
-
-            if (item.rating.isNotBlank()) {
-                Text(
-                    text = item.rating,
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(8.dp)
-                        .background(
-                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f),
-                            shape = RoundedCornerShape(6.dp),
-                        )
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)),
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth(progress)
+                        .fillMaxHeight()
+                        .background(MaterialTheme.colorScheme.primary),
                 )
             }
         }
-
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = item.title,
-            style = MaterialTheme.typography.titleSmall,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        if (item.year.isNotBlank()) {
-            Text(
-                text = item.year,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-            )
-        }
     }
 }
 
 @Composable
-private fun VodHistoryCard(
+private fun RecentVodCard(
     entry: VodPlayHistory,
     onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
-    val progress = if (entry.durationMs > 0L) {
-        (entry.positionMs * 100 / entry.durationMs).coerceIn(0L, 100L)
-    } else {
-        0L
-    }
-
-    Column(
-        modifier = Modifier
-            .width(100.dp)
-            .onFocusChanged { focused = it.isFocused }
-            .focusable()
-            .handleKeyEvents(onSelect = onClick),
+    val progress =
+        if (entry.durationMs > 0L) (entry.positionMs.toFloat() / entry.durationMs).coerceIn(0f, 1f) else 0f
+    Row(
+        modifier =
+            Modifier
+                .width(330.dp)
+                .height(96.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(MaterialTheme.colorScheme.surface)
+                .border(
+                    if (focused) 3.dp else 1.dp,
+                    if (focused) MaterialTheme.colorScheme.primary else Color.Transparent,
+                    RoundedCornerShape(16.dp),
+                )
+                .onFocusChanged { focused = it.isFocused }
+                .focusable()
+                .handleKeyEvents(onSelect = onClick)
+                .clickable(onClick = onClick)
+                .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         AsyncImage(
             model = entry.poster,
             contentDescription = entry.title,
             contentScale = ContentScale.Crop,
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(2f / 3f)
-                .clip(RoundedCornerShape(8.dp))
-                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
-                .border(
-                    width = if (focused) 3.dp else 1.dp,
-                    color = if (focused) MaterialTheme.colorScheme.primary else Color.Transparent,
-                    shape = RoundedCornerShape(8.dp),
-                ),
+            modifier =
+                Modifier
+                    .width(68.dp)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)),
+        )
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(entry.title, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+            Text(
+                "${entry.episodeName.ifBlank { "第${entry.episodeIndex + 1}集" }} · ${(progress * PROGRESS_MAX).toInt()}%",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+            )
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)),
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth(progress)
+                        .fillMaxHeight()
+                        .background(MaterialTheme.colorScheme.primary),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun VodShelves(
+    onMediaSelected: (VodItem) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        VodShelf(type = VodType.TV, onMediaSelected = onMediaSelected)
+        VodShelf(type = VodType.MOVIE, onMediaSelected = onMediaSelected)
+        VodShelf(type = VodType.ANIME, onMediaSelected = onMediaSelected)
+    }
+}
+
+@Composable
+private fun VodShelf(
+    type: VodType,
+    onMediaSelected: (VodItem) -> Unit,
+) {
+    var items by remember(type) { mutableStateOf<List<VodItem>>(emptyList()) }
+    var loading by remember(type) { mutableStateOf(true) }
+    LaunchedEffect(type) {
+        loading = true
+        items = runCatching { DoubanRepository.recommend(type, count = VOD_SHELF_COUNT) }.getOrDefault(emptyList())
+        loading = false
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = type.label,
+            style = MaterialTheme.typography.titleLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Spacer(Modifier.width(10.dp))
+        Text(
+            text = "来自点播源",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
+        )
+    }
+    if (loading && items.isEmpty()) {
+        Box(Modifier.fillMaxWidth().height(80.dp), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator()
+        }
+    } else if (items.isEmpty()) {
+        Text(
+            "暂无内容（可在设置 → 内容与导航 配置点播源）",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
+            modifier = Modifier.padding(vertical = 8.dp),
+        )
+    } else {
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            items(items, key = { it.key }) { item ->
+                VodPoster(item = item, onClick = { onMediaSelected(item) })
+            }
+        }
+    }
+}
+
+@Composable
+private fun VodPoster(
+    item: VodItem,
+    onClick: () -> Unit,
+) {
+    var focused by remember { mutableStateOf(false) }
+    Column(
+        modifier =
+            Modifier
+                .width(118.dp)
+                .onFocusChanged { focused = it.isFocused }
+                .focusable()
+                .handleKeyEvents(onSelect = onClick)
+                .clickable(onClick = onClick),
+    ) {
+        AsyncImage(
+            model = item.poster,
+            contentDescription = item.title,
+            contentScale = ContentScale.Crop,
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(2f / 3f)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                    .border(
+                        if (focused) 3.dp else 1.dp,
+                        if (focused) MaterialTheme.colorScheme.primary else Color.Transparent,
+                        RoundedCornerShape(12.dp),
+                    ),
         )
         Spacer(Modifier.height(6.dp))
-        Text(
-            text = entry.title,
-            style = MaterialTheme.typography.bodySmall,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Text(
-            text = "${entry.episodeName.ifBlank { "第${entry.episodeIndex + 1}集" }} · ${progress}%",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.primary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Text(item.title, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

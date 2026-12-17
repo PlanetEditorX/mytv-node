@@ -255,7 +255,22 @@ fun MainScreen(
             composable(Screens.Home()) {
                 HomeScreen(
                     onOpenLive = { navController.navigateSingleTop(Screens.Live()) },
+                    onOpenChannels = { navController.navigateSingleTop(Screens.Channels()) },
+                    onOpenFavorites = { navController.navigateSingleTop(Screens.Favorites()) },
+                    onOpenSearch = { navController.navigateSingleTop(Screens.Search()) },
+                    onOpenEpg = { navController.navigateSingleTop(Screens.Live()) },
                     onOpenSettings = { navController.navigateSingleTop(Screens.Settings()) },
+                    epgListProvider = epgListProvider,
+                    recentChannelsProvider = {
+                        settingsViewModel.iptvChannelFavoriteList
+                            .map { it.channel }
+                            .ifEmpty {
+                                listOfNotNull(
+                                    settingsViewModel.iptvChannelLastPlay.takeIf { it.name.isNotBlank() },
+                                )
+                            }
+                    },
+                    onChannelSelected = { onChannelSelected(it) },
                     onMediaSelected = {
                         navController.navigateSingleTop(
                             Screens.VodDetail.withArgs(it.id, it.type.name)
