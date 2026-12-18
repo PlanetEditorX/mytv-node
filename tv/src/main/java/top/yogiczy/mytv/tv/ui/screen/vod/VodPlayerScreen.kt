@@ -1,6 +1,8 @@
 package top.yogiczy.mytv.tv.ui.screen.vod
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateIntAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
@@ -9,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
@@ -18,6 +21,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -31,6 +35,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -39,11 +44,14 @@ import androidx.tv.material3.Text
 import kotlinx.coroutines.delay
 import top.yogiczy.mytv.core.data.entities.channel.ChannelLine
 import top.yogiczy.mytv.core.data.entities.vod.VodPlayHistory
+import top.yogiczy.mytv.tv.ui.material.ProgressBar
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.VideoPlayerScreen
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.rememberVideoPlayerState
 import top.yogiczy.mytv.tv.ui.utils.Configs
 
 private const val SEEK_STEP_MS = 10_000L
+/** OSD（节目信息/进度/提示）无操作后自动收起的时长 */
+private const val OSD_HIDE_DELAY_MS = 4_000L
 
 /**
  * 点播播放页：复用直播的播放内核，只做播放/暂停、左右快进快退与续播保存。
@@ -87,6 +95,25 @@ fun VodPlayerScreen(
     var switchSeekMs by remember { mutableLongStateOf(0L) }
     var lastKnownPosition by remember { mutableLongStateOf(0L) }
     var lastPositionChangeAt by remember { mutableLongStateOf(System.currentTimeMillis()) }
+
+    // OSD（节目信息 / 进度 / 提示）：进场先显示一次，无操作 4 秒后淡出；任意按键唤醒
+    var controlsVisible by remember { mutableStateOf(true) }
+    // 用自增 token 触发计时重启，保证连按左右键时收起时间从最后一次操作重新算
+    var controlsHideToken by remember { mutableIntStateOf(0) }
+    // 左右键快进/快退后的反馈：显示目标时间与进度条，2 秒后随 OSD 一起收起
+    var seekHint by remember { mutableStateOf<Long?>(null) }
+    var seekHintHideToken by remember { mutableIntStateOf(0) }
+
+    fun showControls() {
+        controlsVisible = true
+        controlsHideToken += 1
+    }
+
+    fun showSeekHint(positionMs: Long) {
+        seekHint = positionMs
+        seekHintHideToken += 1
+        showControls()
+    }
 
     fun saveProgress() {
         // 必须从最新的 requestIndex 取，不能闭包捕获首次组合时的 active：
@@ -233,6 +260,23 @@ fun VodPlayerScreen(
         onDispose { saveProgress() }
     }
 
+    // OSD 自动收起：借鉴 izuko-tv 的空闲计时——暂停时不收（用户可能停在画面上看），
+    // 播放中无操作才收起；任意按键通过 controlsHideToken 重启计时。
+    LaunchedEffect(controlsHideToken) {
+        delay(OSD_HIDE_DELAY_MS)
+        if (playerState.isPlaying) {
+            controlsVisible = false
+            seekHint = null
+        }
+    }
+
+    // seek 反馈单独计时，比 OSD 稍早收起，避免进度提示一直盖在画面上
+    LaunchedEffect(seekHintHideToken) {
+        if (seekHint == null) return@LaunchedEffect
+        delay(2_000)
+        seekHint = null
+    }
+
     LaunchedEffect(Unit) { focusRequester.requestFocus() }
 
     if (active == null) {
@@ -254,13 +298,15 @@ fun VodPlayerScreen(
                 when (event.key) {
                     Key.DirectionCenter, Key.Enter, Key.Spacebar -> {
                         if (playerState.isPlaying) playerState.pause() else playerState.play()
+                        showControls()
                         true
                     }
 
                     Key.DirectionLeft -> {
-                        val target = (playerState.currentPosition - SEEK_STEP_MS)
-                            .coerceAtLeast(0L)
-                        playerState.seekTo(target)
+                        val target = (seekHint ?: playerState.currentPosition) - SEEK_STEP_MS
+                        val clamped = target.coerceAtLeast(0L)
+                        playerState.seekTo(clamped)
+                        showSeekHint(clamped)
                         true
                     }
 
@@ -268,9 +314,12 @@ fun VodPlayerScreen(
                         val max = if (playerState.duration > 0L) {
                             playerState.duration
                         } else {
-                            playerState.currentPosition + SEEK_STEP_MS
+                            (seekHint ?: playerState.currentPosition) + SEEK_STEP_MS
                         }
-                        playerState.seekTo((playerState.currentPosition + SEEK_STEP_MS).coerceAtMost(max))
+                        val clamped = ((seekHint ?: playerState.currentPosition) + SEEK_STEP_MS)
+                            .coerceAtMost(max)
+                        playerState.seekTo(clamped)
+                        showSeekHint(clamped)
                         true
                     }
 
@@ -301,10 +350,19 @@ fun VodPlayerScreen(
             },
         )
 
+        // OSD 淡入淡出：收起时不占焦点、不透事件交给播放器
+        val controlsAlphaInt by animateIntAsState(
+            targetValue = if (controlsVisible) 1000 else 0,
+            animationSpec = tween(300),
+            label = "vod-controls-alpha",
+        )
+        val controlsAlpha = controlsAlphaInt / 1000f
+
         Column(
             modifier = Modifier
                 .align(Alignment.TopStart)
-                .padding(24.dp),
+                .padding(24.dp)
+                .graphicsLayer { alpha = controlsAlpha },
         ) {
             Text(
                 text = "点播",
@@ -353,30 +411,63 @@ fun VodPlayerScreen(
             }
         }
 
-        Row(
+        // 底部控制条：进度条 + 播放状态/时间/按键提示，随 OSD 淡入淡出
+        // seek 时圆点显示目标位置（seekHint），并在上方浮出 ±10 秒提示
+        Column(
             modifier = Modifier
                 .align(Alignment.BottomStart)
-                .padding(24.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                .padding(24.dp)
+                .graphicsLayer { alpha = controlsAlpha },
         ) {
-            Text(
-                text = if (playerState.isPlaying) "暂停" else "播放",
-                style = MaterialTheme.typography.titleMedium,
-                color = Color.White,
+            val duration = playerState.duration
+            val shownPosition = seekHint ?: playerState.currentPosition
+            val progress = if (duration > 0L) {
+                (shownPosition.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
+            } else {
+                0f
+            }
+
+            seekHint?.let { target ->
+                val delta = target - playerState.currentPosition
+                Text(
+                    text = "${if (delta >= 0) "快进" else "快退"} ${formatPlaybackPosition(target)}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color(0xFF7FD1FF),
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
+            }
+
+            ProgressBar(
+                process = progress,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp),
             )
-            Text(
-                text = "${formatPlaybackPosition(playerState.currentPosition)} / ${
-                    formatPlaybackPosition(playerState.duration)
-                }",
-                style = MaterialTheme.typography.bodyMedium,
-                color = Color.White.copy(alpha = 0.8f),
-            )
-            Text(
-                text = "确定 播放/暂停 · 左右 ±10 秒 · 返回退出",
-                style = MaterialTheme.typography.labelMedium,
-                color = Color.White.copy(alpha = 0.55f),
-            )
+
+            Spacer(Modifier.height(14.dp))
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Text(
+                    text = if (playerState.isPlaying) "暂停" else "播放",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Color.White,
+                )
+                Text(
+                    text = "${formatPlaybackPosition(shownPosition)} / ${
+                        formatPlaybackPosition(duration)
+                    }",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color.White.copy(alpha = 0.8f),
+                )
+                Text(
+                    text = "确定 播放/暂停 · 左右 ±10 秒 · 返回退出",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Color.White.copy(alpha = 0.55f),
+                )
+            }
         }
     }
 }
