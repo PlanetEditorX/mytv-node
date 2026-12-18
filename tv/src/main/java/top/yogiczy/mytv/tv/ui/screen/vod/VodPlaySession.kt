@@ -25,6 +25,7 @@ data class VodNextEpisode(
     val lineName: String,
     val episodeName: String,
     val episodeIndex: Int,
+    val alternates: List<VodAlternate> = emptyList(),
 )
 
 data class VodPlayRequest(
@@ -151,6 +152,8 @@ object VodPlaySession {
         result: VodPlayResult,
         lineName: String,
         episodeIndex: Int,
+        results: List<VodPlayResult> = listOf(result),
+        selectedIndex: Int = 0,
     ): List<VodNextEpisode> {
         val line = result.lines.firstOrNull { it.name == lineName } ?: return emptyList()
         return line.episodes
@@ -163,6 +166,13 @@ object VodPlaySession {
                     lineName = line.name,
                     episodeName = it.name,
                     episodeIndex = it.index,
+                    alternates = alternatesFor(
+                        results = results,
+                        selectedIndex = selectedIndex,
+                        currentUrl = it.url,
+                        episodeIndex = it.index,
+                        episodeName = it.name,
+                    ),
                 )
             }
     }

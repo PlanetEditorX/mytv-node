@@ -120,6 +120,11 @@ fun VodDetailScreen(
                 year = item.year,
                 extraTitles = detail?.searchTitles.orEmpty(),
                 onStage = { stage -> sourceState = VodSourceState.Loading(stage) },
+                onProgress = { done, total, found ->
+                    sourceState = VodSourceState.Loading(
+                        "正在搜索 $total 个数据源… 已完成 $done · 找到 $found 个",
+                    )
+                },
             )
         }.getOrDefault(emptyList())
 
@@ -285,7 +290,15 @@ private fun VodDetailContent(
                         )
                     }
                     val upNext = results.getOrNull(index)
-                        ?.let { VodPlaySession.upNextFor(it, history.lineName, history.episodeIndex) }
+                        ?.let {
+                            VodPlaySession.upNextFor(
+                                result = it,
+                                lineName = history.lineName,
+                                episodeIndex = history.episodeIndex,
+                                results = results,
+                                selectedIndex = index,
+                            )
+                        }
                         .orEmpty()
                     VodPlaySession.fromHistory(history).copy(
                         alternates = alternates,
@@ -480,6 +493,8 @@ private fun VodEpisodes(
                                     result = result,
                                     lineName = line.name,
                                     episodeIndex = episode.index,
+                                    results = results,
+                                    selectedIndex = sourceIndex,
                                 ),
                             )
                         )

@@ -6,6 +6,8 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -306,6 +308,7 @@ object VodPlaybackResolver {
         year: String,
         extraTitles: List<String> = emptyList(),
         onStage: (String) -> Unit = {},
+        onProgress: (done: Int, total: Int, found: Int) -> Unit = { _, _, _ -> },
     ): List<VodPlayResult> {
         if (sources.isEmpty() || title.isBlank()) return emptyList()
 
@@ -342,7 +345,10 @@ object VodPlaybackResolver {
         }
         loadedBySource.forEach { sites += it }
 
-        val candidates = sites.take(MAX_SITES)
+        // 用户配置里常混着与内置源相同的采集接口，按 API 去重，避免同一站搜两遍。
+        val candidates = sites
+            .distinctBy { "${it.site.apiKind}::${it.site.api}" }
+            .take(MAX_SITES)
         log.i("候选采集站 ${candidates.size}：${candidates.joinToString { it.site.name }}")
         // girigiri 走代理时握手比采集站慢，完美匹配后多等一会儿，避免它还没回来就被取消。
         val perfectGraceMs = 6_000L
@@ -352,13 +358,17 @@ object VodPlaybackResolver {
         }
 
         onStage("搜索 ${candidates.size} 个采集站…")
+        onProgress(0, candidates.size, 0)
 
+        // 22 个采集站不能一次全打出去：设备只有 4 核，OkHttp 并发过高会互相拖慢。
+        // 6 并发 ≈ 4 轮，既接近 izuko 的节奏，也能在总超时内收集到大部分站点。
+        val gate = Semaphore(6)
         val ranked = coroutineScope {
             val tasks = candidates.map { candidate ->
                 async {
                     runCatching {
                         withTimeoutOrNull(SITE_TIMEOUT_MS) {
-                            trySite(candidate, titles, year)
+                            gate.withPermit { trySite(candidate, titles, year) }
                         }
                     }.onFailure {
                         log.e("站点搜索失败：${candidate.site.name}", it)
@@ -377,6 +387,7 @@ object VodPlaybackResolver {
                     consumed[index] = true
                     runCatching { task.getCompleted() }.getOrNull()?.let { collected += it }
                 }
+                onProgress(consumed.count { it }, tasks.size, collected.size)
 
                 if (collected.any { it.score >= 100 }) {
                     if (perfectAt == null) perfectAt = System.currentTimeMillis()

@@ -56,19 +56,41 @@ object VodCatalog {
         else -> DoubanRepository.search(keyword)
     }
 
+    /** 新番时间表（带播出时刻与当前话数），供番剧页/首页轮播使用 */
+    suspend fun animeSchedule(): List<VodItem> = BangumiRepository.schedule()
+
+    /** 番剧排行榜，支持翻页 */
+    suspend fun animeRank(start: Int = 0, count: Int = 30): List<VodItem> =
+        BangumiRepository.rank(offset = start, limit = count)
+
+    /** 按年份浏览番剧：服务端 `air_date` 过滤，不再拿当前季列表在本地筛 */
+    suspend fun animeByYear(
+        year: String,
+        start: Int = 0,
+        count: Int = 30,
+        sort: String = "heat",
+    ): List<VodItem> {
+        if (year == "更早") return BangumiRepository.searchBefore(2018, start, count, sort)
+        return BangumiRepository.searchByYear(year, start, count, sort)
+    }
+
     private suspend fun animeList(
         start: Int,
         count: Int,
         tag: String,
         sort: String,
     ): List<VodItem> {
-        if (sort == "rank") {
-            // 排行榜只有首页有意义：不再按 start 翻页，避免用户越翻越空
-            if (start > 0) return emptyList()
-            return BangumiRepository.rank(offset = 0, limit = count)
+        // 年份 / 更早：Bangumi 搜索接口真分页
+        if (tag == "更早") return animeByYear(tag, start, count, if (sort == "rank") "rank" else "heat")
+        if (tag.length == 4 && tag.all { it.isDigit() }) {
+            return animeByYear(tag, start, count, if (sort == "rank") "rank" else "heat")
         }
 
-        val all = BangumiRepository.calendar()
+        if (sort == "rank") {
+            return BangumiRepository.rank(offset = start, limit = count)
+        }
+
+        val all = BangumiRepository.schedule()
         if (all.isEmpty()) return emptyList()
 
         val today = todayWeekday()
@@ -82,10 +104,7 @@ object VodCatalog {
             "time" -> filtered.sortedWith(
                 compareByDescending<VodItem> { it.year }.thenByDescending { it.rating.toDoubleOrNull() ?: 0.0 }
             )
-            "rank" -> filtered.sortedByDescending { it.rating.toDoubleOrNull() ?: 0.0 }
-            else -> filtered.sortedWith(
-                compareBy<VodItem> { it.weekday }.thenByDescending { it.rating.toDoubleOrNull() ?: 0.0 }
-            )
+            else -> filtered
         }
         return sorted.drop(start).take(count)
     }

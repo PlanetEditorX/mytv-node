@@ -138,6 +138,10 @@ fun HomeScreen(
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             HomeTopBar(now = now)
+            HomeCarousel(
+                onMediaSelected = onMediaSelected,
+                onOpenVod = onOpenVod,
+            )
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                 HomeHero(
                     channel = recentChannels.firstOrNull(),
@@ -173,6 +177,271 @@ fun HomeScreen(
                     onChannelSelected = onChannelSelected,
                     onHistorySelected = onHistorySelected,
                 )
+            }
+            HomeRecommendRows(
+                onMediaSelected = onMediaSelected,
+                onOpenVod = onOpenVod,
+            )
+        }
+    }
+}
+
+@Composable
+private fun HomeCarousel(
+    onMediaSelected: (VodItem) -> Unit,
+    onOpenVod: (VodType) -> Unit,
+) {
+    var items by remember { mutableStateOf<List<VodItem>>(emptyList()) }
+    var index by remember { mutableStateOf(0) }
+    var focused by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        val currentYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR).toString()
+        items = runCatching {
+            VodCatalog.animeByYear(currentYear, start = 0, count = 10, sort = "heat")
+        }.getOrDefault(emptyList()).ifEmpty {
+            runCatching { VodCatalog.animeRank(0, 10) }.getOrDefault(emptyList())
+        }
+        index = 0
+    }
+
+    LaunchedEffect(items.size, focused) {
+        if (items.size <= 1 || focused) return@LaunchedEffect
+        while (true) {
+            delay(7_000L)
+            index = (index + 1) % items.size
+        }
+    }
+
+    val item = items.getOrNull(index)
+    Box(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .height(390.dp)
+                .clip(RoundedCornerShape(28.dp))
+                .background(
+                    Brush.linearGradient(
+                        listOf(
+                            MaterialTheme.colorScheme.surface,
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
+                        ),
+                    ),
+                )
+                .border(
+                    if (focused) 3.dp else 1.dp,
+                    if (focused) MaterialTheme.colorScheme.primary else Color.Transparent,
+                    RoundedCornerShape(28.dp),
+                )
+                .onFocusChanged { focused = it.isFocused }
+                .focusable()
+                .handleKeyEvents(
+                    onLeft = {
+                        if (focused && items.isNotEmpty()) index = (index - 1 + items.size) % items.size
+                    },
+                    onRight = {
+                        if (focused && items.isNotEmpty()) index = (index + 1) % items.size
+                    },
+                    onSelect = { if (focused) item?.let(onMediaSelected) },
+                )
+                .clickable { item?.let(onMediaSelected) },
+    ) {
+        if (item != null) {
+            AsyncImage(
+                model = item.poster,
+                contentDescription = item.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(
+                                    MaterialTheme.colorScheme.background,
+                                    MaterialTheme.colorScheme.background.copy(alpha = 0.92f),
+                                    MaterialTheme.colorScheme.background.copy(alpha = 0.35f),
+                                    Color.Transparent,
+                                ),
+                            ),
+                        ),
+            )
+        }
+        Column(
+            modifier = Modifier.fillMaxSize().padding(horizontal = 48.dp, vertical = 40.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.Start,
+        ) {
+            Text(
+                "本季热门",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            Spacer(Modifier.height(12.dp))
+            Text(
+                item?.title?.ifBlank { "新番轮播" } ?: "新番轮播",
+                style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth(0.55f),
+            )
+            Spacer(Modifier.height(14.dp))
+            Text(
+                listOf(
+                    item?.rating?.takeIf { it.isNotBlank() }?.let { "★ $it" }.orEmpty(),
+                    item?.year.orEmpty(),
+                    item?.subtitle.orEmpty(),
+                ).filter { it.isNotBlank() }.joinToString("   "),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
+                maxLines = 1,
+            )
+            Spacer(Modifier.height(26.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Button(
+                    onClick = { item?.let(onMediaSelected) },
+                    modifier = Modifier.handleKeyEvents(onSelect = { item?.let(onMediaSelected) }),
+                ) {
+                    Text("立即观看")
+                }
+                Button(
+                    onClick = { onOpenVod(VodType.ANIME) },
+                    modifier = Modifier.handleKeyEvents(onSelect = { onOpenVod(VodType.ANIME) }),
+                ) {
+                    Text("新番时间表")
+                }
+            }
+            Spacer(Modifier.height(30.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items.forEachIndexed { dot, _ ->
+                    Box(
+                        Modifier
+                            .width(if (dot == index) 28.dp else 10.dp)
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(
+                                if (dot == index) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f),
+                            ),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeRecommendRows(
+    onMediaSelected: (VodItem) -> Unit,
+    onOpenVod: (VodType) -> Unit,
+) {
+    val currentYear = remember { java.util.Calendar.getInstance().get(java.util.Calendar.YEAR).toString() }
+    Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        HomeRecommendRow(
+            title = "番剧 · 本季热播",
+            type = VodType.ANIME,
+            load = { VodCatalog.animeByYear(currentYear, 0, 20, "heat") },
+            onMediaSelected = onMediaSelected,
+            onMore = { onOpenVod(VodType.ANIME) },
+        )
+        HomeRecommendRow(
+            title = "番剧 · 高分经典",
+            type = VodType.ANIME,
+            load = { VodCatalog.animeRank(0, 20) },
+            onMediaSelected = onMediaSelected,
+            onMore = { onOpenVod(VodType.ANIME) },
+        )
+        HomeRecommendRow(
+            title = "番剧 · 2025",
+            type = VodType.ANIME,
+            load = { VodCatalog.animeByYear("2025", 0, 20, "rank") },
+            onMediaSelected = onMediaSelected,
+            onMore = { onOpenVod(VodType.ANIME) },
+        )
+        HomeRecommendRow(
+            title = "电视剧",
+            type = VodType.TV,
+            load = { VodCatalog.recommend(VodType.TV, 0, 20) },
+            onMediaSelected = onMediaSelected,
+            onMore = { onOpenVod(VodType.TV) },
+        )
+        HomeRecommendRow(
+            title = "电影",
+            type = VodType.MOVIE,
+            load = { VodCatalog.recommend(VodType.MOVIE, 0, 20) },
+            onMediaSelected = onMediaSelected,
+            onMore = { onOpenVod(VodType.MOVIE) },
+        )
+    }
+}
+
+@Composable
+private fun HomeRecommendRow(
+    title: String,
+    type: VodType,
+    load: suspend () -> List<VodItem>,
+    onMediaSelected: (VodItem) -> Unit,
+    onMore: () -> Unit,
+) {
+    var items by remember(title) { mutableStateOf<List<VodItem>>(emptyList()) }
+    var loading by remember(title) { mutableStateOf(true) }
+    LaunchedEffect(title) {
+        loading = true
+        items = runCatching { load() }.getOrDefault(emptyList())
+        loading = false
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Spacer(Modifier.width(10.dp))
+        Text(
+            text = type.label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f),
+        )
+        Spacer(Modifier.weight(1f))
+        if (items.isNotEmpty()) {
+            var focused by remember { mutableStateOf(false) }
+            Text(
+                "查看更多 ›",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+                modifier =
+                    Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(
+                            if (focused) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+                            else Color.Transparent,
+                        )
+                        .onFocusChanged { focused = it.isFocused }
+                        .focusable()
+                        .handleKeyEvents(onSelect = onMore)
+                        .clickable(onClick = onMore)
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+            )
+        }
+    }
+    if (loading && items.isEmpty()) {
+        Box(Modifier.fillMaxWidth().height(80.dp), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator()
+        }
+    } else if (items.isEmpty()) {
+        Text(
+            "暂无内容",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
+            modifier = Modifier.padding(vertical = 8.dp),
+        )
+    } else {
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            items(items, key = { it.key }) { item ->
+                VodPoster(item = item, onClick = { onMediaSelected(item) })
             }
         }
     }

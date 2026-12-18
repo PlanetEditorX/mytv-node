@@ -58,6 +58,20 @@ val BUILTIN_VOD_CMS_SOURCES: List<VodSource> = listOf(
     VodSource(name = "光速资源", directApi = "https://api.guangsuapi.com/api.php/provide/vod/"),
     VodSource(name = "无尽资源", directApi = "https://api.wujinapi.com/api.php/provide/vod/"),
     VodSource(name = "360资源", directApi = "https://360zy.com/api.php/provide/vod/"),
+    // 以下接口在 2026-12 逐条探测可用，和 izuko-tv 的「多采集站并发搜索」对齐。
+    VodSource(name = "百度资源", directApi = "https://api.apibdzy.com/api.php/provide/vod/"),
+    VodSource(name = "暴风资源", directApi = "https://bfzyapi.com/api.php/provide/vod/"),
+    VodSource(name = "极速资源", directApi = "https://jszyapi.com/api.php/provide/vod/"),
+    VodSource(name = "最大资源", directApi = "https://api.zuidapi.com/api.php/provide/vod/"),
+    VodSource(name = "索尼资源", directApi = "https://suoniapi.com/api.php/provide/vod/"),
+    VodSource(name = "闪电资源", directApi = "https://sdzyapi.com/api.php/provide/vod/"),
+    VodSource(name = "豪华资源", directApi = "https://hhzyapi.com/api.php/provide/vod/"),
+    VodSource(name = "如意资源", directApi = "https://cj.rycjapi.com/api.php/provide/vod/"),
+    VodSource(name = "1080资源", directApi = "https://api.1080zyku.com/inc/api_mac10.php"),
+    VodSource(name = "无尽备用", directApi = "https://api.wujinapi.me/api.php/provide/vod/"),
+    VodSource(name = "非凡备用", directApi = "https://cj.ffzyapi.com/api.php/provide/vod/"),
+    VodSource(name = "量子备用", directApi = "https://cj.lziapi.com/api.php/provide/vod/"),
+    VodSource(name = "电影天堂", directApi = "https://caiji.dyttzyapi.com/api.php/provide/vod/"),
     // 来自 izuko-tv 内置 rule 源（BundledSubscriptions 之外的 girigiri 爱动漫 API）。
     // 它直接返回苹果 CMS 同构的 vod_play_from / vod_play_url，且自带繁/简两条线路，
     // 对冷门番剧（如「葬送的芙莉莲 第二季」）的覆盖率明显高于采集聚合站。

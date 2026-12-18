@@ -20,6 +20,11 @@ import top.yogiczy.mytv.core.data.entities.vod.VodType
 import top.yogiczy.mytv.core.data.network.BangumiEch
 import top.yogiczy.mytv.core.data.network.request
 import top.yogiczy.mytv.core.data.utils.Loggable
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 
 /**
  * Bangumi（bgm.tv）公开目录：新番时间表 / 排行榜 / 搜索 / 详情。
@@ -36,6 +41,10 @@ object BangumiRepository : Loggable("BangumiRepository") {
 
     private const val BASE = "https://api.bgm.tv"
     private const val UA = "mytv-node/1.0 (https://github.com/PlanetEditorX/mytv-node)"
+    private const val DAY_MS = 24L * 60 * 60 * 1000
+    private const val SCHEDULE_TTL_MS = 6L * 60 * 60 * 1000
+    private const val RULES_TTL_MS = 24L * 60 * 60 * 1000
+    private val BROADCAST_REGEX = Regex("""^R/(.+)/P(\d+)D$""")
 
     /** 1=周一 … 7=周日（Bangumi weekday.id 约定） */
     val WEEKDAY_LABELS = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
@@ -100,11 +109,211 @@ object BangumiRepository : Loggable("BangumiRepository") {
         }
     }
 
+    /**
+     * 新番时间表：在 [calendar] 的基础上补上「具体播出时刻 + 当前第几话」。
+     *
+     * 时刻来自 bangumi-data 的月文件（`broadcast: R/<起始时刻>/P7D`），
+     * 按起始时刻和周期推算当前话数，不需要为 114 部逐个请求分集接口。
+     * 整份缓存 6 小时，失败时退回上一次结果。
+     */
+    suspend fun schedule(): List<VodItem> {
+        val now = System.currentTimeMillis()
+        if (scheduleCache.isNotEmpty() && now - scheduleCacheAt < SCHEDULE_TTL_MS) {
+            return scheduleCache
+        }
+
+        val all = calendar()
+        if (all.isEmpty()) return scheduleCache
+
+        val rules = runCatching { loadBroadcastRules() }.getOrDefault(emptyMap())
+        val enriched = all.map { item ->
+            val rawId = item.id.removePrefix(ID_PREFIX).toIntOrNull()
+            val rule = rawId?.let { rules[it] } ?: return@map item
+            val time = formatAirTime(rule.startMillis)
+            val episode = episodeOf(rule, now)
+            val meta = buildList {
+                if (time.isNotBlank()) add(time)
+                if (episode > 0) add("第${episode}话")
+            }.joinToString(" · ")
+            item.copy(
+                airTime = time,
+                airEpisode = episode,
+                subtitle = meta.ifBlank { item.subtitle },
+            )
+        }.sortedWith(compareBy<VodItem>({ it.weekday }, { it.airTime.ifBlank { "99:99" } }))
+
+        scheduleCache = enriched
+        scheduleCacheAt = now
+        return enriched
+    }
+
+    private data class BroadcastRule(val startMillis: Long, val intervalDays: Int)
+
+    @Volatile
+    private var scheduleCacheAt: Long = 0L
+
+    @Volatile
+    private var scheduleCache: List<VodItem> = emptyList()
+
+    @Volatile
+    private var rulesCacheAt: Long = 0L
+
+    @Volatile
+    private var rulesCache: Map<Int, BroadcastRule> = emptyMap()
+
+    private suspend fun loadBroadcastRules(): Map<Int, BroadcastRule> {
+        val now = System.currentTimeMillis()
+        if (rulesCache.isNotEmpty() && now - rulesCacheAt < RULES_TTL_MS) return rulesCache
+
+        val calendar = Calendar.getInstance()
+        val out = LinkedHashMap<Int, BroadcastRule>()
+        repeat(6) {
+            val year = calendar.get(Calendar.YEAR)
+            val month = calendar.get(Calendar.MONTH) + 1
+            fetchBangumiDataMonth(year, month)?.forEach { (id, rule) -> out[id] = rule }
+            calendar.add(Calendar.MONTH, -1)
+        }
+        if (out.isNotEmpty()) {
+            rulesCache = out
+            rulesCacheAt = now
+        }
+        return if (out.isNotEmpty()) out else rulesCache
+    }
+
+    private suspend fun fetchBangumiDataMonth(year: Int, month: Int): Map<Int, BroadcastRule>? {
+        val path = "%04d/%02d.json".format(year, month)
+        val urls = listOf(
+            "https://cdn.jsdelivr.net/gh/bangumi-data/bangumi-data@master/data/items/$path",
+            "https://raw.githubusercontent.com/bangumi-data/bangumi-data/master/data/items/$path",
+        )
+        for (url in urls) {
+            val body = runCatching {
+                url.request(builder = { it.header("User-Agent", UA) }) { response, _ -> response.body?.string() }
+            }.getOrNull().orEmpty()
+            if (body.isBlank()) continue
+            val array = runCatching { json.parseToJsonElement(body) as? JsonArray }.getOrNull() ?: continue
+            val out = LinkedHashMap<Int, BroadcastRule>()
+            array.forEach { el ->
+                val obj = el as? JsonObject ?: return@forEach
+                val broadcast = obj.str("broadcast").trim()
+                if (broadcast.isBlank()) return@forEach
+                val siteId = (obj["sites"] as? JsonArray)
+                    ?.mapNotNull { it as? JsonObject }
+                    ?.firstOrNull { it.str("site") == "bangumi" }
+                    ?.str("id")
+                    ?.toIntOrNull()
+                    ?: return@forEach
+                parseBroadcast(broadcast)?.let { out[siteId] = it }
+            }
+            if (out.isNotEmpty()) return out
+        }
+        return null
+    }
+
+    private fun parseBroadcast(raw: String): BroadcastRule? {
+        val match = BROADCAST_REGEX.matchEntire(raw.trim()) ?: return null
+        val days = match.groupValues[2].toIntOrNull()?.takeIf { it in 1..60 } ?: return null
+        val start = parseIsoMillis(match.groupValues[1]) ?: return null
+        return BroadcastRule(startMillis = start, intervalDays = days)
+    }
+
+    private fun parseIsoMillis(text: String): Long? {
+        val patterns = listOf("yyyy-MM-dd'T'HH:mm:ss.SSSX", "yyyy-MM-dd'T'HH:mm:ssX")
+        for (pattern in patterns) {
+            val format = SimpleDateFormat(pattern, Locale.US)
+            format.timeZone = TimeZone.getTimeZone("UTC")
+            val parsed = runCatching { format.parse(text) }.getOrNull() ?: continue
+            return parsed.time
+        }
+        return null
+    }
+
+    private fun formatAirTime(millis: Long): String {
+        val format = SimpleDateFormat("HH:mm", Locale.CHINA)
+        format.timeZone = TimeZone.getDefault()
+        return format.format(Date(millis))
+    }
+
+    private fun episodeOf(rule: BroadcastRule, now: Long): Int {
+        val elapsed = now - rule.startMillis
+        if (elapsed < 0) return 0
+        return (elapsed / (rule.intervalDays * DAY_MS)).toInt() + 1
+    }
+
     /** 排行榜：`GET /v0/subjects?type=2&sort=rank`（type=2 动画） */
     suspend fun rank(offset: Int = 0, limit: Int = 30): List<VodItem> {
         val root = runCatching {
             get("$BASE/v0/subjects?type=2&sort=rank&limit=$limit&offset=$offset")
         }.onFailure { log.e("拉取 Bangumi 排行榜失败", it) }.getOrNull() as? JsonObject ?: return emptyList()
+
+        val data = root["data"] as? JsonArray ?: return emptyList()
+        return data.mapNotNull { el -> (el as? JsonObject)?.let { parseSubject(it, 0) } }
+    }
+
+    /**
+     * 按首播年份搜索动画：`POST /v0/search/subjects`，`air_date` 服务端过滤。
+     *
+     * 这是番剧「2025 / 2024」等年份切换的数据来源。以前是拿当前季的时间表在
+     * 客户端按 year 过滤，结果只有当前季那几十部，切到往年必然为空。
+     */
+    suspend fun searchByYear(
+        year: String,
+        offset: Int = 0,
+        limit: Int = 30,
+        sort: String = "heat",
+    ): List<VodItem> {
+        val y = year.toIntOrNull() ?: return emptyList()
+        return searchByAirDate(
+            from = "%04d-01-01".format(y),
+            to = "%04d-01-01".format(y + 1),
+            offset = offset,
+            limit = limit,
+            sort = sort,
+        )
+    }
+
+    /** 早于 [beforeYear] 的动画，按评分排序（「更早」筛选用） */
+    suspend fun searchBefore(
+        beforeYear: Int,
+        offset: Int = 0,
+        limit: Int = 30,
+        sort: String = "rank",
+    ): List<VodItem> = searchByAirDate(
+        from = "",
+        to = "%04d-01-01".format(beforeYear),
+        offset = offset,
+        limit = limit,
+        sort = sort,
+    )
+
+    private suspend fun searchByAirDate(
+        from: String,
+        to: String,
+        offset: Int,
+        limit: Int,
+        sort: String,
+    ): List<VodItem> {
+        val payload = buildJsonObject {
+            put("keyword", "")
+            put("sort", sort)
+            putJsonObject("filter") {
+                putJsonArray("type") { add(JsonPrimitive(2)) }
+                putJsonArray("air_date") {
+                    if (from.isBlank()) {
+                        add(JsonPrimitive("<$to"))
+                    } else {
+                        add(JsonPrimitive(">=$from"))
+                        add(JsonPrimitive("<$to"))
+                    }
+                }
+                put("nsfw", false)
+            }
+        }.toString()
+
+        val root = runCatching {
+            post("$BASE/v0/search/subjects?limit=$limit&offset=$offset", payload)
+        }.onFailure { log.e("按年份搜索 Bangumi 失败：$from~$to", it) }.getOrNull() as? JsonObject
+            ?: return emptyList()
 
         val data = root["data"] as? JsonArray ?: return emptyList()
         return data.mapNotNull { el -> (el as? JsonObject)?.let { parseSubject(it, 0) } }

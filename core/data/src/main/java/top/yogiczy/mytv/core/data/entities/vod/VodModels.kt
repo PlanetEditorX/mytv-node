@@ -22,6 +22,10 @@ data class VodItem(
     val type: VodType = VodType.TV,
     /** 放送星期：1=周一 … 7=周日；0 表示未知（豆瓣来源或无放送日） */
     val weekday: Int = 0,
+    /** 新番时间表的本地播出时刻，如 `22:30`；空串表示未知 */
+    val airTime: String = "",
+    /** 当前播出到第几话；0 表示未知 */
+    val airEpisode: Int = 0,
 ) {
     val key: String get() = "${type.name}:$id"
 }

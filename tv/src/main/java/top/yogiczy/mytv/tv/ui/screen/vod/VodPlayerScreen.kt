@@ -5,6 +5,7 @@ import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +15,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -27,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
@@ -37,10 +42,12 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import coil.compose.AsyncImage
 import kotlinx.coroutines.delay
 import top.yogiczy.mytv.core.data.entities.channel.ChannelLine
 import top.yogiczy.mytv.core.data.entities.vod.VodPlayHistory
@@ -113,9 +120,13 @@ fun VodPlayerScreen(
     var seekHint by remember { mutableStateOf<Long?>(null) }
     var seekHintHideToken by remember { mutableIntStateOf(0) }
 
-    // ---- 播放中设置面板状态 ----
+    // ---- 播放中面板：片源 / 选集 / 设置，同一时间只开一个 ----
     var settingsOpen by remember { mutableStateOf(false) }
     var settingsFocus by remember { mutableIntStateOf(0) }
+    var sourcePanelOpen by remember { mutableStateOf(false) }
+    var sourcePanelFocus by remember { mutableIntStateOf(0) }
+    var episodePanelOpen by remember { mutableStateOf(false) }
+    var episodePanelFocus by remember { mutableIntStateOf(0) }
     var seekStepIndex by remember { mutableIntStateOf(SEEK_STEPS_MS.indexOf(SEEK_STEP_MS).coerceAtLeast(0)) }
     val seekStepMs = SEEK_STEPS_MS.getOrNull(seekStepIndex) ?: SEEK_STEP_MS
 
@@ -160,7 +171,13 @@ fun VodPlayerScreen(
     /** 切到指定线路/片源，保留当前播放进度（快速换源用） */
     fun switchTo(index: Int): Boolean {
         if (index !in requests.indices || index == requestIndex) return false
-        val resumeFrom = maxOf(playerState.currentPosition, requests.getOrNull(requestIndex)?.startPositionMs ?: 0L)
+        // switchSeekMs 要一起参与取最大：自动换源可能连续切多条线路，
+        // 后一次切换时播放器已被重置到 0，只有它还能保住最初的续播进度。
+        val resumeFrom = maxOf(
+            playerState.currentPosition,
+            requests.getOrNull(requestIndex)?.startPositionMs ?: 0L,
+            switchSeekMs,
+        )
         switchSeekMs = resumeFrom
         requestIndex = index
         showControls()
@@ -169,10 +186,10 @@ fun VodPlayerScreen(
 
     fun switchToNextAlternate(): Boolean = switchTo(requestIndex + 1)
 
-    /** 当前线路播完后自动连播下一集（同线路） */
-    fun advanceToNextEpisode(): Boolean {
+    /** 跳到当前线路的第 [nextIndex] 个后续剧集；0 即下一集 */
+    fun playUpNext(nextIndex: Int): Boolean {
         val current = requests.getOrNull(requestIndex) ?: return false
-        val next = current.upNext.firstOrNull() ?: return false
+        val next = current.upNext.getOrNull(nextIndex) ?: return false
         val nextRequest = current.copy(
             url = next.url,
             sourceName = next.sourceName,
@@ -182,17 +199,44 @@ fun VodPlayerScreen(
             episodeIndex = next.episodeIndex,
             startPositionMs = 0L,
             alternates = emptyList(),
-            upNext = current.upNext.drop(1),
+            upNext = current.upNext.drop(nextIndex + 1),
         )
+        // 选集后只保留这一集的线路，避免上一集的旧线路混进片源面板、
+        // 也保证自动换源只在当前集内进行。
+        requests.clear()
         requests.add(nextRequest)
+        next.alternates.forEach { alt ->
+            requests.add(
+                nextRequest.copy(
+                    url = alt.url,
+                    sourceName = alt.sourceName,
+                    siteName = alt.siteName,
+                    lineName = alt.lineName,
+                    episodeName = alt.episodeName,
+                    episodeIndex = alt.episodeIndex,
+                    alternates = emptyList(),
+                )
+            )
+        }
         switchSeekMs = 0L
-        requestIndex = requests.lastIndex
+        requestIndex = 0
+        sourcePanelFocus = 0
+        showControls()
         return true
     }
 
+    /** 当前线路播完后自动连播下一集（同线路） */
+    fun advanceToNextEpisode(): Boolean = playUpNext(0)
+
+    fun closePanels() {
+        settingsOpen = false
+        sourcePanelOpen = false
+        episodePanelOpen = false
+    }
+
     BackHandler {
-        if (settingsOpen) {
-            settingsOpen = false
+        if (settingsOpen || sourcePanelOpen || episodePanelOpen) {
+            closePanels()
             showControls()
             return@BackHandler
         }
@@ -293,8 +337,16 @@ fun VodPlayerScreen(
     // 起播阶段在 4s 时往往还在 buffering、isPlaying=false，旧代码只判断一次就什么都不
     // 做，之后又没有 token 变化来重新触发 —— OSD 于是一直显示。现在 isPlaying 变 true
     // 会重启计时；暂停时直接退出、保持显示，符合 izuko 的「暂停不收」语义。
-    LaunchedEffect(controlsHideToken, playerState.isPlaying) {
-        if (!playerState.isPlaying) return@LaunchedEffect
+    LaunchedEffect(
+        controlsHideToken,
+        playerState.isPlaying,
+        settingsOpen,
+        sourcePanelOpen,
+        episodePanelOpen,
+    ) {
+        if (!playerState.isPlaying || settingsOpen || sourcePanelOpen || episodePanelOpen) {
+            return@LaunchedEffect
+        }
         delay(OSD_HIDE_DELAY_MS)
         controlsVisible = false
         seekHint = null
@@ -367,55 +419,115 @@ fun VodPlayerScreen(
             .focusable()
             .onKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
-                when (event.key) {
-                    Key.DirectionCenter, Key.Enter, Key.Spacebar -> {
-                        if (settingsOpen) {
-                            // 设置面板里确认键=切换下一档，与左右键一致
-                            adjustSetting(1)
-                        } else {
-                            if (isPlaying) playerState.pause() else playerState.play()
-                            showControls()
+                val key = event.key
+
+                // 片源面板：按站点分组列表，上下选择、确定换源（保留进度）
+                if (sourcePanelOpen) {
+                    when (key) {
+                        Key.DirectionUp, Key.DirectionLeft ->
+                            sourcePanelFocus = (sourcePanelFocus - 1).coerceAtLeast(0)
+                        Key.DirectionDown, Key.DirectionRight ->
+                            sourcePanelFocus = (sourcePanelFocus + 1).coerceAtMost(requests.lastIndex)
+                        Key.DirectionCenter, Key.Enter -> {
+                            switchTo(sourcePanelFocus)
+                            sourcePanelFocus = requestIndex
                         }
+                        Key.Menu -> {
+                            sourcePanelOpen = false
+                            settingsOpen = true
+                            settingsFocus = 0
+                        }
+                        Key.Back -> closePanels()
+                        else -> {}
+                    }
+                    showControls()
+                    return@onKeyEvent true
+                }
+
+                // 选集面板：当前集 + 同线路后续剧集
+                if (episodePanelOpen) {
+                    val maxIndex = requests.getOrNull(requestIndex)?.upNext?.size ?: 0
+                    when (key) {
+                        Key.DirectionUp, Key.DirectionLeft ->
+                            episodePanelFocus = (episodePanelFocus - 1).coerceAtLeast(0)
+                        Key.DirectionDown, Key.DirectionRight ->
+                            episodePanelFocus = (episodePanelFocus + 1).coerceAtMost(maxIndex)
+                        Key.DirectionCenter, Key.Enter -> {
+                            if (episodePanelFocus > 0) playUpNext(episodePanelFocus - 1)
+                            episodePanelOpen = false
+                        }
+                        Key.Menu -> {
+                            episodePanelOpen = false
+                            settingsOpen = true
+                            settingsFocus = 0
+                        }
+                        Key.Back -> closePanels()
+                        else -> {}
+                    }
+                    showControls()
+                    return@onKeyEvent true
+                }
+
+                if (settingsOpen) {
+                    when (key) {
+                        Key.DirectionCenter, Key.Enter, Key.Spacebar -> adjustSetting(1)
+                        Key.DirectionLeft -> adjustSetting(-1)
+                        Key.DirectionRight -> adjustSetting(1)
+                        Key.DirectionUp -> settingsFocus = (settingsFocus - 1 + 6) % 6
+                        Key.DirectionDown -> settingsFocus = (settingsFocus + 1) % 6
+                        Key.Menu -> settingsOpen = false
+                        Key.Back -> closePanels()
+                        else -> {}
+                    }
+                    showControls()
+                    return@onKeyEvent true
+                }
+
+                when (key) {
+                    Key.DirectionCenter, Key.Enter, Key.Spacebar -> {
+                        if (isPlaying) playerState.pause() else playerState.play()
+                        showControls()
                         true
                     }
 
                     Key.DirectionLeft -> {
-                        if (settingsOpen) adjustSetting(-1)
-                        else {
-                            val target = (seekHint ?: playerState.currentPosition) - seekStepMs
-                            val clamped = target.coerceAtLeast(0L)
-                            playerState.seekTo(clamped)
-                            showSeekHint(clamped)
-                        }
+                        val target = (seekHint ?: playerState.currentPosition) - seekStepMs
+                        val clamped = target.coerceAtLeast(0L)
+                        playerState.seekTo(clamped)
+                        showSeekHint(clamped)
                         true
                     }
 
                     Key.DirectionRight -> {
-                        if (settingsOpen) adjustSetting(1)
-                        else {
-                            val max = if (playerState.duration > 0L) {
-                                playerState.duration
-                            } else {
-                                (seekHint ?: playerState.currentPosition) + seekStepMs
-                            }
-                            val clamped = ((seekHint ?: playerState.currentPosition) + seekStepMs)
-                                .coerceAtMost(max)
-                            playerState.seekTo(clamped)
-                            showSeekHint(clamped)
+                        val max = if (playerState.duration > 0L) {
+                            playerState.duration
+                        } else {
+                            (seekHint ?: playerState.currentPosition) + seekStepMs
                         }
+                        val clamped = ((seekHint ?: playerState.currentPosition) + seekStepMs)
+                            .coerceAtMost(max)
+                        playerState.seekTo(clamped)
+                        showSeekHint(clamped)
                         true
                     }
 
                     Key.DirectionUp -> {
-                        // 上键：面板开着就移动焦点，否则打开面板
-                        if (settingsOpen) settingsFocus = (settingsFocus - 1 + 6) % 6
-                        else settingsOpen = true
+                        sourcePanelOpen = true
+                        sourcePanelFocus = requestIndex
                         showControls()
                         true
                     }
 
                     Key.DirectionDown -> {
-                        if (settingsOpen) settingsFocus = (settingsFocus + 1) % 6
+                        episodePanelOpen = true
+                        episodePanelFocus = 0
+                        showControls()
+                        true
+                    }
+
+                    Key.Menu -> {
+                        settingsOpen = true
+                        settingsFocus = 0
                         showControls()
                         true
                     }
@@ -449,42 +561,80 @@ fun VodPlayerScreen(
 
         // OSD 淡入淡出：收起时不占焦点、不透事件交给播放器
         val controlsAlphaInt by animateIntAsState(
-            targetValue = if (controlsVisible || settingsOpen) 1000 else 0,
+            targetValue = if (controlsVisible || settingsOpen || sourcePanelOpen || episodePanelOpen) 1000 else 0,
             animationSpec = tween(300),
             label = "vod-controls-alpha",
         )
         val controlsAlpha = controlsAlphaInt / 1000f
 
-        Column(
+        Row(
             modifier = Modifier
                 .align(Alignment.TopStart)
+                .fillMaxWidth()
                 .padding(24.dp)
                 .graphicsLayer { alpha = controlsAlpha },
+            verticalAlignment = Alignment.Top,
         ) {
-            Text(
-                text = "点播",
-                style = MaterialTheme.typography.labelMedium,
-                color = Color(0xFF7FD1FF),
-            )
-            Text(
-                text = req.title,
-                style = MaterialTheme.typography.titleLarge,
-                color = Color.White,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = (
-                    listOf(req.episodeName, req.lineName) +
-                        if (requests.size > 1) listOf("源 ${requestIndex + 1}/${requests.size}") else emptyList()
-                    )
-                    .filter { it.isNotBlank() }
-                    .joinToString(" · "),
-                style = MaterialTheme.typography.bodyMedium,
-                color = Color.White.copy(alpha = 0.7f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "点播",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Color(0xFF7FD1FF),
+                )
+                Text(
+                    text = req.title,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = Color.White,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = (
+                        listOf(req.episodeName, req.lineName) +
+                            if (requests.size > 1) listOf("源 ${requestIndex + 1}/${requests.size}") else emptyList()
+                        )
+                        .filter { it.isNotBlank() }
+                        .joinToString(" · "),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color.White.copy(alpha = 0.7f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            Column(
+                modifier = Modifier
+                    .background(Color(0x99000000))
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                val video = metadata.video
+                val resolution = when {
+                    video?.width != null && video.height != null -> "${video.width}x${video.height}"
+                    else -> "自动"
+                }
+                Text(
+                    text = resolution,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Color(0xFF7FD1FF),
+                )
+                Text(
+                    text = listOf(req.siteName, req.sourceName)
+                        .filter { it.isNotBlank() }
+                        .joinToString(" · ")
+                        .ifBlank { "默认片源" },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Color.White.copy(alpha = 0.85f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = "线路 ${requestIndex + 1}/${requests.size} · ${playerState.playbackSpeed}x",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.55f),
+                )
+            }
         }
 
         playerState.error?.let { error ->
@@ -508,10 +658,11 @@ fun VodPlayerScreen(
             }
         }
 
-        // 底部控制条：进度条 + 播放状态/时间/按键提示，随 OSD 淡入淡出
+        // 底部控制条：进度预览 + 进度条 + 动作栏，随 OSD 淡入淡出
         Column(
             modifier = Modifier
                 .align(Alignment.BottomStart)
+                .fillMaxWidth()
                 .padding(24.dp)
                 .graphicsLayer { alpha = controlsAlpha },
         ) {
@@ -521,6 +672,42 @@ fun VodPlayerScreen(
                 (shownPosition.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
             } else {
                 0f
+            }
+
+            if (seekHint != null) {
+                Row(
+                    modifier = Modifier.padding(bottom = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalAlignment = Alignment.Bottom,
+                ) {
+                    AsyncImage(
+                        model = req.poster,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .width(200.dp)
+                            .height(112.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFF1A2030)),
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = "进度预览",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color(0xFF7FD1FF),
+                        )
+                        Text(
+                            text = req.episodeName.ifBlank { "第${req.episodeIndex + 1}集" },
+                            style = MaterialTheme.typography.titleMedium,
+                            color = Color.White,
+                        )
+                        Text(
+                            text = "${formatPlaybackPosition(shownPosition)} / ${formatPlaybackPosition(duration)}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Color.White.copy(alpha = 0.8f),
+                        )
+                    }
+                }
             }
 
             seekHint?.let { target ->
@@ -540,35 +727,185 @@ fun VodPlayerScreen(
                     .height(6.dp),
             )
 
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(8.dp))
+
+            Text(
+                text = "${formatPlaybackPosition(shownPosition)} / ${formatPlaybackPosition(duration)}",
+                style = MaterialTheme.typography.bodyMedium,
+                color = Color.White.copy(alpha = 0.85f),
+            )
+
+            Spacer(Modifier.height(10.dp))
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text(
-                    text = if (isPlaying) "暂停" else "播放",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = Color.White,
-                )
-                Text(
-                    text = "${formatPlaybackPosition(shownPosition)} / ${
-                        formatPlaybackPosition(duration)
+                VodOsdChip(if (isPlaying) "暂停" else "播放", active = true)
+                VodOsdChip("片源 ${requests.size}")
+                VodOsdChip(
+                    "选集 ${
+                        ((requests.getOrNull(requestIndex)?.upNext?.size ?: 0) + 1)
                     }",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Color.White.copy(alpha = 0.8f),
                 )
+                VodOsdChip("设置")
+                Spacer(Modifier.weight(1f))
                 Text(
-                    text = "上键 设置 · 确定 播放/暂停 · 左右 ±${
-                        seekStepMs / 1000
-                    } 秒 · 返回退出",
+                    text = "确定 播放/暂停 · 左右 ±${seekStepMs / 1000}s · 上 片源 · 下 选集 · 菜单 设置",
                     style = MaterialTheme.typography.labelMedium,
                     color = Color.White.copy(alpha = 0.55f),
                 )
             }
         }
 
-        // ---- 播放设置面板（上键/菜单键打开）：快速换源 + izuko 风格常用项 ----
+        // ---- 片源面板（上键）：按站点分组，换源保留当前进度 ----
+        if (sourcePanelOpen) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(24.dp)
+                    .background(Color(0xEE0B1020))
+                    .padding(18.dp),
+            ) {
+                Column(
+                    modifier = Modifier.width(440.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        "片源 ${requests.size} 条",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Color(0xFF7FD1FF),
+                    )
+                    Text(
+                        "按站点分组 · 上下选择 · 确定换源（保留进度）",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White.copy(alpha = 0.55f),
+                    )
+                    LazyColumn(
+                        modifier = Modifier.height(520.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        items((0 until requests.size).toList(), key = { it }) { index ->
+                            val each = requests[index]
+                            val previousSite = requests.getOrNull(index - 1)?.siteName.orEmpty()
+                            val focused = index == sourcePanelFocus
+                            Column {
+                                if (index == 0 || each.siteName != previousSite) {
+                                    Text(
+                                        text = each.siteName.ifBlank { "其它站点" },
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = Color(0xFF7FD1FF).copy(alpha = 0.85f),
+                                        modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(if (focused) Color(0xFF22406B) else Color.Transparent)
+                                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text(
+                                        if (index == requestIndex) "●" else " ",
+                                        color = Color(0xFF7FD1FF),
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = each.sourceName.ifBlank { "线路 ${index + 1}" },
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = Color.White,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = listOf(each.lineName, each.episodeName)
+                                                .filter { it.isNotBlank() }
+                                                .joinToString(" · "),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Color.White.copy(alpha = 0.55f),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // ---- 选集面板（下键）：当前集 + 同线路后续剧集 ----
+        if (episodePanelOpen) {
+            val current = requests.getOrNull(requestIndex)
+            val upNext = current?.upNext.orEmpty()
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(24.dp)
+                    .background(Color(0xEE0B1020))
+                    .padding(18.dp),
+            ) {
+                Column(
+                    modifier = Modifier.width(400.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        "选集",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Color(0xFF7FD1FF),
+                    )
+                    Text(
+                        "当前集 + 后续 ${upNext.size} 集 · 上下选择 · 确定播放",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White.copy(alpha = 0.55f),
+                    )
+                    LazyColumn(
+                        modifier = Modifier.height(520.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        items((0..upNext.size).toList(), key = { it }) { index ->
+                            val focused = index == episodePanelFocus
+                            val title = if (index == 0) {
+                                current?.episodeName?.ifBlank { "第${(current?.episodeIndex ?: 0) + 1}集" }
+                                    ?: "当前集"
+                            } else {
+                                upNext[index - 1].episodeName
+                                    .ifBlank { "第${upNext[index - 1].episodeIndex + 1}集" }
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(if (focused) Color(0xFF22406B) else Color.Transparent)
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(if (index == 0) "●" else " ", color = Color(0xFF7FD1FF))
+                                Text(
+                                    text = title,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Spacer(Modifier.weight(1f))
+                                if (index == 0) {
+                                    Text(
+                                        "正在播放",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color.White.copy(alpha = 0.55f),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // ---- 播放设置面板（菜单键打开）：快速换源 + izuko 风格常用项 ----
         if (settingsOpen) {
             Box(
                 modifier = Modifier
@@ -628,4 +965,20 @@ fun VodPlayerScreen(
             }
         }
     }
+}
+
+@Composable
+private fun VodOsdChip(
+    label: String,
+    active: Boolean = false,
+) {
+    Text(
+        text = label,
+        style = MaterialTheme.typography.labelMedium,
+        color = if (active) Color.White else Color.White.copy(alpha = 0.75f),
+        modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (active) Color(0xFF22406B) else Color(0x66000000))
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+    )
 }

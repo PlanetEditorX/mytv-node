@@ -46,6 +46,10 @@ import top.yogiczy.mytv.core.data.entities.vod.VodType
 import top.yogiczy.mytv.core.data.repositories.vod.VodCatalog
 import top.yogiczy.mytv.tv.ui.material.CircularProgressIndicator
 import top.yogiczy.mytv.tv.ui.utils.handleKeyEvents
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 
 private const val PAGE_SIZE = 30
 private const val GRID_COLUMNS = 6
@@ -55,8 +59,12 @@ private val CATEGORY_TAGS =
 private val YEAR_FILTERS =
     listOf("全部", "2026", "2025", "2024", "2023", "2022", "2021", "2020", "2019", "2018", "更早")
 private val SORT_OPTIONS = listOf("推荐" to "recommend", "评分" to "rank", "最新" to "time")
+private val ANIME_SORT_OPTIONS = listOf("热度" to "heat", "评分" to "rank")
+private val ANIME_YEARS = listOf("2026", "2025", "2024", "2023", "2022", "2021", "2020", "2019", "更早")
+private val ANIME_TABS = listOf("时间表", "排行榜") + ANIME_YEARS
+private val WEEKDAY_LABELS = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
 
-/** 影视分类页：电视剧/电影/番剧，支持类别、年份、排序筛选与加载更多。 */
+/** 影视分类页：电视剧/电影/番剧；番剧支持日期时间表、排行榜与按年份浏览。 */
 @Composable
 fun VodListScreen(
     typeKey: String,
@@ -65,11 +73,16 @@ fun VodListScreen(
 ) {
     val type = VodType.fromKey(typeKey)
     val isAnime = type == VodType.ANIME
-    val categoryOptions = if (isAnime) VodCatalog.ANIME_WEEK_FILTERS else CATEGORY_TAGS
+
     var category by remember(type) { mutableStateOf("全部") }
     var year by remember(type) { mutableStateOf("全部") }
-    var sort by remember(type) { mutableStateOf("recommend") }
+    var sort by remember(type) { mutableStateOf(if (isAnime) "heat" else "recommend") }
+    var animeTab by remember(type) { mutableStateOf("时间表") }
+    var animeYear by remember(type) { mutableStateOf("2025") }
+    var dayOffset by remember(type) { mutableIntStateOf(0) }
+
     var items by remember(type) { mutableStateOf<List<VodItem>>(emptyList()) }
+    var scheduleItems by remember(type) { mutableStateOf<List<VodItem>>(emptyList()) }
     var page by remember(type) { mutableIntStateOf(0) }
     var loading by remember(type) { mutableStateOf(true) }
     var end by remember(type) { mutableStateOf(false) }
@@ -78,59 +91,71 @@ fun VodListScreen(
 
     BackHandler(onBack = onBackPressed)
 
-    LaunchedEffect(type, category, sort, reload) {
+    LaunchedEffect(type, category, year, sort, animeTab, animeYear, reload) {
         loading = true
         page = 0
         end = false
         loadError = null
         val result = runCatching {
-            VodCatalog.recommend(
-                type = type,
-                start = 0,
-                count = PAGE_SIZE,
-                tag = if (category == "全部") "" else category,
-                sort = sort,
-            )
+            when {
+                isAnime && animeTab == "时间表" -> {
+                    scheduleItems = VodCatalog.animeSchedule()
+                    scheduleItems
+                }
+                isAnime && animeTab == "排行榜" -> VodCatalog.animeRank(start = 0, count = PAGE_SIZE)
+                isAnime && animeTab == "year" -> VodCatalog.animeByYear(animeYear, 0, PAGE_SIZE, sort)
+                isAnime -> VodCatalog.animeByYear(animeYear, 0, PAGE_SIZE, sort)
+                else -> VodCatalog.recommend(
+                    type = type,
+                    start = 0,
+                    count = PAGE_SIZE,
+                    tag = composeTag(category, year),
+                    sort = sort,
+                )
+            }
         }
         result
             .onSuccess {
-                items = it
-                // 番剧时间表一次性给全周，没有「加载更多」；影视仍按 30 条一页
-                end = isAnime || it.size < PAGE_SIZE
+                if (!(isAnime && animeTab == "时间表")) items = it
+                end = (isAnime && animeTab == "时间表") || it.size < PAGE_SIZE
             }
             .onFailure {
-                items = emptyList()
+                if (!(isAnime && animeTab == "时间表")) items = emptyList()
                 end = true
                 loadError = it.message ?: "加载失败"
             }
         loading = false
     }
-    LaunchedEffect(page) {
-        if (isAnime || page == 0) return@LaunchedEffect
+
+    LaunchedEffect(page, type, category, year, sort, animeTab, animeYear) {
+        if (page == 0) return@LaunchedEffect
         loading = true
-        val next =
-            runCatching {
-                VodCatalog.recommend(
+        val next = runCatching {
+            when {
+                isAnime && animeTab == "排行榜" -> VodCatalog.animeRank(page * PAGE_SIZE, PAGE_SIZE)
+                isAnime -> VodCatalog.animeByYear(animeYear, page * PAGE_SIZE, PAGE_SIZE, sort)
+                else -> VodCatalog.recommend(
                     type = type,
                     start = page * PAGE_SIZE,
                     count = PAGE_SIZE,
-                    tag = if (category == "全部") "" else category,
+                    tag = composeTag(category, year),
                     sort = sort,
                 )
-            }.getOrDefault(emptyList())
+            }
+        }.getOrDefault(emptyList())
         items = items + next
         end = next.size < PAGE_SIZE
         loading = false
     }
 
     val visible =
-        items.filter { item ->
-            when (year) {
-                "全部" -> true
-                "更早" -> item.year.toIntOrNull()?.let { it < 2018 } ?: false
-                else -> item.year == year
-            }
+        if (isAnime && animeTab == "时间表") {
+            val weekday = weekdayOfOffset(dayOffset)
+            scheduleItems.filter { it.weekday == weekday }
+        } else {
+            items
         }
+    val currentList = if (isAnime && animeTab == "时间表") scheduleItems else items
 
     Column(
         modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(40.dp),
@@ -142,52 +167,84 @@ fun VodListScreen(
             Text(type.label, style = MaterialTheme.typography.headlineMedium)
             Spacer(Modifier.width(12.dp))
             Text(
-                "来源：" + if (isAnime) {
-                    if (sort == "rank") "Bangumi 排行榜" else "Bangumi 新番时间表"
-                } else {
-                    "点播源（豆瓣推荐）"
+                "来源：" + when {
+                    !isAnime -> "点播源（豆瓣推荐）"
+                    animeTab == "时间表" -> "Bangumi 新番时间表"
+                    animeTab == "排行榜" -> "Bangumi 排行榜"
+                    else -> "Bangumi $animeYear 年番剧"
                 },
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
             )
         }
-        FilterRow(
-            title = if (isAnime) "放送" else "类别",
-            options = categoryOptions,
-            selected = category,
-            labelOf = { it },
-            onSelect = { category = it },
-        )
-        FilterRow(
-            title = "年份",
-            options = YEAR_FILTERS,
-            selected = year,
-            labelOf = { it },
-            onSelect = { year = it },
-        )
-        FilterRow(
-            title = "排序",
-            options = SORT_OPTIONS.map { it.first },
-            selected = SORT_OPTIONS.first { it.second == sort }.first,
-            labelOf = { it },
-            onSelect = { chosen -> sort = SORT_OPTIONS.first { it.first == chosen }.second },
-        )
-        if (loading && items.isEmpty()) {
+
+        if (isAnime) {
+            FilterRow(
+                title = "分类",
+                options = ANIME_TABS,
+                selected = if (animeTab == "year") animeYear else animeTab,
+                labelOf = { it },
+                onSelect = { chosen ->
+                    when (chosen) {
+                        "时间表", "排行榜" -> animeTab = chosen
+                        else -> {
+                            animeTab = "year"
+                            animeYear = chosen
+                        }
+                    }
+                },
+            )
+            if (animeTab == "时间表") {
+                DateAxisRow(selectedOffset = dayOffset, onSelect = { dayOffset = it })
+            } else if (animeTab == "year") {
+                FilterRow(
+                    title = "排序",
+                    options = ANIME_SORT_OPTIONS.map { it.first },
+                    selected = ANIME_SORT_OPTIONS.first { it.second == sort }.first,
+                    labelOf = { it },
+                    onSelect = { chosen -> sort = ANIME_SORT_OPTIONS.first { it.first == chosen }.second },
+                )
+            }
+        } else {
+            FilterRow(
+                title = "类别",
+                options = CATEGORY_TAGS,
+                selected = category,
+                labelOf = { it },
+                onSelect = { category = it },
+            )
+            FilterRow(
+                title = "年份",
+                options = YEAR_FILTERS,
+                selected = year,
+                labelOf = { it },
+                onSelect = { year = it },
+            )
+            FilterRow(
+                title = "排序",
+                options = SORT_OPTIONS.map { it.first },
+                selected = SORT_OPTIONS.first { it.second == sort }.first,
+                labelOf = { it },
+                onSelect = { chosen -> sort = SORT_OPTIONS.first { it.first == chosen }.second },
+            )
+        }
+
+        if (loading && currentList.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-        } else if (loadError != null && items.isEmpty()) {
+        } else if (loadError != null && currentList.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        "加载失败：$loadError",
-                        color = MaterialTheme.colorScheme.error,
-                    )
+                    Text("加载失败：$loadError", color = MaterialTheme.colorScheme.error)
                     Spacer(Modifier.height(10.dp))
                     FilterChip(label = "重试", selected = false, onSelect = { reload += 1 })
                 }
             }
         } else if (visible.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("没有符合条件的影视", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
+                Text(
+                    if (isAnime && animeTab == "时间表") "当天暂无放送" else "没有符合条件的影视",
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                )
             }
         } else {
             LazyVerticalGrid(
@@ -198,9 +255,13 @@ fun VodListScreen(
                 contentPadding = PaddingValues(bottom = 40.dp),
             ) {
                 items(visible, key = { it.key }) { item ->
-                    VodListPoster(item = item, onClick = { onMediaSelected(item) })
+                    VodListPoster(
+                        item = item,
+                        isSchedule = isAnime && animeTab == "时间表",
+                        onClick = { onMediaSelected(item) },
+                    )
                 }
-                if (!end) {
+                if (!end && !(isAnime && animeTab == "时间表")) {
                     item(key = "loadMore") {
                         Box(Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) {
                             FilterChip(
@@ -211,6 +272,46 @@ fun VodListScreen(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+private fun composeTag(category: String, year: String): String =
+    listOf(category, year)
+        .filter { it.isNotBlank() && it != "全部" }
+        .joinToString(",")
+
+private fun weekdayOfOffset(offset: Int): Int {
+    val day = Calendar.getInstance().apply { add(Calendar.DAY_OF_MONTH, offset) }.get(Calendar.DAY_OF_WEEK)
+    return if (day == Calendar.SUNDAY) 7 else day - 1
+}
+
+private fun dateLabelOfOffset(offset: Int): String {
+    val date = Calendar.getInstance().apply { add(Calendar.DAY_OF_MONTH, offset) }.time
+    val md = SimpleDateFormat("MM/dd", Locale.CHINA).format(date)
+    return if (offset == 0) "今天 $md" else "$md ${WEEKDAY_LABELS[weekdayOfOffset(offset) - 1]}"
+}
+
+@Composable
+private fun DateAxisRow(
+    selectedOffset: Int,
+    onSelect: (Int) -> Unit,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(
+            "日期",
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+            modifier = Modifier.width(48.dp),
+        )
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items((-3..3).toList(), key = { it }) { offset ->
+                FilterChip(
+                    label = dateLabelOfOffset(offset),
+                    selected = offset == selectedOffset,
+                    onSelect = { onSelect(offset) },
+                )
             }
         }
     }
@@ -286,6 +387,7 @@ private fun FilterChip(
 @Composable
 private fun VodListPoster(
     item: VodItem,
+    isSchedule: Boolean,
     onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -315,9 +417,17 @@ private fun VodListPoster(
         )
         Spacer(Modifier.height(6.dp))
         Text(item.title, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        val meta = listOf(item.subtitle, item.year, item.rating)
-            .filter { it.isNotBlank() }
-            .joinToString(" · ")
+        val meta =
+            if (isSchedule) {
+                listOf(
+                    item.airTime,
+                    if (item.airEpisode > 0) "第${item.airEpisode}话" else "",
+                ).filter { it.isNotBlank() }.joinToString(" · ")
+            } else {
+                listOf(item.subtitle, item.year, item.rating)
+                    .filter { it.isNotBlank() }
+                    .joinToString(" · ")
+            }
         Text(
             meta,
             style = MaterialTheme.typography.labelSmall,
