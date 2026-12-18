@@ -24,6 +24,7 @@ import top.yogiczy.mytv.tv.ui.screen.Screens
 import top.yogiczy.mytv.tv.ui.screen.components.AppThemeDef
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.VideoPlayerDisplayMode
 import top.yogiczy.mytv.tv.ui.utils.Configs
+import top.yogiczy.mytv.tv.ui.utils.normalizeHomeSectionOrder
 
 class SettingsViewModel : ViewModel() {
     private var _appBootLaunch by mutableStateOf(false)
@@ -444,6 +445,50 @@ class SettingsViewModel : ViewModel() {
             Configs.uiShowRecentWatching = value
             afterSetWhenCloudSyncAutoPull()
         }
+
+    private var _uiShowHomeCarousel by mutableStateOf(true)
+    var uiShowHomeCarousel: Boolean
+        get() = _uiShowHomeCarousel
+        set(value) {
+            _uiShowHomeCarousel = value
+            Configs.uiShowHomeCarousel = value
+            afterSetWhenCloudSyncAutoPull()
+        }
+
+    private var _uiShowHomeRecommend by mutableStateOf(true)
+    var uiShowHomeRecommend: Boolean
+        get() = _uiShowHomeRecommend
+        set(value) {
+            _uiShowHomeRecommend = value
+            Configs.uiShowHomeRecommend = value
+            afterSetWhenCloudSyncAutoPull()
+        }
+
+    private var _uiHomeSectionOrder by mutableStateOf(Configs.uiHomeSectionOrder)
+    var uiHomeSectionOrder: String
+        get() = _uiHomeSectionOrder
+        set(value) {
+            _uiHomeSectionOrder = normalizeHomeSectionOrder(value)
+            Configs.uiHomeSectionOrder = _uiHomeSectionOrder
+            afterSetWhenCloudSyncAutoPull()
+        }
+
+    /** 把首页模块上移/下移一位；导航固定头部，只允许 recent/carousel/rows 调整。 */
+    fun moveHomeSection(section: String, delta: Int) {
+        val order = _uiHomeSectionOrder.split(",").toMutableList()
+        val from = order.indexOf(section)
+        if (from < 0) return
+        val minIndex = if (order.firstOrNull() == "nav") 1 else 0
+        val to = when {
+            delta < 0 && from <= minIndex -> order.lastIndex
+            delta > 0 && from >= order.lastIndex -> minIndex
+            else -> (from + delta).coerceIn(minIndex, order.lastIndex)
+        }
+        if (to == from) return
+        val moved = order.removeAt(from)
+        order.add(to, moved)
+        uiHomeSectionOrder = order.joinToString(",")
+    }
 
     private var _uiUseClassicPanelScreen by mutableStateOf(Configs.uiUseClassicPanelScreen)
     var uiUseClassicPanelScreen: Boolean
@@ -952,6 +997,9 @@ class SettingsViewModel : ViewModel() {
         _uiShowChannelLogo = Configs.uiShowChannelLogo
         _uiShowChannelPreview = Configs.uiShowChannelPreview
         _uiShowRecentWatching = Configs.uiShowRecentWatching
+        _uiShowHomeCarousel = Configs.uiShowHomeCarousel
+        _uiShowHomeRecommend = Configs.uiShowHomeRecommend
+        _uiHomeSectionOrder = Configs.uiHomeSectionOrder
         _uiUseClassicPanelScreen = Configs.uiUseClassicPanelScreen
         _uiDensityScaleRatio = Configs.uiDensityScaleRatio
         _uiFontScaleRatio = Configs.uiFontScaleRatio

@@ -254,6 +254,15 @@ object Configs {
         /** 主界面显示最近观看 */
         UI_SHOW_RECENT_WATCHING,
 
+        /** 主界面显示本季热门轮播 */
+        UI_SHOW_HOME_CAROUSEL,
+
+        /** 主界面显示推荐内容行 */
+        UI_SHOW_HOME_RECOMMEND,
+
+        /** 主界面模块顺序（逗号分隔：nav,recent,carousel,rows） */
+        UI_HOME_SECTION_ORDER,
+
         /** 使用经典选台界面 */
         UI_USE_CLASSIC_PANEL_SCREEN,
 
@@ -957,6 +966,25 @@ object Configs {
     var uiShowRecentWatching: Boolean
         get() = SP.getBoolean(KEY.UI_SHOW_RECENT_WATCHING.name, true)
         set(value) = SP.putBoolean(KEY.UI_SHOW_RECENT_WATCHING.name, value)
+
+    /** 主界面是否显示「本季热门」轮播 */
+    var uiShowHomeCarousel: Boolean
+        get() = SP.getBoolean(KEY.UI_SHOW_HOME_CAROUSEL.name, true)
+        set(value) = SP.putBoolean(KEY.UI_SHOW_HOME_CAROUSEL.name, value)
+
+    /** 主界面是否显示推荐内容行 */
+    var uiShowHomeRecommend: Boolean
+        get() = SP.getBoolean(KEY.UI_SHOW_HOME_RECOMMEND.name, true)
+        set(value) = SP.putBoolean(KEY.UI_SHOW_HOME_RECOMMEND.name, value)
+
+    /** 主界面模块顺序：nav(导航) / recent(最近) / carousel(轮播) / rows(推荐) */
+    var uiHomeSectionOrder: String
+        get() = SP.getString(KEY.UI_HOME_SECTION_ORDER.name, DEFAULT_HOME_SECTION_ORDER)
+            ?.takeIf { it.isNotBlank() } ?: DEFAULT_HOME_SECTION_ORDER
+        set(value) = SP.putString(
+            KEY.UI_HOME_SECTION_ORDER.name,
+            normalizeHomeSectionOrder(value),
+        )
 
     /** 使用经典选台界面（默认开：三段式的组/台/节目单一眼看全，比默认列表好用） */
     var uiUseClassicPanelScreen: Boolean
@@ -1842,5 +1870,19 @@ object Configs {
         )
     }
 }
+private const val DEFAULT_HOME_SECTION_ORDER = "nav,recent,carousel,rows"
+private val HOME_SECTION_IDS = listOf("nav", "recent", "carousel", "rows")
+
+/** 去重、补全并过滤未知模块，保证顺序配置始终可用 */
+internal fun normalizeHomeSectionOrder(raw: String): String {
+    val ordered = raw.split(",")
+        .map { it.trim() }
+        .filter { it in HOME_SECTION_IDS }
+        .distinct()
+        .toMutableList()
+    HOME_SECTION_IDS.forEach { if (it !in ordered) ordered.add(it) }
+    return ordered.joinToString(",")
+}
+
 private val STARTUP_SCREENS = setOf(Screens.Home.name, Screens.Live.name, "TV", "MOVIE", "ANIME")
 private val EPG_TIMEZONE_WARNING_MODES = setOf("OFF", "ALWAYS", "DEBUG")

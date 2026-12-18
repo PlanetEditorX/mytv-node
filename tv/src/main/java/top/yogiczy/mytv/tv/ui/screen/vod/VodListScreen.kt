@@ -78,7 +78,9 @@ fun VodListScreen(
     var year by remember(type) { mutableStateOf("全部") }
     var sort by remember(type) { mutableStateOf(if (isAnime) "heat" else "recommend") }
     var animeTab by remember(type) { mutableStateOf("时间表") }
-    var animeYear by remember(type) { mutableStateOf("2025") }
+    var animeYear by remember(type) {
+        mutableStateOf(Calendar.getInstance().get(Calendar.YEAR).toString())
+    }
     var dayOffset by remember(type) { mutableIntStateOf(0) }
 
     var items by remember(type) { mutableStateOf<List<VodItem>>(emptyList()) }

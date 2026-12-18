@@ -103,6 +103,63 @@ fun SettingsUiScreen(
     }
 
     item {
+        val showCarousel = settingsViewModel.uiShowHomeCarousel
+
+        SettingsListItem(
+            headlineContent = "本季热门轮播",
+            supportingContent = "关闭后主界面不再显示顶部大图轮播",
+            trailingContent = {
+                Switch(showCarousel, null)
+            },
+            onSelect = {
+                settingsViewModel.uiShowHomeCarousel = !showCarousel
+            },
+        )
+    }
+
+    item {
+        val showRecommend = settingsViewModel.uiShowHomeRecommend
+
+        SettingsListItem(
+            headlineContent = "首页推荐内容",
+            supportingContent = "关闭后只保留导航、最近观看和轮播",
+            trailingContent = {
+                Switch(showRecommend, null)
+            },
+            onSelect = {
+                settingsViewModel.uiShowHomeRecommend = !showRecommend
+            },
+        )
+    }
+
+    item {
+        HomeSectionOrderItem(
+            title = "最近观看位置",
+            order = settingsViewModel.uiHomeSectionOrder,
+            section = "recent",
+            onMove = { settingsViewModel.moveHomeSection("recent", it) },
+        )
+    }
+
+    item {
+        HomeSectionOrderItem(
+            title = "本季热门位置",
+            order = settingsViewModel.uiHomeSectionOrder,
+            section = "carousel",
+            onMove = { settingsViewModel.moveHomeSection("carousel", it) },
+        )
+    }
+
+    item {
+        HomeSectionOrderItem(
+            title = "推荐内容位置",
+            order = settingsViewModel.uiHomeSectionOrder,
+            section = "rows",
+            onMove = { settingsViewModel.moveHomeSection("rows", it) },
+        )
+    }
+
+    item {
         val useClassicPanelScreen = settingsViewModel.uiUseClassicPanelScreen
 
             SettingsListItem(
@@ -197,6 +254,31 @@ fun SettingsUiScreen(
             )
         }
     }
+}
+
+@Composable
+private fun HomeSectionOrderItem(
+    title: String,
+    order: String,
+    section: String,
+    onMove: (Int) -> Unit,
+) {
+    val labels = mapOf(
+        "nav" to "导航",
+        "recent" to "最近观看",
+        "carousel" to "本季热门",
+        "rows" to "推荐内容",
+    )
+    val parts = order.split(",").filter { it.isNotBlank() }
+    val position = parts.indexOf(section).takeIf { it >= 0 }?.plus(1) ?: 1
+    val summary = parts.mapNotNull { labels[it] }.joinToString(" → ")
+
+    SettingsListItem(
+        headlineContent = title,
+        supportingContent = "当前：$summary；按确定上移一位（循环）",
+        trailingContent = { Text("第 $position 位") },
+        onSelect = { onMove(-1) },
+    )
 }
 
 @Preview(device = "id:Android TV (720p)")

@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
@@ -51,6 +52,7 @@ import coil.compose.AsyncImage
 import kotlinx.coroutines.delay
 import top.yogiczy.mytv.core.data.entities.channel.ChannelLine
 import top.yogiczy.mytv.core.data.entities.vod.VodPlayHistory
+import top.yogiczy.mytv.tv.ui.material.CircularProgressIndicator
 import top.yogiczy.mytv.tv.ui.material.ProgressBar
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.VideoPlayerDisplayMode
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.VideoPlayerScreen
@@ -120,12 +122,15 @@ fun VodPlayerScreen(
     var seekHint by remember { mutableStateOf<Long?>(null) }
     var seekHintHideToken by remember { mutableIntStateOf(0) }
 
-    // ---- 播放中面板：片源 / 选集 / 设置，同一时间只开一个 ----
-    var settingsOpen by remember { mutableStateOf(false) }
+    // ---- 底部控制坞：0 播放 / 1 片源 / 2 选集 / 3 设置 ----
+    var dockOpen by remember { mutableStateOf(false) }
+    var dockTab by remember { mutableIntStateOf(0) }
+    var dockInPanel by remember { mutableStateOf(false) }
+    val settingsOpen = dockOpen && dockTab == 3
+    val sourcePanelOpen = dockOpen && dockTab == 1
+    val episodePanelOpen = dockOpen && dockTab == 2
     var settingsFocus by remember { mutableIntStateOf(0) }
-    var sourcePanelOpen by remember { mutableStateOf(false) }
     var sourcePanelFocus by remember { mutableIntStateOf(0) }
-    var episodePanelOpen by remember { mutableStateOf(false) }
     var episodePanelFocus by remember { mutableIntStateOf(0) }
     // 音轨/字幕选择面板：0 关闭，1 音轨，2 字幕
     var trackPickerKind by remember { mutableIntStateOf(0) }
@@ -135,6 +140,9 @@ fun VodPlayerScreen(
     var autoSwitchNoticeToken by remember { mutableIntStateOf(0) }
     var trackNotice by remember { mutableStateOf<String?>(null) }
     var trackNoticeToken by remember { mutableIntStateOf(0) }
+    // 源异常后不要立刻切走：给缓冲/重连留出时间，并明确显示倒计时
+    var autoSwitchAt by remember { mutableLongStateOf(0L) }
+    var bufferingSince by remember { mutableLongStateOf(0L) }
     // 片尾自动下一集倒计时（秒）；null = 未触发，可按返回取消
     var endCountdown by remember { mutableStateOf<Int?>(null) }
     var autoNextCancelled by remember { mutableStateOf(false) }
@@ -191,6 +199,8 @@ fun VodPlayerScreen(
         )
         switchSeekMs = resumeFrom
         requestIndex = index
+        autoSwitchAt = 0L
+        bufferingSince = 0L
         showControls()
         return true
     }
@@ -209,6 +219,25 @@ fun VodPlayerScreen(
     fun notifyTrack(text: String) {
         trackNotice = text
         trackNoticeToken += 1
+        showControls()
+    }
+
+    /**
+     * 源异常后延迟换源。短时间卡住可能只是网速抖动，先显示倒计时并继续缓冲；
+     * 到点仍没恢复才真正切到下一条线路。
+     */
+    fun scheduleAutoSwitch(reason: String, delayMs: Long) {
+        if (autoSwitchAt > 0L) return
+        if (requestIndex + 1 > requests.lastIndex) {
+            autoSwitchNotice = "$reason，且没有更多备用线路"
+            autoSwitchNoticeToken += 1
+            showControls()
+            return
+        }
+        val seconds = (delayMs / 1000L).coerceAtLeast(1L)
+        autoSwitchAt = System.currentTimeMillis() + delayMs
+        autoSwitchNotice = "$reason，${seconds} 秒后自动换源（按确定立即切换）"
+        autoSwitchNoticeToken += 1
         showControls()
     }
 
@@ -247,6 +276,8 @@ fun VodPlayerScreen(
         switchSeekMs = 0L
         requestIndex = 0
         sourcePanelFocus = 0
+        autoSwitchAt = 0L
+        bufferingSince = 0L
         endCountdown = null
         autoNextCancelled = false
         showControls()
@@ -257,10 +288,19 @@ fun VodPlayerScreen(
     fun advanceToNextEpisode(): Boolean = playUpNext(0)
 
     fun closePanels() {
-        settingsOpen = false
-        sourcePanelOpen = false
-        episodePanelOpen = false
+        dockInPanel = false
         trackPickerKind = 0
+    }
+
+    fun resetDockFocus(tab: Int) {
+        trackPickerKind = 0
+        when (tab) {
+            1 -> sourcePanelFocus = VodPlaySession.sourceOptions(requests)
+                .indexOfFirst { requestIndex in it.indices }
+                .coerceAtLeast(0)
+            2 -> episodePanelFocus = 0
+            3 -> settingsFocus = 0
+        }
     }
 
     BackHandler {
@@ -275,8 +315,12 @@ fun VodPlayerScreen(
             showControls()
             return@BackHandler
         }
-        if (settingsOpen || sourcePanelOpen || episodePanelOpen) {
-            closePanels()
+        if (dockOpen) {
+            if (dockInPanel) {
+                dockInPanel = false
+            } else {
+                dockOpen = false
+            }
             showControls()
             return@BackHandler
         }
@@ -291,7 +335,7 @@ fun VodPlayerScreen(
             val position = maxOf(playerState.currentPosition, lastKnownPosition)
             val ended = duration > 0L && position >= duration * 9 / 10
             if (!(ended && advanceToNextEpisode())) {
-                if (switchToNextAlternate()) notifyAutoSwitch()
+                scheduleAutoSwitch("当前源播放失败", 8_000L)
             }
         }
         playerState.onInterrupt {
@@ -299,8 +343,46 @@ fun VodPlayerScreen(
             val position = maxOf(playerState.currentPosition, lastKnownPosition)
             val ended = duration > 0L && position >= duration * 9 / 10
             if (!(ended && advanceToNextEpisode())) {
-                if (switchToNextAlternate()) notifyAutoSwitch()
+                scheduleAutoSwitch("当前源连接中断", 8_000L)
             }
+        }
+    }
+
+    // 缓冲看门狗：连续 20 秒没有重新播放才判定源不可用，避免网速慢时几秒就换走
+    LaunchedEffect(active?.url) {
+        if (active == null) return@LaunchedEffect
+        bufferingSince = 0L
+        while (true) {
+            delay(1_000L)
+            val now = System.currentTimeMillis()
+            if (playerState.isBuffering && !playerState.isPlaying) {
+                if (bufferingSince == 0L) bufferingSince = now
+                if (now - bufferingSince >= 20_000L) {
+                    scheduleAutoSwitch("缓冲超过 20 秒", 3_000L)
+                }
+            } else {
+                bufferingSince = 0L
+                if (playerState.isPlaying && autoSwitchAt > 0L) {
+                    autoSwitchAt = 0L
+                    autoSwitchNotice = "已恢复播放"
+                    autoSwitchNoticeToken += 1
+                }
+            }
+        }
+    }
+
+    // 延迟换源倒计时
+    LaunchedEffect(autoSwitchAt) {
+        val at = autoSwitchAt
+        if (at <= 0L) return@LaunchedEffect
+        while (true) {
+            val left = at - System.currentTimeMillis()
+            if (left <= 0L) break
+            delay(500L)
+        }
+        if (autoSwitchAt == at) {
+            autoSwitchAt = 0L
+            if (switchToNextAlternate()) notifyAutoSwitch()
         }
     }
 
@@ -416,11 +498,9 @@ fun VodPlayerScreen(
     LaunchedEffect(
         controlsHideToken,
         playerState.isPlaying,
-        settingsOpen,
-        sourcePanelOpen,
-        episodePanelOpen,
+        dockOpen,
     ) {
-        if (!playerState.isPlaying || settingsOpen || sourcePanelOpen || episodePanelOpen) {
+        if (!playerState.isPlaying || dockOpen) {
             return@LaunchedEffect
         }
         delay(OSD_HIDE_DELAY_MS)
@@ -546,97 +626,136 @@ fun VodPlayerScreen(
                 if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
                 val key = event.key
 
-                // 片源面板：按站点归并后的列表，上下选择、确定换源（保留进度）
-                if (sourcePanelOpen) {
-                    val options = VodPlaySession.sourceOptions(requests)
-                    val last = (options.size - 1).coerceAtLeast(0)
-                    when (key) {
-                        Key.DirectionUp, Key.DirectionLeft ->
-                            sourcePanelFocus = (sourcePanelFocus - 1).coerceIn(0, last)
-                        Key.DirectionDown, Key.DirectionRight ->
-                            sourcePanelFocus = (sourcePanelFocus + 1).coerceIn(0, last)
-                        Key.DirectionCenter, Key.Enter -> {
-                            val option = options.getOrNull(sourcePanelFocus)
-                            if (option != null) {
-                                val target = VodPlaySession.primaryIndexFor(option, requestIndex)
-                                switchTo(target)
-                                sourcePanelFocus = VodPlaySession.sourceOptions(requests)
-                                    .indexOfFirst { requestIndex in it.indices }
-                                    .coerceAtLeast(0)
-                            }
-                        }
-                        Key.Menu -> {
-                            sourcePanelOpen = false
-                            settingsOpen = true
-                            settingsFocus = 0
-                        }
-                        Key.Back -> closePanels()
-                        else -> {}
-                    }
-                    showControls()
-                    return@onKeyEvent true
-                }
-
-                // 选集面板：当前集 + 同线路后续剧集
-                if (episodePanelOpen) {
-                    val maxIndex = requests.getOrNull(requestIndex)?.upNext?.size ?: 0
-                    when (key) {
-                        Key.DirectionUp, Key.DirectionLeft ->
-                            episodePanelFocus = (episodePanelFocus - 1).coerceAtLeast(0)
-                        Key.DirectionDown, Key.DirectionRight ->
-                            episodePanelFocus = (episodePanelFocus + 1).coerceAtMost(maxIndex)
-                        Key.DirectionCenter, Key.Enter -> {
-                            if (episodePanelFocus > 0) playUpNext(episodePanelFocus - 1)
-                            episodePanelOpen = false
-                        }
-                        Key.Menu -> {
-                            episodePanelOpen = false
-                            settingsOpen = true
-                            settingsFocus = 0
-                        }
-                        Key.Back -> closePanels()
-                        else -> {}
-                    }
-                    showControls()
-                    return@onKeyEvent true
-                }
-
-                if (settingsOpen) {
-                    if (trackPickerKind != 0) {
-                        val count = if (trackPickerKind == 1) {
-                            metadata.audioTracks.size
-                        } else {
-                            metadata.subtitleTracks.size + 1
-                        }.coerceAtLeast(1)
+                // 底部控制坞：先选播放/片源/选集/设置，再进入对应列表
+                if (dockOpen) {
+                    if (!dockInPanel) {
                         when (key) {
-                            Key.DirectionUp, Key.DirectionLeft ->
-                                trackPickerFocus = (trackPickerFocus - 1).coerceIn(0, count - 1)
-                            Key.DirectionDown, Key.DirectionRight ->
-                                trackPickerFocus = (trackPickerFocus + 1).coerceIn(0, count - 1)
+                            Key.DirectionLeft -> {
+                                dockTab = (dockTab + 3) % 4
+                                resetDockFocus(dockTab)
+                            }
+                            Key.DirectionRight -> {
+                                dockTab = (dockTab + 1) % 4
+                                resetDockFocus(dockTab)
+                            }
+                            Key.DirectionDown -> {
+                                if (dockTab == 0) {
+                                    dockTab = 1
+                                    resetDockFocus(dockTab)
+                                } else {
+                                    dockInPanel = true
+                                }
+                            }
                             Key.DirectionCenter, Key.Enter, Key.Spacebar -> {
-                                if (trackPickerKind == 1) applyAudioTrack(trackPickerFocus)
-                                else applySubtitleTrack(trackPickerFocus)
+                                if (dockTab == 0) {
+                                    if (isPlaying) playerState.pause() else playerState.play()
+                                } else {
+                                    dockInPanel = true
+                                }
+                            }
+                            Key.Menu, Key.Back -> {
+                                dockOpen = false
+                                dockInPanel = false
                                 trackPickerKind = 0
                             }
-                            Key.Back, Key.Menu -> trackPickerKind = 0
                             else -> {}
                         }
                         showControls()
                         return@onKeyEvent true
                     }
-                    when (key) {
-                        Key.DirectionCenter, Key.Enter, Key.Spacebar -> {
-                            if (settingsFocus == 3) openTrackPicker(1)
-                            else if (settingsFocus == 4) openTrackPicker(2)
-                            else adjustSetting(1)
+
+                    when (dockTab) {
+                        1 -> {
+                            val options = VodPlaySession.sourceOptions(requests)
+                            val last = (options.size - 1).coerceAtLeast(0)
+                            when (key) {
+                                Key.DirectionUp ->
+                                    sourcePanelFocus = (sourcePanelFocus - 1).coerceIn(0, last)
+                                Key.DirectionDown ->
+                                    sourcePanelFocus = (sourcePanelFocus + 1).coerceIn(0, last)
+                                Key.DirectionLeft -> {
+                                    dockTab = 2
+                                    resetDockFocus(dockTab)
+                                }
+                                Key.DirectionRight -> {
+                                    dockTab = 3
+                                    resetDockFocus(dockTab)
+                                }
+                                Key.DirectionCenter, Key.Enter -> {
+                                    val option = options.getOrNull(sourcePanelFocus)
+                                    if (option != null) {
+                                        val target = VodPlaySession.primaryIndexFor(option, requestIndex)
+                                        switchTo(target)
+                                        sourcePanelFocus = VodPlaySession.sourceOptions(requests)
+                                            .indexOfFirst { requestIndex in it.indices }
+                                            .coerceAtLeast(0)
+                                    }
+                                }
+                                Key.Menu, Key.Back -> dockInPanel = false
+                                else -> {}
+                            }
                         }
-                        Key.DirectionLeft -> adjustSetting(-1)
-                        Key.DirectionRight -> adjustSetting(1)
-                        Key.DirectionUp -> settingsFocus = (settingsFocus - 1 + 6) % 6
-                        Key.DirectionDown -> settingsFocus = (settingsFocus + 1) % 6
-                        Key.Menu -> settingsOpen = false
-                        Key.Back -> closePanels()
-                        else -> {}
+
+                        2 -> {
+                            val maxIndex = requests.getOrNull(requestIndex)?.upNext?.size ?: 0
+                            when (key) {
+                                Key.DirectionUp ->
+                                    episodePanelFocus = (episodePanelFocus - 1).coerceAtLeast(0)
+                                Key.DirectionDown ->
+                                    episodePanelFocus = (episodePanelFocus + 1).coerceAtMost(maxIndex)
+                                Key.DirectionLeft -> {
+                                    dockTab = 1
+                                    resetDockFocus(dockTab)
+                                }
+                                Key.DirectionRight -> {
+                                    dockTab = 3
+                                    resetDockFocus(dockTab)
+                                }
+                                Key.DirectionCenter, Key.Enter -> {
+                                    if (episodePanelFocus > 0) playUpNext(episodePanelFocus - 1)
+                                    dockInPanel = false
+                                }
+                                Key.Menu, Key.Back -> dockInPanel = false
+                                else -> {}
+                            }
+                        }
+
+                        3 -> {
+                            if (trackPickerKind != 0) {
+                                val count = if (trackPickerKind == 1) {
+                                    metadata.audioTracks.size
+                                } else {
+                                    metadata.subtitleTracks.size + 1
+                                }.coerceAtLeast(1)
+                                when (key) {
+                                    Key.DirectionUp, Key.DirectionLeft ->
+                                        trackPickerFocus = (trackPickerFocus - 1).coerceIn(0, count - 1)
+                                    Key.DirectionDown, Key.DirectionRight ->
+                                        trackPickerFocus = (trackPickerFocus + 1).coerceIn(0, count - 1)
+                                    Key.DirectionCenter, Key.Enter, Key.Spacebar -> {
+                                        if (trackPickerKind == 1) applyAudioTrack(trackPickerFocus)
+                                        else applySubtitleTrack(trackPickerFocus)
+                                        trackPickerKind = 0
+                                    }
+                                    Key.Back, Key.Menu -> trackPickerKind = 0
+                                    else -> {}
+                                }
+                            } else {
+                                when (key) {
+                                    Key.DirectionCenter, Key.Enter, Key.Spacebar -> {
+                                        if (settingsFocus == 3) openTrackPicker(1)
+                                        else if (settingsFocus == 4) openTrackPicker(2)
+                                        else adjustSetting(1)
+                                    }
+                                    Key.DirectionLeft -> adjustSetting(-1)
+                                    Key.DirectionRight -> adjustSetting(1)
+                                    Key.DirectionUp -> settingsFocus = (settingsFocus - 1 + 6) % 6
+                                    Key.DirectionDown -> settingsFocus = (settingsFocus + 1) % 6
+                                    Key.Menu, Key.Back -> dockInPanel = false
+                                    else -> {}
+                                }
+                            }
+                        }
                     }
                     showControls()
                     return@onKeyEvent true
@@ -657,6 +776,18 @@ fun VodPlayerScreen(
                     }
                     showControls()
                     return@onKeyEvent true
+                }
+
+                if (autoSwitchAt > 0L) {
+                    when (key) {
+                        Key.DirectionCenter, Key.Enter, Key.Spacebar -> {
+                            autoSwitchAt = 0L
+                            if (switchToNextAlternate()) notifyAutoSwitch()
+                            showControls()
+                            return@onKeyEvent true
+                        }
+                        else -> {}
+                    }
                 }
 
                 when (key) {
@@ -688,24 +819,27 @@ fun VodPlayerScreen(
                     }
 
                     Key.DirectionUp -> {
-                        sourcePanelOpen = true
-                        sourcePanelFocus = VodPlaySession.sourceOptions(requests)
-                            .indexOfFirst { requestIndex in it.indices }
-                            .coerceAtLeast(0)
+                        dockOpen = true
+                        dockTab = 1
+                        dockInPanel = true
+                        resetDockFocus(1)
                         showControls()
                         true
                     }
 
                     Key.DirectionDown -> {
-                        episodePanelOpen = true
-                        episodePanelFocus = 0
+                        dockOpen = true
+                        dockTab = 2
+                        dockInPanel = true
+                        resetDockFocus(2)
                         showControls()
                         true
                     }
 
                     Key.Menu -> {
-                        settingsOpen = true
-                        settingsFocus = 0
+                        dockOpen = true
+                        dockTab = 0
+                        dockInPanel = false
                         trackPickerKind = 0
                         showControls()
                         true
@@ -729,18 +863,28 @@ fun VodPlayerScreen(
                         ),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        text = "正在加载 ${req.title}…",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = Color.White.copy(alpha = 0.85f),
-                    )
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        CircularProgressIndicator(modifier = Modifier.width(36.dp).height(36.dp))
+                        Spacer(Modifier.height(14.dp))
+                        Text(
+                            text = "正在加载 ${req.title}…",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = Color.White.copy(alpha = 0.85f),
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "线路 ${requestIndex + 1}/${requests.size} · 加载慢会自动换源",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color.White.copy(alpha = 0.55f),
+                        )
+                    }
                 }
             },
         )
 
         // OSD 淡入淡出：收起时不占焦点、不透事件交给播放器
         val controlsAlphaInt by animateIntAsState(
-            targetValue = if (controlsVisible || settingsOpen || sourcePanelOpen || episodePanelOpen) 1000 else 0,
+            targetValue = if (controlsVisible || dockOpen) 1000 else 0,
             animationSpec = tween(300),
             label = "vod-controls-alpha",
         )
@@ -845,6 +989,29 @@ fun VodPlayerScreen(
                     Text(
                         "已尝试 ${requestIndex + 1}/${requests.size} 条线路，按返回键重新选片源",
                         color = Color.White.copy(alpha = 0.7f),
+                    )
+                }
+            }
+        }
+
+        // 缓冲提示：明确区分「正在加载/网速慢」与「源不可用」
+        if (playerState.isBuffering && playerState.error == null) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .background(Color(0xAA000000), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 24.dp, vertical = 16.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.width(26.dp).height(26.dp))
+                    Text(
+                        text = if (autoSwitchAt > 0L) "缓冲较慢，准备自动换源…" else "正在缓冲…",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Color.White,
                     )
                 }
             }
@@ -994,34 +1161,75 @@ fun VodPlayerScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                VodOsdChip(if (isPlaying) "暂停" else "播放", active = true)
-                VodOsdChip("片源 ${sourceOptions.size}")
-                VodOsdChip(
-                    "选集 ${
+                VodDockTab(
+                    label = if (isPlaying) "暂停" else "播放",
+                    active = dockOpen && dockTab == 0,
+                    focused = dockOpen && !dockInPanel && dockTab == 0,
+                    onClick = {
+                        dockOpen = true
+                        dockTab = 0
+                        dockInPanel = false
+                        showControls()
+                    },
+                )
+                VodDockTab(
+                    label = "片源 ${sourceOptions.size}",
+                    active = dockOpen && dockTab == 1,
+                    focused = dockOpen && !dockInPanel && dockTab == 1,
+                    onClick = {
+                        dockOpen = true
+                        dockTab = 1
+                        dockInPanel = true
+                        resetDockFocus(1)
+                        showControls()
+                    },
+                )
+                VodDockTab(
+                    label = "选集 ${
                         ((requests.getOrNull(requestIndex)?.upNext?.size ?: 0) + 1)
                     }",
+                    active = dockOpen && dockTab == 2,
+                    focused = dockOpen && !dockInPanel && dockTab == 2,
+                    onClick = {
+                        dockOpen = true
+                        dockTab = 2
+                        dockInPanel = true
+                        resetDockFocus(2)
+                        showControls()
+                    },
                 )
-                VodOsdChip("设置")
+                VodDockTab(
+                    label = "设置",
+                    active = dockOpen && dockTab == 3,
+                    focused = dockOpen && !dockInPanel && dockTab == 3,
+                    onClick = {
+                        dockOpen = true
+                        dockTab = 3
+                        dockInPanel = true
+                        resetDockFocus(3)
+                        showControls()
+                    },
+                )
                 Spacer(Modifier.weight(1f))
                 Text(
-                    text = "确定 播放/暂停 · 左右 ±${seekStepMs / 1000}s · 上 片源 · 下 选集 · 菜单 设置",
+                    text = "菜单 打开控制栏 · 左右 切换 · 下 进入列表 · 确定 选择",
                     style = MaterialTheme.typography.labelMedium,
                     color = Color.White.copy(alpha = 0.55f),
                 )
             }
         }
 
-        // ---- 片源面板（上键）：按站点归并，换源保留当前进度 ----
+        // ---- 底部片源面板：控制坞选中「片源」后展开，换源保留当前进度 ----
         if (sourcePanelOpen) {
             Box(
                 modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .padding(24.dp)
-                    .background(Color(0xEE0B1020))
-                    .padding(18.dp),
+                    .align(Alignment.BottomCenter)
+                    .padding(start = 24.dp, end = 24.dp, bottom = 150.dp)
+                    .background(Color(0xEE0B1020), RoundedCornerShape(14.dp))
+                    .padding(16.dp),
             ) {
                 Column(
-                    modifier = Modifier.width(460.dp),
+                    modifier = Modifier.width(820.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
@@ -1035,7 +1243,7 @@ fun VodPlayerScreen(
                         color = Color.White.copy(alpha = 0.55f),
                     )
                     LazyColumn(
-                        modifier = Modifier.height(520.dp),
+                        modifier = Modifier.height(300.dp),
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         items((0 until sourceOptions.size).toList(), key = { it }) { index ->
@@ -1091,13 +1299,13 @@ fun VodPlayerScreen(
             val upNext = current?.upNext.orEmpty()
             Box(
                 modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .padding(24.dp)
-                    .background(Color(0xEE0B1020))
-                    .padding(18.dp),
+                    .align(Alignment.BottomCenter)
+                    .padding(start = 24.dp, end = 24.dp, bottom = 150.dp)
+                    .background(Color(0xEE0B1020), RoundedCornerShape(14.dp))
+                    .padding(16.dp),
             ) {
                 Column(
-                    modifier = Modifier.width(400.dp),
+                    modifier = Modifier.width(820.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
@@ -1111,7 +1319,7 @@ fun VodPlayerScreen(
                         color = Color.White.copy(alpha = 0.55f),
                     )
                     LazyColumn(
-                        modifier = Modifier.height(520.dp),
+                        modifier = Modifier.height(300.dp),
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         items((0..upNext.size).toList(), key = { it }) { index ->
@@ -1154,16 +1362,19 @@ fun VodPlayerScreen(
             }
         }
 
-        // ---- 播放设置面板（菜单键打开）：快速换源 + izuko 风格常用项 ----
+        // ---- 底部播放设置面板：控制坞选中「设置」后展开 ----
         if (settingsOpen) {
             Box(
                 modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .padding(24.dp)
-                    .background(Color(0xEE0B1020))
-                    .padding(20.dp),
+                    .align(Alignment.BottomCenter)
+                    .padding(start = 24.dp, end = 24.dp, bottom = 150.dp)
+                    .background(Color(0xEE0B1020), RoundedCornerShape(14.dp))
+                    .padding(16.dp),
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(
+                    modifier = Modifier.width(820.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
                     if (trackPickerKind != 0) {
                         val title = if (trackPickerKind == 1) "选择音轨" else "选择字幕"
                         Text(title, style = MaterialTheme.typography.titleMedium, color = Color(0xFF7FD1FF))
@@ -1280,17 +1491,26 @@ fun VodPlayerScreen(
 }
 
 @Composable
-private fun VodOsdChip(
+private fun VodDockTab(
     label: String,
-    active: Boolean = false,
+    active: Boolean,
+    focused: Boolean,
+    onClick: () -> Unit,
 ) {
     Text(
         text = label,
-        style = MaterialTheme.typography.labelMedium,
-        color = if (active) Color.White else Color.White.copy(alpha = 0.75f),
+        style = MaterialTheme.typography.labelLarge,
+        color = if (active || focused) Color.White else Color.White.copy(alpha = 0.75f),
         modifier = Modifier
             .clip(RoundedCornerShape(10.dp))
-            .background(if (active) Color(0xFF22406B) else Color(0x66000000))
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .background(
+                when {
+                    focused -> Color(0xFF7FD1FF)
+                    active -> Color(0xFF22406B)
+                    else -> Color(0x66000000)
+                },
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
     )
 }

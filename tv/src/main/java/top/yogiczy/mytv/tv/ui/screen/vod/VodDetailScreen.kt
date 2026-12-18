@@ -54,13 +54,14 @@ import top.yogiczy.mytv.core.data.entities.vod.VodType
 import top.yogiczy.mytv.core.data.repositories.vod.VodCatalog
 import top.yogiczy.mytv.core.data.repositories.vod.VodPlaybackResolver
 import top.yogiczy.mytv.tv.ui.material.CircularProgressIndicator
+import top.yogiczy.mytv.tv.ui.material.ProgressBar
 import top.yogiczy.mytv.tv.ui.screen.components.AppScreen
 import top.yogiczy.mytv.tv.ui.utils.Configs
 import top.yogiczy.mytv.tv.ui.utils.handleKeyEvents
 
 private sealed interface VodSourceState {
     data object NoSource : VodSourceState
-    data class Loading(val stage: String) : VodSourceState
+    data class Loading(val stage: String, val progress: Float? = null) : VodSourceState
     data class Ready(
         val results: List<VodPlayResult>,
         val availability: List<Boolean> = emptyList(),
@@ -122,7 +123,8 @@ fun VodDetailScreen(
                 onStage = { stage -> sourceState = VodSourceState.Loading(stage) },
                 onProgress = { done, total, found ->
                     sourceState = VodSourceState.Loading(
-                        "正在搜索 $total 个数据源… 已完成 $done · 找到 $found 个",
+                        stage = "正在搜索 $total 个数据源… 已完成 $done · 找到 $found 个",
+                        progress = if (total > 0) done.toFloat() / total else null,
                     )
                 },
             )
@@ -188,8 +190,8 @@ private fun VodDetailContent(
     Row(
         modifier = Modifier
             .fillMaxSize()
-            .padding(top = 8.dp, end = 24.dp),
-        horizontalArrangement = Arrangement.spacedBy(28.dp),
+            .padding(start = 40.dp, top = 20.dp, end = 32.dp),
+        horizontalArrangement = Arrangement.spacedBy(32.dp),
     ) {
         SubcomposeAsyncImage(
             model = item.poster,
@@ -326,14 +328,30 @@ private fun VodDetailContent(
                     "在手机浏览器打开管理台 →「点播源」，推送一份 TVBox 配置链接。",
                 )
 
-                is VodSourceState.Loading -> Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                is VodSourceState.Loading -> Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    CircularProgressIndicator(modifier = Modifier.width(24.dp).height(24.dp))
-                    Text(
-                        text = sourceState.stage,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.width(24.dp).height(24.dp))
+                        Text(
+                            text = sourceState.stage,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
+                        )
+                        val progress = sourceState.progress
+                        if (progress != null) {
+                            Text(
+                                text = "${(progress * 100).toInt()}%",
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+                    ProgressBar(
+                        process = sourceState.progress ?: 0f,
+                        modifier = Modifier.fillMaxWidth(0.5f).height(4.dp),
                     )
                 }
 

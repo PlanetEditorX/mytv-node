@@ -138,50 +138,70 @@ fun HomeScreen(
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             HomeTopBar(now = now)
-            HomeCarousel(
-                onMediaSelected = onMediaSelected,
-                onOpenVod = onOpenVod,
-            )
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-                HomeHero(
-                    channel = recentChannels.firstOrNull(),
-                    epg = epg,
-                    onOpenLive = onOpenLive,
-                    modifier = Modifier.weight(HERO_WEIGHT).height(280.dp),
-                )
-                HomeNavGrid(
-                    onSelect = { nav ->
-                        when (nav) {
-                            HomeNav.LIVE -> onOpenLive()
-                            HomeNav.CHANNELS -> onOpenChannels()
-                            HomeNav.FAVORITES -> onOpenFavorites()
-                            HomeNav.EPG -> onOpenEpg()
-                            HomeNav.SEARCH -> onOpenSearch()
-                            HomeNav.SETTINGS -> onOpenSettings()
-                            HomeNav.TV -> onOpenVod(VodType.TV)
-                            HomeNav.MOVIE -> onOpenVod(VodType.MOVIE)
-                            HomeNav.ANIME -> onOpenVod(VodType.ANIME)
-                        }
-                    },
-                    modifier = Modifier.weight(NAV_WEIGHT).height(280.dp),
-                )
+            val sectionOrder = Configs.uiHomeSectionOrder
+                .split(",")
+                .map { it.trim() }
+                .filter { it in setOf("nav", "recent", "carousel", "rows") }
+                .ifEmpty { listOf("nav", "recent", "carousel", "rows") }
+
+            sectionOrder.forEach { section ->
+                when (section) {
+                    "nav" -> Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(24.dp),
+                    ) {
+                        HomeHero(
+                            channel = recentChannels.firstOrNull(),
+                            epg = epg,
+                            onOpenLive = onOpenLive,
+                            modifier = Modifier.weight(HERO_WEIGHT).height(280.dp),
+                        )
+                        HomeNavGrid(
+                            onSelect = { nav ->
+                                when (nav) {
+                                    HomeNav.LIVE -> onOpenLive()
+                                    HomeNav.CHANNELS -> onOpenChannels()
+                                    HomeNav.FAVORITES -> onOpenFavorites()
+                                    HomeNav.EPG -> onOpenEpg()
+                                    HomeNav.SEARCH -> onOpenSearch()
+                                    HomeNav.SETTINGS -> onOpenSettings()
+                                    HomeNav.TV -> onOpenVod(VodType.TV)
+                                    HomeNav.MOVIE -> onOpenVod(VodType.MOVIE)
+                                    HomeNav.ANIME -> onOpenVod(VodType.ANIME)
+                                }
+                            },
+                            modifier = Modifier.weight(NAV_WEIGHT).height(280.dp),
+                        )
+                    }
+
+                    "recent" -> if (
+                        Configs.uiShowRecentWatching &&
+                        (recentChannels.isNotEmpty() || recentVod.isNotEmpty())
+                    ) {
+                        RecentRow(
+                            channels = recentChannels,
+                            vod = recentVod,
+                            epg = epg,
+                            onChannelSelected = onChannelSelected,
+                            onHistorySelected = onHistorySelected,
+                        )
+                    }
+
+                    "carousel" -> if (Configs.uiShowHomeCarousel) {
+                        HomeCarousel(
+                            onMediaSelected = onMediaSelected,
+                            onOpenVod = onOpenVod,
+                        )
+                    }
+
+                    "rows" -> if (Configs.uiShowHomeRecommend) {
+                        HomeRecommendRows(
+                            onMediaSelected = onMediaSelected,
+                            onOpenVod = onOpenVod,
+                        )
+                    }
+                }
             }
-            if (
-                Configs.uiShowRecentWatching &&
-                (recentChannels.isNotEmpty() || recentVod.isNotEmpty())
-            ) {
-                RecentRow(
-                    channels = recentChannels,
-                    vod = recentVod,
-                    epg = epg,
-                    onChannelSelected = onChannelSelected,
-                    onHistorySelected = onHistorySelected,
-                )
-            }
-            HomeRecommendRows(
-                onMediaSelected = onMediaSelected,
-                onOpenVod = onOpenVod,
-            )
         }
     }
 }
@@ -193,7 +213,6 @@ private fun HomeCarousel(
 ) {
     var items by remember { mutableStateOf<List<VodItem>>(emptyList()) }
     var index by remember { mutableStateOf(0) }
-    var focused by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         val currentYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR).toString()
@@ -205,8 +224,8 @@ private fun HomeCarousel(
         index = 0
     }
 
-    LaunchedEffect(items.size, focused) {
-        if (items.size <= 1 || focused) return@LaunchedEffect
+    LaunchedEffect(items.size) {
+        if (items.size <= 1) return@LaunchedEffect
         while (true) {
             delay(7_000L)
             index = (index + 1) % items.size
@@ -227,22 +246,6 @@ private fun HomeCarousel(
                             MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
                         ),
                     ),
-                )
-                .border(
-                    if (focused) 3.dp else 1.dp,
-                    if (focused) MaterialTheme.colorScheme.primary else Color.Transparent,
-                    RoundedCornerShape(28.dp),
-                )
-                .onFocusChanged { focused = it.isFocused }
-                .focusable()
-                .handleKeyEvents(
-                    onLeft = {
-                        if (focused && items.isNotEmpty()) index = (index - 1 + items.size) % items.size
-                    },
-                    onRight = {
-                        if (focused && items.isNotEmpty()) index = (index + 1) % items.size
-                    },
-                    onSelect = { if (focused) item?.let(onMediaSelected) },
                 )
                 .clickable { item?.let(onMediaSelected) },
     ) {
