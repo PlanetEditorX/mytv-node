@@ -20,6 +20,13 @@ data class VodSource(
     val userAgent: String? = null,
     /** 直接指定苹果 CMS 采集接口（不经过 TVBox 配置解析），如 https://x/api.php/provide/vod/ */
     val directApi: String = "",
+    /**
+     * 采集接口协议：
+     * - `cms`（默认）：标准苹果 CMS，`?ac=detail&wd=` / `?ac=detail&ids=`
+     * - `girigiri`：izuko-tv 自带的 rule 源，`?vod_name=` 搜索 + `?vod_id=` 取详情，
+     *   响应是 `{"code":1,"info":{...}}`，播放字段仍是 `vod_play_from` / `vod_play_url`
+     */
+    val apiKind: String = "cms",
 ) {
     val key: String get() = if (directApi.isNotBlank()) "direct::$directApi" else "$isLocal::$url"
 }
@@ -51,6 +58,14 @@ val BUILTIN_VOD_CMS_SOURCES: List<VodSource> = listOf(
     VodSource(name = "光速资源", directApi = "https://api.guangsuapi.com/api.php/provide/vod/"),
     VodSource(name = "无尽资源", directApi = "https://api.wujinapi.com/api.php/provide/vod/"),
     VodSource(name = "360资源", directApi = "https://360zy.com/api.php/provide/vod/"),
+    // 来自 izuko-tv 内置 rule 源（BundledSubscriptions 之外的 girigiri 爱动漫 API）。
+    // 它直接返回苹果 CMS 同构的 vod_play_from / vod_play_url，且自带繁/简两条线路，
+    // 对冷门番剧（如「葬送的芙莉莲 第二季」）的覆盖率明显高于采集聚合站。
+    VodSource(
+        name = "girigiri爱动漫",
+        directApi = "https://m3u8.girigirilove.com/api.php/Vod",
+        apiKind = "girigiri",
+    ),
 )
 
 /** 一条播放线路（对应 CMS 的 vod_play_from 一项） */

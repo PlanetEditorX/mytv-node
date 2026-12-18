@@ -604,6 +604,10 @@ class Media3VideoPlayer(
         videoPlayer.seekTo(position)
     }
 
+    override fun setSpeed(speed: Float) {
+        videoPlayer.setPlaybackSpeed(speed)
+    }
+
     override fun setVolume(volume: Float) {
         videoPlayer.volume = volume
     }

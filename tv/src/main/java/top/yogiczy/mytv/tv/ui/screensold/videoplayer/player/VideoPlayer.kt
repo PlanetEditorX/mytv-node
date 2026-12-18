@@ -34,6 +34,9 @@ abstract class VideoPlayer(
 
     abstract fun seekTo(position: Long)
 
+    /** 播放倍速，1f 为正常速度；内核不支持时可保持默认空实现 */
+    open fun setSpeed(speed: Float) {}
+
     abstract fun setVolume(volume: Float)
 
     abstract fun getVolume(): Float

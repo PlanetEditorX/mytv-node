@@ -37,6 +37,8 @@ object TvBoxVodRepository {
         val api: String,
         val searchable: Boolean,
         val ua: String,
+        /** 采集协议，见 [VodSource.apiKind] */
+        val apiKind: String = "cms",
     )
 
     suspend fun loadSites(
@@ -46,10 +48,11 @@ object TvBoxVodRepository {
         if (source.directApi.isNotBlank()) {
             return@withContext listOf(
                 Site(
-                    name = "内置采集",
+                    name = source.name.ifBlank { "内置采集" },
                     api = source.directApi,
                     searchable = true,
                     ua = source.userAgent ?: DEFAULT_UA,
+                    apiKind = source.apiKind,
                 ),
             )
         }

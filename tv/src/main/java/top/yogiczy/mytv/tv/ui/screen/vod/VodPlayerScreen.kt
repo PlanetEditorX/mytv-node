@@ -45,6 +45,7 @@ import kotlinx.coroutines.delay
 import top.yogiczy.mytv.core.data.entities.channel.ChannelLine
 import top.yogiczy.mytv.core.data.entities.vod.VodPlayHistory
 import top.yogiczy.mytv.tv.ui.material.ProgressBar
+import top.yogiczy.mytv.tv.ui.screensold.videoplayer.VideoPlayerDisplayMode
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.VideoPlayerScreen
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.rememberVideoPlayerState
 import top.yogiczy.mytv.tv.ui.utils.Configs
@@ -53,9 +54,17 @@ private const val SEEK_STEP_MS = 10_000L
 /** OSD（节目信息/进度/提示）无操作后自动收起的时长 */
 private const val OSD_HIDE_DELAY_MS = 4_000L
 
+/** 倍速档位，参考 izuko-tv 播放器的常用档 */
+private val SPEED_STEPS = floatArrayOf(0.75f, 1f, 1.25f, 1.5f, 2f)
+/** 左右键快进步长档位 */
+private val SEEK_STEPS_MS = longArrayOf(5_000L, 10_000L, 30_000L, 60_000L)
+
 /**
- * 点播播放页：复用直播的播放内核，只做播放/暂停、左右快进快退与续播保存。
- * 返回键先落盘进度再退出。
+ * 点播播放页：复用直播的播放内核，做播放/暂停、快进快退、续播保存与播放中设置
+ * （快速换源 / 倍速 / 画面比例 / 音轨 / 字幕 / 快进步长）。返回键先落盘进度再退出。
+ *
+ * 设置面板借鉴 izuko-tv 的 TvEpisodeScreen 侧边抽屉：任意方向键唤醒 OSD，
+ * 菜单键（或方向下）打开面板，面板打开时不自动收起。
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -104,6 +113,12 @@ fun VodPlayerScreen(
     var seekHint by remember { mutableStateOf<Long?>(null) }
     var seekHintHideToken by remember { mutableIntStateOf(0) }
 
+    // ---- 播放中设置面板状态 ----
+    var settingsOpen by remember { mutableStateOf(false) }
+    var settingsFocus by remember { mutableIntStateOf(0) }
+    var seekStepIndex by remember { mutableIntStateOf(SEEK_STEPS_MS.indexOf(SEEK_STEP_MS).coerceAtLeast(0)) }
+    val seekStepMs = SEEK_STEPS_MS.getOrNull(seekStepIndex) ?: SEEK_STEP_MS
+
     fun showControls() {
         controlsVisible = true
         controlsHideToken += 1
@@ -142,13 +157,17 @@ fun VodPlayerScreen(
         )
     }
 
-    fun switchToNextAlternate(): Boolean {
-        if (requestIndex + 1 >= requests.size) return false
-        val resumeFrom = requests.getOrNull(requestIndex)?.startPositionMs ?: 0L
-        switchSeekMs = maxOf(playerState.currentPosition, resumeFrom)
-        requestIndex += 1
+    /** 切到指定线路/片源，保留当前播放进度（快速换源用） */
+    fun switchTo(index: Int): Boolean {
+        if (index !in requests.indices || index == requestIndex) return false
+        val resumeFrom = maxOf(playerState.currentPosition, requests.getOrNull(requestIndex)?.startPositionMs ?: 0L)
+        switchSeekMs = resumeFrom
+        requestIndex = index
+        showControls()
         return true
     }
+
+    fun switchToNextAlternate(): Boolean = switchTo(requestIndex + 1)
 
     /** 当前线路播完后自动连播下一集（同线路） */
     fun advanceToNextEpisode(): Boolean {
@@ -172,6 +191,11 @@ fun VodPlayerScreen(
     }
 
     BackHandler {
+        if (settingsOpen) {
+            settingsOpen = false
+            showControls()
+            return@BackHandler
+        }
         saveProgress()
         onBackPressed()
     }
@@ -200,6 +224,8 @@ fun VodPlayerScreen(
         val req = active ?: return@LaunchedEffect
         playerState.prepare(ChannelLine(url = req.url))
         playerState.play()
+        // 内核重建/换线路后重新下发倍速，避免设置丢失
+        playerState.setSpeed(playerState.playbackSpeed)
     }
 
     // 起播完成后跳到指定进度；每条替代线路只跳一次
@@ -262,12 +288,16 @@ fun VodPlayerScreen(
 
     // OSD 自动收起：借鉴 izuko-tv 的空闲计时——暂停时不收（用户可能停在画面上看），
     // 播放中无操作才收起；任意按键通过 controlsHideToken 重启计时。
-    LaunchedEffect(controlsHideToken) {
+    //
+    // 关键修复：必须把 isPlaying 也放进 effect 的 key（对应 izuko 的 playWhenReady）。
+    // 起播阶段在 4s 时往往还在 buffering、isPlaying=false，旧代码只判断一次就什么都不
+    // 做，之后又没有 token 变化来重新触发 —— OSD 于是一直显示。现在 isPlaying 变 true
+    // 会重启计时；暂停时直接退出、保持显示，符合 izuko 的「暂停不收」语义。
+    LaunchedEffect(controlsHideToken, playerState.isPlaying) {
+        if (!playerState.isPlaying) return@LaunchedEffect
         delay(OSD_HIDE_DELAY_MS)
-        if (playerState.isPlaying) {
-            controlsVisible = false
-            seekHint = null
-        }
+        controlsVisible = false
+        seekHint = null
     }
 
     // seek 反馈单独计时，比 OSD 稍早收起，避免进度提示一直盖在画面上
@@ -287,6 +317,48 @@ fun VodPlayerScreen(
     }
     val req = active
 
+    // ---- 设置面板项：值 + 左右键切换动作（参考 izuko-tv 播放页下拉设置） ----
+    val speedOptions = listOf(0.75f, 1f, 1.25f, 1.5f, 2f)
+    val displayModes = VideoPlayerDisplayMode.entries
+    val metadata = playerState.metadata
+    val isPlaying = playerState.isPlaying
+
+    fun adjustSetting(delta: Int) {
+        showControls()
+        when (settingsFocus) {
+            0 -> { // 快速换源：左右键直接切上/下一条线路
+                val target = (requestIndex + delta).coerceIn(0, requests.lastIndex)
+                switchTo(target)
+            }
+            1 -> { // 倍速
+                val idx = speedOptions.indexOf(playerState.playbackSpeed)
+                    .takeIf { it >= 0 } ?: speedOptions.indexOf(1f)
+                val next = (idx + delta).coerceIn(0, speedOptions.lastIndex)
+                playerState.setSpeed(speedOptions[next])
+            }
+            2 -> { // 画面比例
+                val idx = displayModes.indexOf(playerState.displayMode)
+                val next = (idx + delta).coerceIn(0, displayModes.lastIndex)
+                playerState.displayMode = displayModes[next]
+            }
+            3 -> { // 音轨
+                val tracks = metadata.audioTracks
+                if (tracks.isEmpty()) return
+                val idx = tracks.indexOfFirst { it.isSelected == true }.takeIf { it >= 0 } ?: 0
+                playerState.selectAudioTrack(tracks[(idx + delta).coerceIn(0, tracks.lastIndex)])
+            }
+            4 -> { // 字幕轨
+                val tracks = metadata.subtitleTracks
+                if (tracks.isEmpty()) return
+                val idx = tracks.indexOfFirst { it.isSelected == true }.takeIf { it >= 0 } ?: 0
+                playerState.selectSubtitleTrack(tracks[(idx + delta).coerceIn(0, tracks.lastIndex)])
+            }
+            5 -> { // 快进步长
+                seekStepIndex = (seekStepIndex + delta).coerceIn(0, SEEK_STEPS_MS.lastIndex)
+            }
+        }
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -297,29 +369,54 @@ fun VodPlayerScreen(
                 if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
                 when (event.key) {
                     Key.DirectionCenter, Key.Enter, Key.Spacebar -> {
-                        if (playerState.isPlaying) playerState.pause() else playerState.play()
-                        showControls()
+                        if (settingsOpen) {
+                            // 设置面板里确认键=切换下一档，与左右键一致
+                            adjustSetting(1)
+                        } else {
+                            if (isPlaying) playerState.pause() else playerState.play()
+                            showControls()
+                        }
                         true
                     }
 
                     Key.DirectionLeft -> {
-                        val target = (seekHint ?: playerState.currentPosition) - SEEK_STEP_MS
-                        val clamped = target.coerceAtLeast(0L)
-                        playerState.seekTo(clamped)
-                        showSeekHint(clamped)
+                        if (settingsOpen) adjustSetting(-1)
+                        else {
+                            val target = (seekHint ?: playerState.currentPosition) - seekStepMs
+                            val clamped = target.coerceAtLeast(0L)
+                            playerState.seekTo(clamped)
+                            showSeekHint(clamped)
+                        }
                         true
                     }
 
                     Key.DirectionRight -> {
-                        val max = if (playerState.duration > 0L) {
-                            playerState.duration
-                        } else {
-                            (seekHint ?: playerState.currentPosition) + SEEK_STEP_MS
+                        if (settingsOpen) adjustSetting(1)
+                        else {
+                            val max = if (playerState.duration > 0L) {
+                                playerState.duration
+                            } else {
+                                (seekHint ?: playerState.currentPosition) + seekStepMs
+                            }
+                            val clamped = ((seekHint ?: playerState.currentPosition) + seekStepMs)
+                                .coerceAtMost(max)
+                            playerState.seekTo(clamped)
+                            showSeekHint(clamped)
                         }
-                        val clamped = ((seekHint ?: playerState.currentPosition) + SEEK_STEP_MS)
-                            .coerceAtMost(max)
-                        playerState.seekTo(clamped)
-                        showSeekHint(clamped)
+                        true
+                    }
+
+                    Key.DirectionUp -> {
+                        // 上键：面板开着就移动焦点，否则打开面板
+                        if (settingsOpen) settingsFocus = (settingsFocus - 1 + 6) % 6
+                        else settingsOpen = true
+                        showControls()
+                        true
+                    }
+
+                    Key.DirectionDown -> {
+                        if (settingsOpen) settingsFocus = (settingsFocus + 1) % 6
+                        showControls()
                         true
                     }
 
@@ -352,7 +449,7 @@ fun VodPlayerScreen(
 
         // OSD 淡入淡出：收起时不占焦点、不透事件交给播放器
         val controlsAlphaInt by animateIntAsState(
-            targetValue = if (controlsVisible) 1000 else 0,
+            targetValue = if (controlsVisible || settingsOpen) 1000 else 0,
             animationSpec = tween(300),
             label = "vod-controls-alpha",
         )
@@ -412,7 +509,6 @@ fun VodPlayerScreen(
         }
 
         // 底部控制条：进度条 + 播放状态/时间/按键提示，随 OSD 淡入淡出
-        // seek 时圆点显示目标位置（seekHint），并在上方浮出 ±10 秒提示
         Column(
             modifier = Modifier
                 .align(Alignment.BottomStart)
@@ -451,7 +547,7 @@ fun VodPlayerScreen(
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 Text(
-                    text = if (playerState.isPlaying) "暂停" else "播放",
+                    text = if (isPlaying) "暂停" else "播放",
                     style = MaterialTheme.typography.titleMedium,
                     color = Color.White,
                 )
@@ -463,10 +559,72 @@ fun VodPlayerScreen(
                     color = Color.White.copy(alpha = 0.8f),
                 )
                 Text(
-                    text = "确定 播放/暂停 · 左右 ±10 秒 · 返回退出",
+                    text = "上键 设置 · 确定 播放/暂停 · 左右 ±${
+                        seekStepMs / 1000
+                    } 秒 · 返回退出",
                     style = MaterialTheme.typography.labelMedium,
                     color = Color.White.copy(alpha = 0.55f),
                 )
+            }
+        }
+
+        // ---- 播放设置面板（上键/菜单键打开）：快速换源 + izuko 风格常用项 ----
+        if (settingsOpen) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(24.dp)
+                    .background(Color(0xEE0B1020))
+                    .padding(20.dp),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("播放设置", style = MaterialTheme.typography.titleMedium, color = Color(0xFF7FD1FF))
+
+                    val currentReq = requests.getOrNull(requestIndex)
+                    val sourceLabel = listOfNotNull(
+                        currentReq?.siteName?.takeIf { it.isNotBlank() },
+                        currentReq?.sourceName?.takeIf { it.isNotBlank() },
+                        currentReq?.lineName?.takeIf { it.isNotBlank() },
+                    ).joinToString(" · ").ifBlank { "默认线路" }
+
+                    val rows = listOf(
+                        "片源" to "(${requestIndex + 1}/${requests.size}) $sourceLabel",
+                        "倍速" to "${playerState.playbackSpeed}x",
+                        "画面" to playerState.displayMode.label,
+                        "音轨" to (metadata.audioTracks.firstOrNull { it.isSelected == true }?.shortLabel ?: "默认"),
+                        "字幕" to (metadata.subtitleTracks.firstOrNull { it.isSelected == true }?.shortLabel ?: "关闭"),
+                        "快进步长" to "${seekStepMs / 1000} 秒",
+                    )
+                    rows.forEachIndexed { index, (label, value) ->
+                        val focused = index == settingsFocus
+                        Row(
+                            modifier = Modifier
+                                .background(if (focused) Color(0xFF22406B) else Color.Transparent)
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        ) {
+                            Text(
+                                text = if (focused) "▶ $label" else "  $label",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (focused) Color.White else Color.White.copy(alpha = 0.7f),
+                            )
+                            Text(
+                                text = value,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Color(0xFF7FD1FF),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "上下 选择 · 左右 调整 · 确定 下一档 · 返回 收起",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color.White.copy(alpha = 0.55f),
+                    )
+                }
             }
         }
     }

@@ -102,6 +102,15 @@ class VideoPlayerState(
         instance.seekTo(position)
     }
 
+    /** 当前播放倍速（设置面板直接读写，切换线路后由页面重新下发） */
+    var playbackSpeed by mutableFloatStateOf(1f)
+        private set
+
+    fun setSpeed(speed: Float) {
+        playbackSpeed = speed.coerceIn(0.25f, 4f)
+        instance.setSpeed(playbackSpeed)
+    }
+
     fun stop() {
         instance.stop()
     }

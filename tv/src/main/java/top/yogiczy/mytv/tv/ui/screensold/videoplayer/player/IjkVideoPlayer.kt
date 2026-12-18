@@ -83,6 +83,10 @@ class IjkVideoPlayer(
         player.seekTo(position)
     }
 
+    override fun setSpeed(speed: Float) {
+        player.setSpeed(speed)
+    }
+
     override fun setVolume(volume: Float) {
     }
 

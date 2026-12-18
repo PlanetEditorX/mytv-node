@@ -35,6 +35,9 @@ object VodCmsRepository {
 
     suspend fun search(site: TvBoxVodRepository.Site, keyword: String): List<VodCmsItem> {
         if (keyword.isBlank()) return emptyList()
+        // izuko-tv 的 rule 源：search/detail 是两套独立路径，响应包在 info 里。
+        if (site.apiKind == "girigiri") return girigiriSearch(site, keyword)
+
         val encoded = URLEncoder.encode(keyword, "UTF-8")
         val detailItems = requestItems(site, "ac=detail&wd=$encoded")
         if (detailItems.isNotEmpty()) return detailItems
@@ -49,7 +52,69 @@ object VodCmsRepository {
 
     suspend fun detail(site: TvBoxVodRepository.Site, vodId: String): VodCmsItem? {
         if (vodId.isBlank()) return null
+        if (site.apiKind == "girigiri") return girigiriDetail(site, vodId)
         return requestItems(site, "ac=detail&ids=$vodId").firstOrNull()
+    }
+
+    /**
+     * izuko-tv 内置「girigiri 愛動漫」rule 源。
+     *
+     * 搜索：`{api}/get_list?vod_name={keyword}&limit=20&offset=0`
+     * 详情：`{api}/get_detail?vod_id={id}`，`info` 里是苹果 CMS 同构的
+     * `vod_play_from` / `vod_play_url`，可直接复用 [parseLines]。
+     */
+    private suspend fun girigiriSearch(
+        site: TvBoxVodRepository.Site,
+        keyword: String,
+    ): List<VodCmsItem> = withContext(Dispatchers.IO) {
+        val encoded = URLEncoder.encode(keyword, "UTF-8")
+        val url = "${site.api.trimEnd('/')}/get_list?vod_name=$encoded&limit=20&offset=0"
+        val raw = runCatching {
+            url.request({ it.header("User-Agent", site.ua) }) { body -> body.string() }
+        }.onFailure { log.e("girigiri 搜索失败：$url", it) }.getOrNull() ?: return@withContext emptyList()
+
+        runCatching {
+            val root = json.parseToJsonElement(raw.trimStart().removePrefix("\uFEFF")).jsonObject
+            val rows = runCatching { root["info"]?.jsonObject?.get("rows")?.jsonArray }.getOrNull()
+                ?: return@runCatching emptyList()
+            rows.mapNotNull { el ->
+                val obj = runCatching { el.jsonObject }.getOrNull() ?: return@mapNotNull null
+                val name = obj.string("vod_name") ?: return@mapNotNull null
+                VodCmsItem(
+                    vodId = obj.string("vod_id").orEmpty(),
+                    name = name,
+                    year = obj.string("vod_year").orEmpty(),
+                    pic = obj.string("vod_pic").orEmpty(),
+                    remarks = obj.string("vod_remarks").orEmpty(),
+                )
+            }
+        }.onFailure { log.e("girigiri 搜索解析失败：$url", it) }.getOrDefault(emptyList())
+    }
+
+    private suspend fun girigiriDetail(
+        site: TvBoxVodRepository.Site,
+        vodId: String,
+    ): VodCmsItem? = withContext(Dispatchers.IO) {
+        val url = "${site.api.trimEnd('/')}/get_detail?vod_id=$vodId"
+        val raw = runCatching {
+            url.request({ it.header("User-Agent", site.ua) }) { body -> body.string() }
+        }.onFailure { log.e("girigiri 详情失败：$url", it) }.getOrNull() ?: return@withContext null
+
+        runCatching {
+            val info = json.parseToJsonElement(raw.trimStart().removePrefix("\uFEFF"))
+                .jsonObject["info"]?.jsonObject ?: return@runCatching null
+            VodCmsItem(
+                vodId = info.string("vod_id").orEmpty(),
+                name = info.string("vod_name").orEmpty(),
+                year = info.string("vod_year").orEmpty(),
+                pic = info.string("vod_pic").orEmpty(),
+                remarks = info.string("vod_remarks").orEmpty(),
+                lines = parseLines(
+                    from = info.string("vod_play_from").orEmpty(),
+                    urls = info.string("vod_play_url").orEmpty(),
+                ),
+            )
+        }.onFailure { log.e("girigiri 详情解析失败：$url", it) }.getOrNull()
     }
 
     private suspend fun requestItems(
@@ -334,12 +399,17 @@ object VodPlaybackResolver {
     private val cmsProbeCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Boolean, Long>>()
 
     /** 检测一个 CMS 采集接口是否可用（取第一页，5 分钟缓存） */
-    suspend fun probeCms(api: String): Boolean = withContext(Dispatchers.IO) {
+    suspend fun probeCms(api: String, apiKind: String = "cms"): Boolean = withContext(Dispatchers.IO) {
         if (api.isBlank()) return@withContext false
-        cmsProbeCache[api]?.let { (ok, at) ->
+        val probeKey = "$apiKind::$api"
+        cmsProbeCache[probeKey]?.let { (ok, at) ->
             if (System.currentTimeMillis() - at < PROBE_TTL_MS) return@withContext ok
         }
-        val url = VodCmsRepository.buildUrl(api, "ac=detail&pg=1")
+        val url = if (apiKind == "girigiri") {
+            "${api.trimEnd('/')}/get_list?vod_name=&limit=1&offset=0"
+        } else {
+            VodCmsRepository.buildUrl(api, "ac=detail&pg=1")
+        }
         val ok = runCatching {
             val connection = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
                 connectTimeout = 4_000
@@ -355,13 +425,14 @@ object VodPlaybackResolver {
                 } else {
                     val buffer = ByteArray(8192)
                     val read = connection.inputStream.use { it.read(buffer) }
-                    read > 0 && String(buffer, 0, read, Charsets.UTF_8).contains("vod_")
+                    val body = if (read > 0) String(buffer, 0, read, Charsets.UTF_8) else ""
+                    if (apiKind == "girigiri") body.contains("\"code\"") else body.contains("vod_")
                 }
             } finally {
                 connection.disconnect()
             }
         }.getOrDefault(false)
-        cmsProbeCache[api] = ok to System.currentTimeMillis()
+        cmsProbeCache[probeKey] = ok to System.currentTimeMillis()
         ok
     }
 
