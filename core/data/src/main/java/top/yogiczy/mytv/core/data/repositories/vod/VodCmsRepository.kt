@@ -16,6 +16,7 @@ import top.yogiczy.mytv.core.data.entities.vod.VodCmsItem
 import top.yogiczy.mytv.core.data.entities.vod.VodEpisode
 import top.yogiczy.mytv.core.data.entities.vod.VodPlayLine
 import top.yogiczy.mytv.core.data.entities.vod.VodPlayResult
+import top.yogiczy.mytv.core.data.network.GirigiriTransport
 import top.yogiczy.mytv.core.data.network.request
 import top.yogiczy.mytv.core.data.utils.Logger
 import java.net.URLEncoder
@@ -63,15 +64,30 @@ object VodCmsRepository {
      * 详情：`{api}/get_detail?vod_id={id}`，`info` 里是苹果 CMS 同构的
      * `vod_play_from` / `vod_play_url`，可直接复用 [parseLines]。
      */
+    /**
+     * girigiri 优先走 Conscrypt 传输；失败再退回系统 OkHttp。
+     * 设备对原站 TLS 指纹敏感，两句都记日志，便于区分网络与解析问题。
+     */
+    private suspend fun girigiriText(url: String, ua: String): String? {
+        val viaConscrypt = runCatching {
+            GirigiriTransport.requestText(url, mapOf("User-Agent" to ua))
+        }.onFailure { log.e("girigiri Conscrypt 请求失败：$url", it) }.getOrNull()
+        if (!viaConscrypt.isNullOrBlank()) return viaConscrypt
+
+        return runCatching {
+            url.request({ it.header("User-Agent", ua) }) { body -> body.string() }
+        }.onFailure {
+            log.e("girigiri 直连失败：$url", it)
+        }.getOrNull()
+    }
+
     private suspend fun girigiriSearch(
         site: TvBoxVodRepository.Site,
         keyword: String,
     ): List<VodCmsItem> = withContext(Dispatchers.IO) {
         val encoded = URLEncoder.encode(keyword, "UTF-8")
         val url = "${site.api.trimEnd('/')}/get_list?vod_name=$encoded&limit=20&offset=0"
-        val raw = runCatching {
-            url.request({ it.header("User-Agent", site.ua) }) { body -> body.string() }
-        }.onFailure { log.e("girigiri 搜索失败：$url", it) }.getOrNull() ?: return@withContext emptyList()
+        val raw = girigiriText(url, site.ua) ?: return@withContext emptyList()
 
         runCatching {
             val root = json.parseToJsonElement(raw.trimStart().removePrefix("\uFEFF")).jsonObject
@@ -96,9 +112,7 @@ object VodCmsRepository {
         vodId: String,
     ): VodCmsItem? = withContext(Dispatchers.IO) {
         val url = "${site.api.trimEnd('/')}/get_detail?vod_id=$vodId"
-        val raw = runCatching {
-            url.request({ it.header("User-Agent", site.ua) }) { body -> body.string() }
-        }.onFailure { log.e("girigiri 详情失败：$url", it) }.getOrNull() ?: return@withContext null
+        val raw = girigiriText(url, site.ua) ?: return@withContext null
 
         runCatching {
             val info = json.parseToJsonElement(raw.trimStart().removePrefix("\uFEFF"))
@@ -329,6 +343,7 @@ object VodPlaybackResolver {
         loadedBySource.forEach { sites += it }
 
         val candidates = sites.take(MAX_SITES)
+        log.i("候选采集站 ${candidates.size}：${candidates.joinToString { it.site.name }}")
         if (candidates.isEmpty()) {
             log.e("没有可搜索的采集站")
             return emptyList()
@@ -343,6 +358,8 @@ object VodPlaybackResolver {
                         withTimeoutOrNull(SITE_TIMEOUT_MS) {
                             trySite(candidate, titles, year)
                         }
+                    }.onFailure {
+                        log.e("站点搜索失败：${candidate.site.name}", it)
                     }.getOrNull()
                 }
             }
@@ -361,7 +378,7 @@ object VodPlaybackResolver {
 
                 if (collected.any { it.score >= 100 }) {
                     if (perfectAt == null) perfectAt = System.currentTimeMillis()
-                    if (System.currentTimeMillis() - perfectAt > 3_000L) break
+                    if (System.currentTimeMillis() - perfectAt > 6_000L) break
                 }
                 if (consumed.all { it }) break
                 if (System.currentTimeMillis() >= deadline) break
@@ -409,6 +426,15 @@ object VodPlaybackResolver {
             "${api.trimEnd('/')}/get_list?vod_name=&limit=1&offset=0"
         } else {
             VodCmsRepository.buildUrl(api, "ac=detail&pg=1")
+        }
+        if (apiKind == "girigiri") {
+            val viaConscrypt = runCatching {
+                GirigiriTransport.requestText(url, mapOf("User-Agent" to PROBE_UA)).contains("\"code\"")
+            }.getOrDefault(false)
+            if (viaConscrypt) {
+                cmsProbeCache[probeKey] = true to System.currentTimeMillis()
+                return@withContext true
+            }
         }
         val ok = runCatching {
             val connection = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {

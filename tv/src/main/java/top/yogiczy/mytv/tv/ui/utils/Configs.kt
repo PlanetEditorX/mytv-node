@@ -554,9 +554,9 @@ object Configs {
         )
         set(value) = SP.putString(KEY.VOD_PLAY_HISTORY.name, Globals.json.encodeToString(value))
 
-    /** 被关闭的内置采集源（按名称），默认全部启用 */
+    /** 被关闭的内置采集源（按名称）。girigiri 默认关闭：该站无 ECH 且设备侧 TLS 被 reset */
     var vodBuiltinDisabled: Set<String>
-        get() = SP.getStringSet(KEY.VOD_BUILTIN_DISABLED.name, emptySet())
+        get() = SP.getStringSet(KEY.VOD_BUILTIN_DISABLED.name, setOf("girigiri爱动漫"))
         set(value) = SP.putStringSet(KEY.VOD_BUILTIN_DISABLED.name, value)
 
     /** 记录/更新一条续播记录，超出上限时丢掉最旧的 */

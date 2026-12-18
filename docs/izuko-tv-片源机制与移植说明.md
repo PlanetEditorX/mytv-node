@@ -102,6 +102,13 @@ GET /api.php/Vod/get_detail?vod_id=26879
   info.vod_play_url  = "第1集$https://...m3u8#...$$$第1集$https://...m3u8#..."
 ```
 
+### 2.1 设备侧可达性结论（1.0.82）
+
+- `m3u8.girigirilove.com` 无 `HTTPS(type=65)` 记录，且解析到非 Cloudflare CDN，**ECH 无法套用**（不是配置问题，是服务端不支持）。
+- 11 号机系统 TLS 与 Conscrypt 均报 `SSL handshake aborted: Connection reset by peer`；换 IP、HTTP/1.1 无效。
+- 只读公共反代 `api.allorigins.win`、`r.jina.ai` 在设备侧均 timeout（190 侧正常）。
+- 处理：`Configs.vodBuiltinDisabled` 默认含「girigiri爱动漫」，详情页不再等待该源；`GirigiriTransport` 保留代理/Conscrypt 两条路径与开关，待有可用出口再启用。
+
 **未移植**（成本高、收益低，保持记录）：网盘分享搜索需要登录态；BT RSS 需要BT下载器；
 其余 12 个 Kazumi CSS 源需要选择器运行时（要引入 JS DOM 解析 + 反爬，超出本轮范围）。
 
