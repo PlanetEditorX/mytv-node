@@ -800,7 +800,13 @@ object Configs {
 
     /** 频道图标提供 */
     var iptvChannelLogoProvider: String
-        get() = SP.getString(KEY.IPTV_CHANNEL_LOGO_PROVIDER.name, Constants.CHANNEL_LOGO_PROVIDER)
+        get() {
+            val saved = SP.getString(KEY.IPTV_CHANNEL_LOGO_PROVIDER.name, Constants.CHANNEL_LOGO_PROVIDER)
+            // 旧默认值在国内已不可达；用户没改过时自动迁移到 jsDelivr 镜像。
+            return if (saved == "https://live.fanmingming.com/tv/{name|uppercase}.png") {
+                Constants.CHANNEL_LOGO_PROVIDER
+            } else saved
+        }
         set(value) = SP.putString(KEY.IPTV_CHANNEL_LOGO_PROVIDER.name, value)
 
     /** 频道图标覆盖 */

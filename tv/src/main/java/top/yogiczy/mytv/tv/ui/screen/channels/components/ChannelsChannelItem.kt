@@ -208,11 +208,10 @@ fun ChannelsChannelItemLogo(
         .replace("{name}", encode(logoName))
         .replace("{name|lowercase}", encode(logoName.lowercase()))
         .replace("{name|uppercase}", encode(logoName.uppercase()))
-    val logo = if (settingsVM.iptvChannelLogoOverride || channel.logo.isNullOrBlank()) {
-        providerLogo
-    } else channel.logo
-    val fallbackLogo = listOf(providerLogo, channel.logo.orEmpty())
-        .firstOrNull { it.isNotBlank() && it != logo }
+    // EPG/IPTV 源里的 logo 常指向 imgur 等国内不可达地址；优先用可镜像的台标站，
+    // 台标站没有该频道时再回退到源里的 logo。
+    val logo = providerLogo
+    val fallbackLogo = channel.logo?.takeIf { it.isNotBlank() && it != logo }
 
     SubcomposeAsyncImage(
         modifier = modifier,
