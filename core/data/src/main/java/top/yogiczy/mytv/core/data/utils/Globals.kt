@@ -27,6 +27,13 @@ object Globals {
     @Volatile
     var githubProxy: String = ""
 
+    /**
+     * 点播出站代理（http://host:port 或 socks5h://host:port），空 = 直连。
+     * 只给需要绕境的片源（如 girigiri）用，避免影响直播。
+     */
+    @Volatile
+    var vodProxyUrl: String = ""
+
     val json = Json {
         encodeDefaults = true
         explicitNulls = true

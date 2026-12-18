@@ -98,6 +98,13 @@ window.MYTV_TOKEN = "__MYTV_TOKEN__";
 </div>
 
 <div class="card">
+  <label for="vodproxy">点播出站代理</label>
+  <input id="vodproxy" placeholder="留空 = 直连；例：http://192.168.1.2:7890 或 socks5h://host:1080"/>
+  <small>只给点播采集源（girigiri 等需要绕境的站）用，不影响直播。支持 http://host:port、
+  socks5h://user:pass@host:1080。保存后回点播源页把「girigiri爱动漫」重新打开即可。</small>
+</div>
+
+<div class="card">
   <label for="release">更新源地址</label>
   <input id="release" placeholder="留空 = 不做检查更新"/>
   <small>两种写法：目录形式（https://raw.githubusercontent.com/owner/repo/main）会按更新通道去找
@@ -151,6 +158,7 @@ window.MYTV_TOKEN = "__MYTV_TOKEN__";
       document.getElementById('ghproxy').value = c.githubProxy || '';
       document.getElementById('nodeupdate').value = c.nodeUpdateUrl || '';
       document.getElementById('nodesha').value = c.nodeUpdateSha256 || '';
+      document.getElementById('vodproxy').value = c.vodProxyUrl || '';
       var mode = c.subscriptionCompatMode || 'STANDARD';
       var sel = document.getElementById('compat');
       for (var i = 0; i < sel.options.length; i++) {
@@ -183,7 +191,12 @@ window.MYTV_TOKEN = "__MYTV_TOKEN__";
       }).then(function (nr) {
         if (!r.ok) throw new Error('配置保存失败 HTTP ' + r.status);
         if (!nr.ok) throw new Error('热更地址保存失败 HTTP ' + nr.status);
-        say('已保存。若改了代理，请回电视重启一次聚合服务。', true);
+        return fetch('/api/vod-proxy?url=' + encodeURIComponent(document.getElementById('vodproxy').value.trim()), {
+          method: 'POST'
+        }).then(function (vr) {
+          if (!vr.ok) throw new Error('点播代理保存失败 HTTP ' + vr.status);
+          say('已保存。若改了聚合服务代理，请回电视重启一次聚合服务。', true);
+        });
       });
     }).catch(function (e) {
       say('保存失败：' + e, false);

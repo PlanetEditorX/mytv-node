@@ -2,13 +2,19 @@ package top.yogiczy.mytv.core.data.network
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.Authenticator
+import okhttp3.Credentials
 import okhttp3.Dns
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.conscrypt.Conscrypt
+import top.yogiczy.mytv.core.data.utils.Globals
 import top.yogiczy.mytv.core.data.utils.Loggable
 import java.io.IOException
 import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.Proxy
+import java.net.URI
 import java.security.KeyStore
 import java.security.cert.X509Certificate
 import java.util.concurrent.TimeUnit
@@ -43,33 +49,83 @@ object GirigiriTransport : Loggable("GirigiriTransport") {
             .first()
     }
 
-    private val clientLazy: Result<OkHttpClient> by lazy {
+    private val sslFactoryLazy: Result<javax.net.ssl.SSLSocketFactory> by lazy {
         runCatching {
             check(Conscrypt.isAvailable()) { "Conscrypt 原生库不可用" }
-            val factory = SSLContext.getInstance("TLS", Conscrypt.newProvider())
+            SSLContext.getInstance("TLS", Conscrypt.newProvider())
                 .apply { init(null, arrayOf<X509TrustManager>(platformTrust), null) }
                 .socketFactory
-            OkHttpClient.Builder()
-                .dns(GirigiriDns())
-                .sslSocketFactory(factory, platformTrust)
-                .connectTimeout(3, TimeUnit.SECONDS)
-                .readTimeout(8, TimeUnit.SECONDS)
-                .writeTimeout(8, TimeUnit.SECONDS)
-                .callTimeout(10, TimeUnit.SECONDS)
-                .retryOnConnectionFailure(false)
-                .build()
-        }.onFailure { log.e("girigiri Conscrypt 客户端初始化失败", it) }
+        }.onFailure { log.e("girigiri Conscrypt 初始化失败", it) }
     }
 
-    private fun client(): OkHttpClient =
-        clientLazy.getOrElse { throw IOException("girigiri 传输不可用：${it.message}", it) }
+    @Volatile
+    private var cachedProxy: String? = null
+
+    @Volatile
+    private var cachedClient: OkHttpClient? = null
+
+    private fun client(): OkHttpClient {
+        val proxyUrl = Globals.vodProxyUrl.trim()
+        cachedClient?.let { if (cachedProxy == proxyUrl) return it }
+        synchronized(this) {
+            cachedClient?.let { if (cachedProxy == proxyUrl) return it }
+            val builder = OkHttpClient.Builder()
+                .dns(GirigiriDns())
+                .connectTimeout(6, TimeUnit.SECONDS)
+                .readTimeout(8, TimeUnit.SECONDS)
+                .writeTimeout(8, TimeUnit.SECONDS)
+                .callTimeout(12, TimeUnit.SECONDS)
+                .retryOnConnectionFailure(false)
+            val proxy = proxyFor(proxyUrl)
+            if (proxy == null) {
+                sslFactoryLazy.getOrNull()?.let {
+                    builder.sslSocketFactory(it, platformTrust)
+                }
+            } else {
+                // 走代理时不需要 Conscrypt 改指纹，系统 TLS 更稳（EngineSocket 经代理易卡握手）
+                builder.proxy(proxy.first)
+                proxy.second?.let { (user, pass) ->
+                    builder.proxyAuthenticator(
+                        object : Authenticator {
+                            override fun authenticate(
+                                route: okhttp3.Route?,
+                                response: okhttp3.Response,
+                            ): Request? = response.request.newBuilder()
+                                .header("Proxy-Authorization", Credentials.basic(user, pass))
+                                .build()
+                        }
+                    )
+                }
+            }
+            val client = builder.build()
+            cachedProxy = proxyUrl
+            cachedClient = client
+            return client
+        }
+    }
+
+    private fun proxyFor(proxyUrl: String): Pair<Proxy, Pair<String, String>?>? {
+        if (proxyUrl.isBlank()) return null
+        return runCatching {
+            val uri = URI(if (proxyUrl.contains("://")) proxyUrl else "http://$proxyUrl")
+            val host = uri.host ?: return null
+            val port = if (uri.port > 0) uri.port else if (uri.scheme.startsWith("socks")) 1080 else 8080
+            val type = if (uri.scheme.startsWith("socks")) Proxy.Type.SOCKS else Proxy.Type.HTTP
+            val auth = uri.userInfo?.split(":", limit = 2)?.takeIf { it.size == 2 }
+                ?.let { it[0] to it[1] }
+            Proxy(type, InetSocketAddress(host, port)) to auth
+        }.onFailure {
+            log.e("点播代理地址解析失败：$proxyUrl", it)
+        }.getOrNull()
+    }
 
     suspend fun requestText(
         url: String,
         headers: Map<String, String> = emptyMap(),
     ): String = withContext(Dispatchers.IO) {
-        // 设备侧直连必被 reset（已验证系统 TLS 与 Conscrypt 都一样），
-        // 先走只读反代可以稳定在 1-2 秒内返回，避免被播放器的 20 秒总超时取消。
+        // 配了点播代理就只走代理（代理已能绕开设备侧 SNI reset），
+        // 否则退回只读反代；两者都失败再试直连。
+        if (Globals.vodProxyUrl.isNotBlank()) return@withContext directText(url, headers)
         runCatching { proxyText(url) }
             .onFailure { log.w("girigiri 代理失败，改直连：${it.message}") }
             .getOrElse { directText(url, headers) }

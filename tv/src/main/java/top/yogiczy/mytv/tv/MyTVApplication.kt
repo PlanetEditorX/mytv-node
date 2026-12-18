@@ -38,6 +38,7 @@ class MyTVApplication : Application(), ImageLoaderFactory {
 
         // 加速前缀存在 SP 里，core 的发行版解析器读 Globals，启动时回填一次
         Configs.restoreGithubProxy()
+        Configs.restoreVodProxy()
 
         // 内嵌聚合服务：注入本机订阅源 + 拉起 Node 常驻服务（仅主进程）
         NodeIntegration.bootstrap(this)

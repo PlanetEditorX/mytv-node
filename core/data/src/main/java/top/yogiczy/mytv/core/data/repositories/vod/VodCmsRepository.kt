@@ -344,6 +344,8 @@ object VodPlaybackResolver {
 
         val candidates = sites.take(MAX_SITES)
         log.i("候选采集站 ${candidates.size}：${candidates.joinToString { it.site.name }}")
+        // girigiri 走代理时握手比采集站慢，完美匹配后多等一会儿，避免它还没回来就被取消。
+        val perfectGraceMs = 6_000L
         if (candidates.isEmpty()) {
             log.e("没有可搜索的采集站")
             return emptyList()
@@ -378,7 +380,7 @@ object VodPlaybackResolver {
 
                 if (collected.any { it.score >= 100 }) {
                     if (perfectAt == null) perfectAt = System.currentTimeMillis()
-                    if (System.currentTimeMillis() - perfectAt > 6_000L) break
+                    if (System.currentTimeMillis() - perfectAt > perfectGraceMs) break
                 }
                 if (consumed.all { it }) break
                 if (System.currentTimeMillis() >= deadline) break

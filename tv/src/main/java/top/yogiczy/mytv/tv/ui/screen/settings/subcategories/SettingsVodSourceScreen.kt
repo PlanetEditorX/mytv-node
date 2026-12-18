@@ -43,6 +43,7 @@ fun SettingsVodSourceScreen(
     onSetCurrent: (VodSource) -> Unit = {},
     onDelete: (VodSource) -> Unit = {},
     toBuiltinSourcesScreen: () -> Unit = {},
+    vodProxyProvider: () -> String = { "" },
     onBackPressed: () -> Unit = {},
 ) {
     var refreshTick by mutableIntStateOf(0)
@@ -85,6 +86,24 @@ fun SettingsVodSourceScreen(
                     },
                     selected = false,
                     onClick = toBuiltinSourcesScreen,
+                )
+            }
+
+            item {
+                val proxy = vodProxyProvider()
+                ListItem(
+                    modifier = Modifier.fillMaxWidth(),
+                    headlineContent = { Text("点播出站代理") },
+                    supportingContent = {
+                        Text(
+                            proxy.ifBlank { "未配置（管理页 /configs → 点播出站代理）" },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                        )
+                    },
+                    selected = false,
+                    onClick = {},
                 )
             }
 

@@ -63,6 +63,7 @@ import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsVideoPlayerS
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsVodSourceScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsWebViewCoreScreen
 import top.yogiczy.mytv.tv.ui.screen.vod.VodHistoryScreen
+import top.yogiczy.mytv.tv.ui.utils.Configs
 import top.yogiczy.mytv.tv.ui.utils.navigateSingleTop
 
 object SettingsScreen {
@@ -200,6 +201,7 @@ fun SettingsScreen(
                         toBuiltinSourcesScreen = {
                             navController.navigateSingleTop(SettingsSubCategories.VOD_BUILTIN.name)
                         },
+                        vodProxyProvider = { Configs.vodProxyUrl },
                         onBackPressed = { navController.navigateUp() },
                     )
                 }

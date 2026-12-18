@@ -274,6 +274,27 @@ object HttpServer : Loggable("HttpServer") {
                     }
                 }
 
+                // 点播出站代理单独走查询串（与 node-update 同理，避免 JSON body 断连）
+                server.postGuarded("/api/vod-proxy") { request, response ->
+                    runCatching {
+                        val url = runCatching { request.query.getString("url") }.getOrNull().orEmpty()
+                        Configs.vodProxyUrl = url.trim()
+                    }.onSuccess {
+                        responseSuccess(response)
+                    }.onFailure {
+                        wrapResponse(response).apply {
+                            code(500)
+                            setContentType("application/json; charset=utf-8")
+                            send(
+                                JSONObject()
+                                    .put("ok", false)
+                                    .put("error", it.message ?: "保存失败")
+                                    .toString(),
+                            )
+                        }
+                    }
+                }
+
                 // 免密钥开关不在 ConfigsData 里（刻意不进云同步），网页要能单独读写它
                 server.getGuarded("/api/admin-guard") { _, response ->
                     handleAdminGuardGet(response)
@@ -830,6 +851,7 @@ object HttpServer : Loggable("HttpServer") {
             val json = JSONObject(Globals.json.encodeToString(Configs.toPartial()))
             json.put("nodeUpdateUrl", SP.getString("NODE_UPDATE_URL", ""))
             json.put("nodeUpdateSha256", SP.getString("NODE_UPDATE_SHA256", ""))
+            json.put("vodProxyUrl", Configs.vodProxyUrl)
             send(json.toString())
         }
     }
@@ -848,6 +870,10 @@ object HttpServer : Loggable("HttpServer") {
         if (payload.has("nodeUpdateSha256")) {
             SP.putString("NODE_UPDATE_SHA256", payload.optString("nodeUpdateSha256").trim())
             payload.remove("nodeUpdateSha256")
+        }
+        if (payload.has("vodProxyUrl")) {
+            Configs.vodProxyUrl = payload.optString("vodProxyUrl").trim()
+            payload.remove("vodProxyUrl")
         }
         val configs = Globals.json.decodeFromString<Configs.Partial>(payload.toString())
         Configs.fromPartial(configs)

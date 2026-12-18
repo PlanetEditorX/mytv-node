@@ -303,6 +303,9 @@ object Configs {
         /** GitHub 加速前缀（空 = 直连） */
         GITHUB_PROXY,
 
+        /** 点播出站代理（空 = 直连） */
+        VOD_PROXY_URL,
+
         /** ==================== 播放器 ==================== */
         /** 播放器 内核 */
         VIDEO_PLAYER_CORE,
@@ -554,9 +557,12 @@ object Configs {
         )
         set(value) = SP.putString(KEY.VOD_PLAY_HISTORY.name, Globals.json.encodeToString(value))
 
-    /** 被关闭的内置采集源（按名称）。girigiri 默认关闭：该站无 ECH 且设备侧 TLS 被 reset */
+    /** 被关闭的内置采集源（按名称）。未配点播代理时 girigiri 默认关闭（该站设备侧 TLS 被 reset） */
     var vodBuiltinDisabled: Set<String>
-        get() = SP.getStringSet(KEY.VOD_BUILTIN_DISABLED.name, setOf("girigiri爱动漫"))
+        get() = SP.getStringSet(
+            KEY.VOD_BUILTIN_DISABLED.name,
+            if (Globals.vodProxyUrl.isBlank()) setOf("girigiri爱动漫") else emptySet(),
+        )
         set(value) = SP.putStringSet(KEY.VOD_BUILTIN_DISABLED.name, value)
 
     /** 记录/更新一条续播记录，超出上限时丢掉最旧的 */
@@ -1079,6 +1085,20 @@ object Configs {
     /** 从 SP 把加速前缀回填到 [Globals]，App 启动时调一次 */
     fun restoreGithubProxy() {
         Globals.githubProxy = SP.getString(KEY.GITHUB_PROXY.name, "")
+    }
+
+    /** 点播出站代理，空 = 直连；写进 [Globals.vodProxyUrl] 供 core 的 girigiri 传输使用 */
+    var vodProxyUrl: String
+        get() = Globals.vodProxyUrl
+        set(value) {
+            val normalized = value.trim()
+            Globals.vodProxyUrl = normalized
+            SP.putString(KEY.VOD_PROXY_URL.name, normalized)
+        }
+
+    /** 从 SP 把点播代理回填到 [Globals]，App 启动时调一次 */
+    fun restoreVodProxy() {
+        Globals.vodProxyUrl = SP.getString(KEY.VOD_PROXY_URL.name, "")
     }
 
     /** ==================== 播放器 ==================== */
