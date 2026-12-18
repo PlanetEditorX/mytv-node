@@ -61,7 +61,10 @@ import top.yogiczy.mytv.tv.ui.utils.handleKeyEvents
 private sealed interface VodSourceState {
     data object NoSource : VodSourceState
     data class Loading(val stage: String) : VodSourceState
-    data class Ready(val results: List<VodPlayResult>) : VodSourceState
+    data class Ready(
+        val results: List<VodPlayResult>,
+        val availability: List<Boolean> = emptyList(),
+    ) : VodSourceState
     data class NotFound(val message: String) : VodSourceState
 }
 
@@ -119,7 +122,16 @@ fun VodDetailScreen(
         sourceState = if (result.isEmpty()) {
             VodSourceState.NotFound("当前点播源里没有找到「${item.title}」")
         } else {
-            VodSourceState.Ready(result)
+            sourceState = VodSourceState.Loading("检测线路可用性…")
+            val flags = runCatching { VodPlaybackResolver.probeResults(result) }
+                .getOrDefault(List(result.size) { true })
+            val orderedFlags = result.zip(flags)
+                .sortedByDescending { it.second }
+                .map { it.second }
+            val ordered = result.zip(flags)
+                .sortedByDescending { it.second }
+                .map { it.first }
+            VodSourceState.Ready(ordered, orderedFlags)
         }
     }
 
@@ -312,6 +324,7 @@ private fun VodDetailContent(
 
                 is VodSourceState.Ready -> VodEpisodes(
                     results = sourceState.results,
+                    availability = sourceState.availability,
                     historyKey = historyKey,
                     typeKey = typeKey,
                     title = item.title,
@@ -347,6 +360,7 @@ private fun VodSourceHint(title: String, message: String) {
 @Composable
 private fun VodEpisodes(
     results: List<VodPlayResult>,
+    availability: List<Boolean> = emptyList(),
     historyKey: String,
     typeKey: String,
     title: String,
@@ -368,7 +382,15 @@ private fun VodEpisodes(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text(
-                text = "片源 ${sourceIndex + 1}/${results.size}：${result.siteName} · ${result.sourceName}",
+                text = buildString {
+                    append("片源 ${sourceIndex + 1}/${results.size}：")
+                    append(result.siteName)
+                    append(" · ")
+                    append(result.sourceName)
+                    availability.getOrNull(sourceIndex)?.let { ok ->
+                        append(if (ok) " · 可用" else " · 未探测到画面")
+                    }
+                },
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.primary,
                 maxLines = 1,

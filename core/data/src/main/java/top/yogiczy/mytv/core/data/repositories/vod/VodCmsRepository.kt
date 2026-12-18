@@ -320,6 +320,64 @@ object VodPlaybackResolver {
         val result: VodPlayResult,
     )
 
+    private val probeCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Boolean, Long>>()
+    private const val PROBE_TTL_MS = 5 * 60 * 1000L
+    private const val PROBE_TIMEOUT_MS = 3_500
+    private const val PROBE_UA =
+        "Mozilla/5.0 (Linux; Android 9) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36"
+
+    /** 探测每个候选的第一集是否能拿到媒体数据；只做轻量 HTTP 预检，不启动播放器。 */
+    suspend fun probeResults(results: List<VodPlayResult>): List<Boolean> = coroutineScope {
+        results.map { result ->
+            async {
+                val url = result.lines.firstOrNull()
+                    ?.episodes?.firstOrNull { it.url.isNotBlank() }?.url.orEmpty()
+                probe(url)
+            }
+        }.awaitAll()
+    }
+
+    private suspend fun probe(url: String): Boolean = withContext(Dispatchers.IO) {
+        if (url.isBlank()) return@withContext false
+        probeCache[url]?.let { (ok, at) ->
+            if (System.currentTimeMillis() - at < PROBE_TTL_MS) return@withContext ok
+        }
+
+        val ok = runCatching {
+            val connection = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
+                connectTimeout = PROBE_TIMEOUT_MS
+                readTimeout = PROBE_TIMEOUT_MS
+                instanceFollowRedirects = true
+                requestMethod = "GET"
+                setRequestProperty("Range", "bytes=0-4095")
+                setRequestProperty("User-Agent", PROBE_UA)
+            }
+            try {
+                val code = connection.responseCode
+                if (code !in 200..399) {
+                    false
+                } else {
+                    val buffer = ByteArray(2048)
+                    val read = connection.inputStream.use { it.read(buffer) }
+                    val text = if (read > 0) String(buffer, 0, read, Charsets.UTF_8) else ""
+                    val type = connection.contentType.orEmpty()
+                    when {
+                        type.contains("mpegurl", true) || text.contains("#EXTM3U") -> true
+                        type.contains("text/html", true) || type.contains("json", true) ->
+                            text.contains(".m3u8", true) || text.contains(".mp4", true)
+                        read > 0 -> true
+                        else -> false
+                    }
+                }
+            } finally {
+                connection.disconnect()
+            }
+        }.getOrDefault(false)
+
+        probeCache[url] = ok to System.currentTimeMillis()
+        ok
+    }
+
     private suspend fun trySite(
         candidate: SiteWithSource,
         title: String,
