@@ -98,6 +98,7 @@ fun VodDetailScreen(
     LaunchedEffect(detail) {
         val item = detail?.item ?: return@LaunchedEffect
         sourceState = VodSourceState.Loading("准备中…")
+        val searchStartedAt = System.currentTimeMillis()
 
         val userSources: List<VodSource> = if (Configs.vodSourceList.isNotEmpty()) {
             Configs.vodSourceList
@@ -122,8 +123,9 @@ fun VodDetailScreen(
                 extraTitles = detail?.searchTitles.orEmpty(),
                 onStage = { stage -> sourceState = VodSourceState.Loading(stage) },
                 onProgress = { done, total, found ->
+                    val elapsedSec = (System.currentTimeMillis() - searchStartedAt) / 1000
                     sourceState = VodSourceState.Loading(
-                        stage = "正在搜索 $total 个数据源… 已完成 $done · 找到 $found 个",
+                        stage = "正在搜索 $total 个数据源… 已完成 $done · 找到 $found 个 · 已用 ${elapsedSec}s",
                         progress = if (total > 0) done.toFloat() / total else null,
                     )
                 },

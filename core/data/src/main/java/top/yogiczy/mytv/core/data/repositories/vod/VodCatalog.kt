@@ -2,6 +2,7 @@ package top.yogiczy.mytv.core.data.repositories.vod
 
 import top.yogiczy.mytv.core.data.entities.vod.VodDetail
 import top.yogiczy.mytv.core.data.entities.vod.VodItem
+import top.yogiczy.mytv.core.data.entities.vod.VodSource
 import top.yogiczy.mytv.core.data.entities.vod.VodType
 import java.util.Calendar
 
@@ -44,10 +45,33 @@ object VodCatalog {
         else -> DoubanRepository.recommend(type, start, count, tag, sort)
     }
 
-    /** 详情：番剧新 id 带 `bgm:` 前缀走 Bangumi；老历史（豆瓣数字 id）与影视继续走豆瓣 */
-    suspend fun detail(id: String, type: VodType): VodDetail = when {
-        type == VodType.ANIME && id.startsWith(BangumiRepository.ID_PREFIX) -> BangumiRepository.detail(id)
-        else -> DoubanRepository.detail(id, type)
+    /** 站点推荐：读取一个采集源首页最新内容，映射成可展示的目录条目。 */
+    suspend fun siteRecommend(source: VodSource, limit: Int = 20): List<VodItem> =
+        VodCmsRepository.latest(source, limit).mapNotNull { item ->
+            if (item.name.isBlank()) null else VodItem(
+                id = "site:${item.name}",
+                title = item.name,
+                poster = item.pic,
+                year = item.year,
+                type = VodType.TV,
+                subtitle = source.name,
+            )
+        }
+
+    /** 详情：番剧新 id 带 `bgm:` 前缀走 Bangumi；站点推荐 id 先回目录按标题匹配 */
+    suspend fun detail(id: String, type: VodType): VodDetail {
+        if (id.startsWith("site:")) {
+            val title = id.removePrefix("site:")
+            val hit = runCatching { search(title, type) }.getOrDefault(emptyList()).firstOrNull()
+                ?: runCatching { search(title, VodType.ANIME) }.getOrDefault(emptyList()).firstOrNull()
+                ?: throw IllegalStateException("站点推荐「$title」在目录中没有匹配项，可直接在详情页搜索片源")
+            return detail(hit.id, hit.type)
+        }
+        return when {
+            type == VodType.ANIME && id.startsWith(BangumiRepository.ID_PREFIX) ->
+                BangumiRepository.detail(id)
+            else -> DoubanRepository.detail(id, type)
+        }
     }
 
     /** 搜索：番剧走 Bangumi，其余沿用豆瓣 */

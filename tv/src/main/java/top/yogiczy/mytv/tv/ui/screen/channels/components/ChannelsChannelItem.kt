@@ -43,6 +43,7 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import coil.compose.SubcomposeAsyncImage
 import kotlinx.coroutines.delay
+import java.net.URLEncoder
 import top.yogiczy.mytv.core.data.entities.channel.Channel
 import top.yogiczy.mytv.core.data.entities.epg.EpgList
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgramme.Companion.progress
@@ -186,6 +187,13 @@ private fun ChannelsChannelItemLogoWithPreview(
     }
 }
 
+/** 台标站常见命名是 CCTV13，而 epgName 多是 CCTV-13；统一去掉连字符再请求。 */
+private fun channelLogoName(channel: Channel): String {
+    val raw = channel.epgName.ifBlank { channel.standardName }.ifBlank { channel.name }.trim()
+    val cctv = Regex("(?i)^CCTV[-\\s]*(\\d+).*$").find(raw)
+    return if (cctv != null) "CCTV${cctv.groupValues[1]}" else raw.replace(" ", "")
+}
+
 @Composable
 fun ChannelsChannelItemLogo(
     modifier: Modifier = Modifier,
@@ -194,12 +202,17 @@ fun ChannelsChannelItemLogo(
 ) {
     val channel = channelProvider()
 
+    val logoName = channelLogoName(channel)
+    fun encode(name: String) = URLEncoder.encode(name, "UTF-8").replace("+", "%20")
+    val providerLogo = settingsVM.iptvChannelLogoProvider
+        .replace("{name}", encode(logoName))
+        .replace("{name|lowercase}", encode(logoName.lowercase()))
+        .replace("{name|uppercase}", encode(logoName.uppercase()))
     val logo = if (settingsVM.iptvChannelLogoOverride || channel.logo.isNullOrBlank()) {
-        settingsVM.iptvChannelLogoProvider
-            .replace("{name}", channel.epgName)
-            .replace("{name|lowercase}", channel.epgName.lowercase())
-            .replace("{name|uppercase}", channel.epgName.uppercase())
+        providerLogo
     } else channel.logo
+    val fallbackLogo = listOf(providerLogo, channel.logo.orEmpty())
+        .firstOrNull { it.isNotBlank() && it != logo }
 
     SubcomposeAsyncImage(
         modifier = modifier,
@@ -207,9 +220,9 @@ fun ChannelsChannelItemLogo(
         contentDescription = null,
         loading = { placeholder() },
         error = {
-            if (channel.logo != null) {
+            if (fallbackLogo != null) {
                 SubcomposeAsyncImage(
-                    model = channel.logo,
+                    model = fallbackLogo,
                     contentDescription = null,
                     loading = { placeholder() },
                     error = { placeholder() },

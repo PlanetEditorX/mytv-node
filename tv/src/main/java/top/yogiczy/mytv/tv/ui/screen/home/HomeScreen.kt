@@ -42,7 +42,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -59,6 +65,7 @@ import kotlinx.coroutines.delay
 import top.yogiczy.mytv.core.data.entities.channel.Channel
 import top.yogiczy.mytv.core.data.entities.epg.EpgList
 import top.yogiczy.mytv.core.data.entities.epg.EpgList.Companion.recentProgramme
+import top.yogiczy.mytv.core.data.entities.vod.BUILTIN_VOD_CMS_SOURCES
 import top.yogiczy.mytv.core.data.entities.vod.VodItem
 import top.yogiczy.mytv.core.data.entities.vod.VodPlayHistory
 import top.yogiczy.mytv.core.data.entities.vod.VodPlayHistoryList
@@ -213,6 +220,10 @@ private fun HomeCarousel(
 ) {
     var items by remember { mutableStateOf<List<VodItem>>(emptyList()) }
     var index by remember { mutableStateOf(0) }
+    var carouselFocused by remember { mutableStateOf(false) }
+    val carouselFocusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
+    val watchFocusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
+    val scheduleFocusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
 
     LaunchedEffect(Unit) {
         val currentYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR).toString()
@@ -247,6 +258,37 @@ private fun HomeCarousel(
                         ),
                     ),
                 )
+                .border(
+                    if (carouselFocused) 3.dp else 1.dp,
+                    if (carouselFocused) MaterialTheme.colorScheme.primary else Color.Transparent,
+                    RoundedCornerShape(28.dp),
+                )
+                .onFocusChanged { carouselFocused = it.isFocused }
+                .focusRequester(carouselFocusRequester)
+                .focusable()
+                .onKeyEvent { event ->
+                    if (!carouselFocused) return@onKeyEvent false
+                    if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
+                    when (event.key) {
+                        Key.DirectionLeft -> {
+                            if (items.isNotEmpty()) index = (index - 1 + items.size) % items.size
+                            true
+                        }
+                        Key.DirectionRight -> {
+                            if (items.isNotEmpty()) index = (index + 1) % items.size
+                            true
+                        }
+                        Key.DirectionDown -> {
+                            watchFocusRequester.requestFocus()
+                            true
+                        }
+                        Key.DirectionCenter, Key.Enter, Key.Spacebar -> {
+                            item?.let(onMediaSelected)
+                            true
+                        }
+                        else -> false
+                    }
+                }
                 .clickable { item?.let(onMediaSelected) },
     ) {
         if (item != null) {
@@ -306,13 +348,43 @@ private fun HomeCarousel(
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 Button(
                     onClick = { item?.let(onMediaSelected) },
-                    modifier = Modifier.handleKeyEvents(onSelect = { item?.let(onMediaSelected) }),
+                    modifier = Modifier
+                        .focusRequester(watchFocusRequester)
+                        .onKeyEvent { event ->
+                            if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
+                            when (event.key) {
+                                Key.DirectionUp -> {
+                                    carouselFocusRequester.requestFocus()
+                                    true
+                                }
+                                Key.DirectionRight -> {
+                                    scheduleFocusRequester.requestFocus()
+                                    true
+                                }
+                                else -> false
+                            }
+                        },
                 ) {
                     Text("立即观看")
                 }
                 Button(
                     onClick = { onOpenVod(VodType.ANIME) },
-                    modifier = Modifier.handleKeyEvents(onSelect = { onOpenVod(VodType.ANIME) }),
+                    modifier = Modifier
+                        .focusRequester(scheduleFocusRequester)
+                        .onKeyEvent { event ->
+                            if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
+                            when (event.key) {
+                                Key.DirectionUp -> {
+                                    carouselFocusRequester.requestFocus()
+                                    true
+                                }
+                                Key.DirectionLeft -> {
+                                    watchFocusRequester.requestFocus()
+                                    true
+                                }
+                                else -> false
+                            }
+                        },
                 ) {
                     Text("新番时间表")
                 }
@@ -342,7 +414,33 @@ private fun HomeRecommendRows(
     onOpenVod: (VodType) -> Unit,
 ) {
     val currentYear = remember { java.util.Calendar.getInstance().get(java.util.Calendar.YEAR).toString() }
+    val siteSources = remember {
+        (
+            Configs.vodSourceList.toList() +
+                listOfNotNull(Configs.vodSourceCurrent.takeIf {
+                    it.directApi.isNotBlank() || it.url.isNotBlank()
+                }) +
+                BUILTIN_VOD_CMS_SOURCES.filter { it.name !in Configs.vodBuiltinDisabled }.take(4)
+            ).distinctBy { it.key }
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        if (siteSources.isNotEmpty()) {
+            HomeRecommendRow(
+                title = "站点推荐",
+                type = VodType.TV,
+                load = {
+                    // 自定义配置可能不是标准苹果 CMS；按顺序回退到内置源，避免首页出现空行。
+                    siteSources.firstNotNullOfOrNull { source ->
+                        runCatching { VodCatalog.siteRecommend(source, 20) }
+                            .getOrDefault(emptyList())
+                            .takeIf { it.isNotEmpty() }
+                    }.orEmpty()
+                },
+                onMediaSelected = onMediaSelected,
+                onMore = { onOpenVod(VodType.TV) },
+            )
+        }
         HomeRecommendRow(
             title = "番剧 · 本季热播",
             type = VodType.ANIME,

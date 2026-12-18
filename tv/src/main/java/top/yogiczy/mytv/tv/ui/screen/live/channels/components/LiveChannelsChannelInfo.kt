@@ -2,6 +2,8 @@ package top.yogiczy.mytv.tv.ui.screen.live.channels.components
 
 import android.net.TrafficStats
 import androidx.compose.foundation.background
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Tv
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,6 +33,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.tv.material3.Icon
 import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
@@ -131,10 +134,11 @@ private fun LiveChannelsChannelInfoNo(
         modifier = modifier.fillMaxSize()
             .background(MaterialTheme.colorScheme.inverseOnSurface.copy(0.5f), MaterialTheme.shapes.medium),
     ) {
-        Text(
-            channel.no,
-            style = MaterialTheme.typography.headlineLarge,
-            modifier = Modifier.align(Alignment.Center),
+        Icon(
+            imageVector = Icons.Outlined.Tv,
+            contentDescription = channel.name,
+            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
+            modifier = Modifier.align(Alignment.Center).size(40.dp),
         )
     }
 }

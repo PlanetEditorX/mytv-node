@@ -41,7 +41,8 @@ object Constants {
      * {name|uppercase} 转成大写
      *
      */
-    const val CHANNEL_LOGO_PROVIDER = "https://live.fanmingming.com/tv/{name|uppercase}.png"
+    const val CHANNEL_LOGO_PROVIDER =
+        "https://cdn.jsdelivr.net/gh/fanmingming/live@main/tv/{name|uppercase}.png"
 
     /**
      * GitHub 加速代理前缀

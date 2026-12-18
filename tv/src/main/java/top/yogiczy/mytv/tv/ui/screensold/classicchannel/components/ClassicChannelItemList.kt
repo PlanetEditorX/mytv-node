@@ -1,6 +1,9 @@
 package top.yogiczy.mytv.tv.ui.screensold.classicchannel.components
 
 import androidx.compose.foundation.background
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Tv
+import androidx.tv.material3.Icon
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
@@ -269,13 +272,13 @@ private fun ClassicChannelItem(
                                     MaterialTheme.shapes.small
                                 ),
                         ) {
-                            Text(
-                                channel.no,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
+                            Icon(
+                                imageVector = Icons.Outlined.Tv,
+                                contentDescription = channel.name,
+                                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
                                 modifier = Modifier
                                     .align(Alignment.Center)
-                                    .padding(vertical = 4.dp),
+                                    .padding(6.dp),
                             )
                         }
                     }

@@ -24,6 +24,7 @@ import top.yogiczy.mytv.core.data.entities.vod.VodCmsItem
 import top.yogiczy.mytv.core.data.entities.vod.VodEpisode
 import top.yogiczy.mytv.core.data.entities.vod.VodPlayLine
 import top.yogiczy.mytv.core.data.entities.vod.VodPlayResult
+import top.yogiczy.mytv.core.data.entities.vod.VodSource
 import top.yogiczy.mytv.core.data.entities.vod.vodSearchTitleVariants
 import top.yogiczy.mytv.core.data.network.GirigiriTransport
 import top.yogiczy.mytv.core.data.network.request
@@ -437,6 +438,18 @@ object VodCmsRepository {
 
         val query = (kept + params).joinToString("&")
         return if (query.isEmpty()) path else "$path?$query"
+    }
+
+    /**
+     * 站点推荐：拉取一个采集源首页最新的一页内容（TVBox 的 homeContent 等价物）。
+     * 仅用于首页展示；点击后仍用标题回到详情页的多源匹配流程。
+     */
+    suspend fun latest(source: VodSource, limit: Int = 20): List<VodCmsItem> = withContext(Dispatchers.IO) {
+        val site = runCatching {
+            withTimeoutOrNull(2_000L) { TvBoxVodRepository.loadSites(source) }
+        }.getOrNull().orEmpty().firstOrNull { it.searchable } ?: return@withContext emptyList()
+
+        requestItems(site, "ac=detail&pg=1").items.take(limit.coerceAtLeast(1))
     }
 
     private fun JsonObject.string(key: String): String? =
