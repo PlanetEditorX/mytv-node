@@ -20,6 +20,8 @@ data class VodItem(
     val rating: String = "",
     val subtitle: String = "",
     val type: VodType = VodType.TV,
+    /** 放送星期：1=周一 … 7=周日；0 表示未知（豆瓣来源或无放送日） */
+    val weekday: Int = 0,
 ) {
     val key: String get() = "${type.name}:$id"
 }
@@ -30,4 +32,8 @@ data class VodDetail(
     val directors: List<String> = emptyList(),
     val actors: List<String> = emptyList(),
     val episodesCount: Int = 0,
+    /** 评分来源展示名（豆瓣 / Bangumi） */
+    val ratingSource: String = "豆瓣",
+    /** 播放源匹配时依次尝试的标题（中文名 / 原名 / 别名） */
+    val searchTitles: List<String> = emptyList(),
 )

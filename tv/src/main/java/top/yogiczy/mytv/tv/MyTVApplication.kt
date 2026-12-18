@@ -16,6 +16,7 @@ import io.sentry.SentryLevel
 import io.sentry.SentryOptions
 import io.sentry.android.core.SentryAndroid
 import top.yogiczy.mytv.core.data.AppData
+import top.yogiczy.mytv.core.data.network.BangumiEch
 import top.yogiczy.mytv.core.data.utils.Globals
 import top.yogiczy.mytv.tv.ui.utils.Configs
 import top.yogiczy.mytv.tv.ui.utils.WebViewUpgradeManager
@@ -43,25 +44,40 @@ class MyTVApplication : Application(), ImageLoaderFactory {
     }
 
     override fun newImageLoader(): ImageLoader {
-        // 豆瓣图片有防盗链，补 Referer/UA；其余图片不额外加头，避免影响直播台标等源。
+        // 豆瓣 / Bangumi 图片有防盗链，补 Referer/UA；其余图片不额外加头，避免影响直播台标等源。
         val imageClient = okhttp3.OkHttpClient.Builder()
             .addInterceptor { chain ->
-                val request = chain.request()
-                val host = request.url.host
-                if (host.endsWith("doubanio.com") || host.endsWith("douban.com")) {
-                    chain.proceed(
-                        request.newBuilder()
-                            .header("Referer", "https://m.douban.com/")
-                            .header(
-                                "User-Agent",
-                                "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 " +
-                                        "(KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36",
-                            )
-                            .build()
-                    )
-                } else {
-                    chain.proceed(request)
+                val request0 = chain.request()
+                val host = request0.url.host
+                val referer = when {
+                    host.endsWith("doubanio.com") || host.endsWith("douban.com") -> "https://m.douban.com/"
+                    // Bangumi 封面（lain.bgm.tv 等）：不认应用 UA 之外的匿名抓取，补站内 Referer
+                    host.endsWith("bgm.tv") -> "https://bgm.tv/"
+                    else -> null
                 }
+                val request = if (referer != null) {
+                    request0.newBuilder()
+                        .header("Referer", referer)
+                        .header(
+                            "User-Agent",
+                            "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 " +
+                                    "(KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36",
+                        )
+                        .build()
+                } else {
+                    request0
+                }
+                // Bangumi 封面域名在大陆被 DNS 污染 / SNI 阻断：走 ECH 加密直连取图，失败再回退普通直连。
+                // 封面若还是 http 明文，先升成 https（80 端口会被 reset，且 ECH 只对 TLS 生效）。
+                if (host.endsWith("bgm.tv")) {
+                    val echRequest = if (request.url.scheme == "http") {
+                        request.newBuilder().url(request.url.newBuilder().scheme("https").build()).build()
+                    } else {
+                        request
+                    }
+                    BangumiEch.executeForImage(echRequest)?.let { response -> return@addInterceptor response }
+                }
+                chain.proceed(request)
             }
             .build()
 

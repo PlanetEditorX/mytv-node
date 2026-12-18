@@ -42,6 +42,8 @@ dependencies {
     implementation(libs.androidx.activity.compose)
 
     implementation(libs.okhttp)
+    // Bangumi 加密直连（ECH）：系统 TLS 不支持，2.7 起 Conscrypt 支持 ECH；AAR 自带 v7a/arm64 原生库
+    implementation("org.conscrypt:conscrypt-android:2.7.0")
     implementation(libs.kotlinx.serialization)
     implementation(libs.rhino)
 

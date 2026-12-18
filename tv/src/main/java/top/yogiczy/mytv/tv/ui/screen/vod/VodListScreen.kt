@@ -43,7 +43,7 @@ import androidx.tv.material3.Text
 import coil.compose.AsyncImage
 import top.yogiczy.mytv.core.data.entities.vod.VodItem
 import top.yogiczy.mytv.core.data.entities.vod.VodType
-import top.yogiczy.mytv.core.data.repositories.vod.DoubanRepository
+import top.yogiczy.mytv.core.data.repositories.vod.VodCatalog
 import top.yogiczy.mytv.tv.ui.material.CircularProgressIndicator
 import top.yogiczy.mytv.tv.ui.utils.handleKeyEvents
 
@@ -64,6 +64,8 @@ fun VodListScreen(
     onBackPressed: () -> Unit,
 ) {
     val type = VodType.fromKey(typeKey)
+    val isAnime = type == VodType.ANIME
+    val categoryOptions = if (isAnime) VodCatalog.ANIME_WEEK_FILTERS else CATEGORY_TAGS
     var category by remember(type) { mutableStateOf("全部") }
     var year by remember(type) { mutableStateOf("全部") }
     var sort by remember(type) { mutableStateOf("recommend") }
@@ -71,6 +73,7 @@ fun VodListScreen(
     var page by remember(type) { mutableIntStateOf(0) }
     var loading by remember(type) { mutableStateOf(true) }
     var end by remember(type) { mutableStateOf(false) }
+    var loadError by remember(type) { mutableStateOf<String?>(null) }
     var reload by remember(type) { mutableIntStateOf(0) }
 
     BackHandler(onBack = onBackPressed)
@@ -79,25 +82,35 @@ fun VodListScreen(
         loading = true
         page = 0
         end = false
-        items =
-            runCatching {
-                DoubanRepository.recommend(
-                    type = type,
-                    start = 0,
-                    count = PAGE_SIZE,
-                    tag = if (category == "全部") "" else category,
-                    sort = sort,
-                )
-            }.getOrDefault(emptyList())
-        end = items.size < PAGE_SIZE
+        loadError = null
+        val result = runCatching {
+            VodCatalog.recommend(
+                type = type,
+                start = 0,
+                count = PAGE_SIZE,
+                tag = if (category == "全部") "" else category,
+                sort = sort,
+            )
+        }
+        result
+            .onSuccess {
+                items = it
+                // 番剧时间表一次性给全周，没有「加载更多」；影视仍按 30 条一页
+                end = isAnime || it.size < PAGE_SIZE
+            }
+            .onFailure {
+                items = emptyList()
+                end = true
+                loadError = it.message ?: "加载失败"
+            }
         loading = false
     }
     LaunchedEffect(page) {
-        if (page == 0) return@LaunchedEffect
+        if (isAnime || page == 0) return@LaunchedEffect
         loading = true
         val next =
             runCatching {
-                DoubanRepository.recommend(
+                VodCatalog.recommend(
                     type = type,
                     start = page * PAGE_SIZE,
                     count = PAGE_SIZE,
@@ -129,14 +142,18 @@ fun VodListScreen(
             Text(type.label, style = MaterialTheme.typography.headlineMedium)
             Spacer(Modifier.width(12.dp))
             Text(
-                "来源：点播源（豆瓣推荐）",
+                "来源：" + if (isAnime) {
+                    if (sort == "rank") "Bangumi 排行榜" else "Bangumi 新番时间表"
+                } else {
+                    "点播源（豆瓣推荐）"
+                },
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
             )
         }
         FilterRow(
-            title = "类别",
-            options = CATEGORY_TAGS,
+            title = if (isAnime) "放送" else "类别",
+            options = categoryOptions,
             selected = category,
             labelOf = { it },
             onSelect = { category = it },
@@ -157,6 +174,17 @@ fun VodListScreen(
         )
         if (loading && items.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        } else if (loadError != null && items.isEmpty()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        "加载失败：$loadError",
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    FilterChip(label = "重试", selected = false, onSelect = { reload += 1 })
+                }
+            }
         } else if (visible.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text("没有符合条件的影视", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
@@ -287,10 +315,15 @@ private fun VodListPoster(
         )
         Spacer(Modifier.height(6.dp))
         Text(item.title, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        val meta = listOf(item.subtitle, item.year, item.rating)
+            .filter { it.isNotBlank() }
+            .joinToString(" · ")
         Text(
-            listOf(item.year, item.rating).filter { it.isNotBlank() }.joinToString(" · "),
+            meta,
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }

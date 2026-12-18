@@ -186,6 +186,7 @@ object VodPlaybackResolver {
     private const val SITE_TIMEOUT_MS = 12_000L
     private const val TOTAL_TIMEOUT_MS = 20_000L
     private const val MIN_SCORE = 55
+    private const val MAX_TITLES = 4
     private const val CACHE_TTL_MS = 10 * 60 * 1000L
 
     private data class CachedResults(val results: List<VodPlayResult>, val at: Long)
@@ -209,23 +210,33 @@ object VodPlaybackResolver {
         title: String,
         year: String,
         onStage: (String) -> Unit = {},
-    ): VodPlayResult? = resolveAll(sources, title, year, onStage).firstOrNull()
+    ): VodPlayResult? = resolveAll(sources, title, year, emptyList(), onStage).firstOrNull()
 
     /**
      * 多源打分：返回按匹配度排序的候选列表（最多 5 个），供详情页「换源」与播放失败兜底。
      *
      * 分数 = 标题精确度 + 年份 + 直链线路比例 + 线路数量 + 源顺序；
      * 站点响应差异很大，先到的高分结果会额外等 3 秒收集其它站点，再按分数排序。
+     *
+     * [extraTitles]：同一部片子的其它写法（Bangumi 的日文原名 / 别名）。主标题在
+     * 某个采集站命中不到（分数 < [MIN_SCORE]）时才会用它再搜一轮，避免每次都多打请求。
      */
     suspend fun resolveAll(
         sources: List<top.yogiczy.mytv.core.data.entities.vod.VodSource>,
         title: String,
         year: String,
+        extraTitles: List<String> = emptyList(),
         onStage: (String) -> Unit = {},
     ): List<VodPlayResult> {
         if (sources.isEmpty() || title.isBlank()) return emptyList()
 
-        val cacheKey = "$title|$year"
+        val titles = (listOf(title) + extraTitles)
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .take(MAX_TITLES)
+
+        val cacheKey = titles.joinToString("|") + "|" + year
         cache[cacheKey]?.let { cached ->
             if (System.currentTimeMillis() - cached.at < CACHE_TTL_MS) {
                 log.i("命中点播匹配缓存：$title（${cached.results.size} 个候选）")
@@ -265,7 +276,7 @@ object VodPlaybackResolver {
                 async {
                     runCatching {
                         withTimeoutOrNull(SITE_TIMEOUT_MS) {
-                            trySite(candidate, title, year)
+                            trySite(candidate, titles, year)
                         }
                     }.getOrNull()
                 }
@@ -418,18 +429,30 @@ object VodPlaybackResolver {
 
     private suspend fun trySite(
         candidate: SiteWithSource,
-        title: String,
+        titles: List<String>,
         year: String,
     ): Scored? {
-        val items = VodCmsRepository.search(candidate.site, title)
-        if (items.isEmpty()) return null
+        // 主标题优先；只有主标题没命中（或分数不够高）才退到原名/别名再搜
+        var best: Pair<VodCmsItem, Int>? = null
+        for (query in titles) {
+            val items = VodCmsRepository.search(candidate.site, query)
+            if (items.isEmpty()) continue
+            val found = items
+                .map { item -> item to score(query, year, item) }
+                .filter { it.second >= MIN_SCORE }
+                .maxByOrNull { it.second }
+            val current = best
+            if (found != null && (current == null || found.second > current.second)) {
+                best = found
+            }
+            // 完全同名已经够好，不再为其它标题多发请求
+            val updated = best
+            if (updated != null && updated.second >= 100) break
+        }
 
-        val best = items
-            .map { item -> item to score(title, year, item) }
-            .filter { it.second >= MIN_SCORE }
-            .maxByOrNull { it.second } ?: return null
-
-        var item = best.first
+        val bestPair = best ?: return null
+        val bestScore = bestPair.second
+        var item = bestPair.first
         if (!item.playable && item.vodId.isNotBlank()) {
             item = VodCmsRepository.detail(candidate.site, item.vodId) ?: item
         }
@@ -445,7 +468,7 @@ object VodPlaybackResolver {
         val directRatio = if (episodes.isEmpty()) 0 else directCount * 100 / episodes.size
 
         return Scored(
-            score = best.second,
+            score = bestScore,
             directRatio = directRatio,
             sourceRank = candidate.sourceRank,
             result = VodPlayResult(
@@ -470,8 +493,48 @@ object VodPlaybackResolver {
             else -> 0
         }
 
-        if (score > 0 && year.isNotBlank() && item.year.contains(year)) score += 2
+        if (score > 0 && year.isNotBlank()) {
+            val queryYear = year.toIntOrNull()
+            val itemYear = item.year.toIntOrNull()
+            score += when {
+                queryYear != null && itemYear != null -> when (kotlin.math.abs(queryYear - itemYear)) {
+                    0 -> 2
+                    1 -> 1
+                    else -> 0
+                }
+                // 采集站有的只填了年份字符串的一部分，退回包含判断
+                item.year.contains(year) -> 2
+                else -> 0
+            }
+        }
         return score
+    }
+
+    /** 分集/续作的中文数字统一成 ASCII：`第二季` 与 `第2季` 归一，避免因写法不同漏配 */
+    private val seasonCnRegex = Regex("第([一二三四五六七八九十]+)季")
+
+    private fun cnSeasonNumber(text: String): Int {
+        if (text == "十") return 10
+        val ten = text.indexOf('十')
+        if (ten >= 0) {
+            val high = if (ten == 0) 1 else cnDigit(text[0])
+            val low = if (ten == text.lastIndex) 0 else cnDigit(text.last())
+            return high * 10 + low
+        }
+        return cnDigit(text.firstOrNull())
+    }
+
+    private fun cnDigit(ch: Char?): Int = when (ch) {
+        '一' -> 1
+        '二' -> 2
+        '三' -> 3
+        '四' -> 4
+        '五' -> 5
+        '六' -> 6
+        '七' -> 7
+        '八' -> 8
+        '九' -> 9
+        else -> 0
     }
 
     private fun normalize(text: String): String {
@@ -479,6 +542,9 @@ object VodPlaybackResolver {
         text.lowercase().forEach { ch ->
             if (ch.isLetterOrDigit()) builder.append(ch)
         }
-        return builder.toString()
+        return seasonCnRegex.replace(builder.toString()) { match ->
+            val n = cnSeasonNumber(match.groupValues[1])
+            if (n > 0) "第${n}季" else match.value
+        }
     }
 }

@@ -51,7 +51,7 @@ import top.yogiczy.mytv.core.data.entities.vod.VodPlayResult
 import top.yogiczy.mytv.core.data.entities.vod.VodSource
 import top.yogiczy.mytv.core.data.entities.vod.VodSourceList
 import top.yogiczy.mytv.core.data.entities.vod.VodType
-import top.yogiczy.mytv.core.data.repositories.vod.DoubanRepository
+import top.yogiczy.mytv.core.data.repositories.vod.VodCatalog
 import top.yogiczy.mytv.core.data.repositories.vod.VodPlaybackResolver
 import top.yogiczy.mytv.tv.ui.material.CircularProgressIndicator
 import top.yogiczy.mytv.tv.ui.screen.components.AppScreen
@@ -88,7 +88,7 @@ fun VodDetailScreen(
     LaunchedEffect(id, type, reloadTick) {
         loading = true
         error = null
-        runCatching { DoubanRepository.detail(id, type) }
+        runCatching { VodCatalog.detail(id, type) }
             .onSuccess { detail = it }
             .onFailure { error = it.message ?: "加载失败" }
         loading = false
@@ -118,6 +118,7 @@ fun VodDetailScreen(
                 sources = sources,
                 title = item.title,
                 year = item.year,
+                extraTitles = detail?.searchTitles.orEmpty(),
                 onStage = { stage -> sourceState = VodSourceState.Loading(stage) },
             )
         }.getOrDefault(emptyList())
@@ -151,7 +152,7 @@ fun VodDetailScreen(
 
             error != null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("豆瓣详情加载失败：$error", color = MaterialTheme.colorScheme.error)
+                    Text("详情加载失败：$error", color = MaterialTheme.colorScheme.error)
                     Spacer(Modifier.height(16.dp))
                     Button(onClick = { reloadTick++ }) { Text("重试") }
                 }
@@ -232,7 +233,7 @@ private fun VodDetailContent(
                 }
                 if (item.rating.isNotBlank()) {
                     Text(
-                        text = "豆瓣 ${item.rating}",
+                        text = "${detail.ratingSource} ${item.rating}",
                         color = MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.Bold,
                     )

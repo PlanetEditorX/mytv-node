@@ -110,6 +110,14 @@ UI 进程用 `force=false`（有结论就沿用，避免把「正在运行的自
 
 正则写错不会让规则失效——编译失败会退回「包含」判断。规则会随云同步/本机备份一起导出导入。
 
+### 影视 / 番剧（点播）
+
+- **电视剧 / 电影**：豆瓣移动端推荐（`m.douban.com/rexxar/api/v2`）出海报列表与详情。
+- **番剧**：Bangumi 公开接口（`api.bgm.tv`，无需登录）——新番时间表 `/calendar` 按放送星期筛选，排行榜 `/v0/subjects?type=2&sort=rank`，详情 `/v0/subjects/{id}`（简介、集数、staff）。条目 id 带 `bgm:` 前缀，旧豆瓣番剧历史仍可打开。
+- **番剧加密直连（ECH）**：`api.bgm.tv` / `lain.bgm.tv` 在部分网络被 DNS 污染或明文 SNI 阻断。应用内置 Conscrypt（`org.conscrypt:conscrypt-android:2.7.0`）ECH 客户端：不查系统 DNS，直连 Cloudflare 边缘 IP；TLS 外层只露 `cloudflare-ech.com`，真实域名藏在加密 ECH 内层；ECH 配置内置一份并经 `dns.alidns.com` / `doh.360.cn` 等 DoH 按需刷新，握手被拒时自动换配置重试；证书仍按真实域名用系统 CA 校验。ECH 失败的请求自动回退普通直连；旧版接口返回的 `http://lain.bgm.tv` 封面统一升为 https 后走 ECH。
+- **播放源**：TVBox 配置里的采集站（type 0/1）+ 9 个内置 CMS 采集源；用条目中文名、日文原名与别名依次去各站 `ac=detail&wd=` 搜索，按「标题匹配 > 年份接近 > 直链比例 > 源顺序」打分取前 5 个候选。详情页可「换源 / 换线路」，播放失败自动沿候选换源，播完自动下一集。
+- 代码入口：`VodCatalog`（目录门面）→ `BangumiRepository` / `DoubanRepository`；Bangumi 传输层 `core/data/.../network/BangumiEch.kt`；播放源 `TvBoxVodRepository` + `VodCmsRepository` + `VodPlaybackResolver`；页面 `VodListScreen` / `VodDetailScreen` / `VodPlayerScreen`。
+
 ## 网络与兼容
 
 电视遥控器敲不了字，所以需要填字符串的三项统一放到一张小网页上：手机上打开 `http://<电视IP>:10481/node`（电视上路径：设置 › 应用 › 进阶设置，点一下会把地址推给浏览器或显示出来）。

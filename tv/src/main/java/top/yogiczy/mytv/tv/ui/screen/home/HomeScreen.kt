@@ -63,7 +63,7 @@ import top.yogiczy.mytv.core.data.entities.vod.VodItem
 import top.yogiczy.mytv.core.data.entities.vod.VodPlayHistory
 import top.yogiczy.mytv.core.data.entities.vod.VodPlayHistoryList
 import top.yogiczy.mytv.core.data.entities.vod.VodType
-import top.yogiczy.mytv.core.data.repositories.vod.DoubanRepository
+import top.yogiczy.mytv.core.data.repositories.vod.VodCatalog
 import top.yogiczy.mytv.tv.ui.material.CircularProgressIndicator
 import top.yogiczy.mytv.tv.ui.utils.Configs
 import top.yogiczy.mytv.tv.ui.utils.handleKeyEvents
@@ -560,7 +560,7 @@ private fun VodShelf(
     var loading by remember(type) { mutableStateOf(true) }
     LaunchedEffect(type) {
         loading = true
-        items = runCatching { DoubanRepository.recommend(type, count = VOD_SHELF_COUNT) }.getOrDefault(emptyList())
+        items = runCatching { VodCatalog.recommend(type, count = VOD_SHELF_COUNT) }.getOrDefault(emptyList())
         loading = false
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
