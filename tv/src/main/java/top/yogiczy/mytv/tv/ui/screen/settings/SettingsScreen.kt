@@ -37,6 +37,7 @@ import top.yogiczy.mytv.tv.ui.screen.settings.categories.SettingsThemeScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.categories.SettingsUiScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.categories.SettingsUpdateScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.categories.SettingsVideoPlayerScreen
+import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.RemotePushScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsBootLaunchDelayScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsChannelGroupVisibilityScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsAggregateScreen
@@ -133,6 +134,9 @@ fun SettingsScreen(
         toAiBridgeScreen = {
             navController.navigateSingleTop(SettingsSubCategories.AI_BRIDGE.name)
         },
+        toRemotePushScreen = {
+            navController.navigateSingleTop(SettingsSubCategories.REMOTE_PUSH.name)
+        },
                         toSubscriptionCompatScreen = {
                             navController.navigateSingleTop(
                                 SettingsSubCategories.SUBSCRIPTION_COMPAT_MODE.name
@@ -181,6 +185,12 @@ fun SettingsScreen(
 
         composable(SettingsSubCategories.AI_BRIDGE.name) {
             SettingsAiBridgeScreen(
+                onBackPressed = { navController.navigateUp() },
+            )
+        }
+
+        composable(SettingsSubCategories.REMOTE_PUSH.name) {
+            RemotePushScreen(
                 onBackPressed = { navController.navigateUp() },
             )
         }

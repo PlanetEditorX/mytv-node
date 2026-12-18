@@ -42,6 +42,7 @@ fun SettingsAppScreen(
     onReload: () -> Unit = {},
     toNodeServiceScreen: () -> Unit = {},
     toAiBridgeScreen: () -> Unit = {},
+    toRemotePushScreen: () -> Unit = {},
     toSubscriptionCompatScreen: () -> Unit = {},
     toBootLaunchDelayScreen: () -> Unit = {},
     onBackPressed: () -> Unit = {},
@@ -111,6 +112,15 @@ fun SettingsAppScreen(
                 headlineContent = "AI Bridge",
                 supportingContent = "令牌、鉴权开关与 /v1 接口地址，可导出诊断包",
                 onSelect = toAiBridgeScreen,
+                link = true,
+            )
+        }
+
+        item {
+            SettingsListItem(
+                headlineContent = "远程推送",
+                supportingContent = "手机浏览器上传 APK / 视频 / 字幕，电视端手动打开",
+                onSelect = toRemotePushScreen,
                 link = true,
             )
         }

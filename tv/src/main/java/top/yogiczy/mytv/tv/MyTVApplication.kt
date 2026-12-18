@@ -18,6 +18,7 @@ import io.sentry.android.core.SentryAndroid
 import top.yogiczy.mytv.core.data.AppData
 import top.yogiczy.mytv.core.data.network.BangumiEch
 import top.yogiczy.mytv.core.data.utils.Globals
+import top.yogiczy.mytv.tv.utlis.PushServer
 import top.yogiczy.mytv.tv.ui.utils.Configs
 import top.yogiczy.mytv.tv.ui.utils.WebViewUpgradeManager
 import kotlin.system.exitProcess
@@ -39,6 +40,9 @@ class MyTVApplication : Application(), ImageLoaderFactory {
         // 加速前缀存在 SP 里，core 的发行版解析器读 Globals，启动时回填一次
         Configs.restoreGithubProxy()
         Configs.restoreVodProxy()
+
+        // 局域网远程推送（5003），与当贝市场的 5002 互不影响
+        PushServer.start(this)
 
         // 内嵌聚合服务：注入本机订阅源 + 拉起 Node 常驻服务（仅主进程）
         NodeIntegration.bootstrap(this)
