@@ -127,6 +127,17 @@ fun VodPlayerScreen(
     var sourcePanelFocus by remember { mutableIntStateOf(0) }
     var episodePanelOpen by remember { mutableStateOf(false) }
     var episodePanelFocus by remember { mutableIntStateOf(0) }
+    // 音轨/字幕选择面板：0 关闭，1 音轨，2 字幕
+    var trackPickerKind by remember { mutableIntStateOf(0) }
+    var trackPickerFocus by remember { mutableIntStateOf(0) }
+    // 自动换源 / 切换音轨字幕的短暂提示
+    var autoSwitchNotice by remember { mutableStateOf<String?>(null) }
+    var autoSwitchNoticeToken by remember { mutableIntStateOf(0) }
+    var trackNotice by remember { mutableStateOf<String?>(null) }
+    var trackNoticeToken by remember { mutableIntStateOf(0) }
+    // 片尾自动下一集倒计时（秒）；null = 未触发，可按返回取消
+    var endCountdown by remember { mutableStateOf<Int?>(null) }
+    var autoNextCancelled by remember { mutableStateOf(false) }
     var seekStepIndex by remember { mutableIntStateOf(SEEK_STEPS_MS.indexOf(SEEK_STEP_MS).coerceAtLeast(0)) }
     val seekStepMs = SEEK_STEPS_MS.getOrNull(seekStepIndex) ?: SEEK_STEP_MS
 
@@ -173,10 +184,10 @@ fun VodPlayerScreen(
         if (index !in requests.indices || index == requestIndex) return false
         // switchSeekMs 要一起参与取最大：自动换源可能连续切多条线路，
         // 后一次切换时播放器已被重置到 0，只有它还能保住最初的续播进度。
-        val resumeFrom = maxOf(
-            playerState.currentPosition,
-            requests.getOrNull(requestIndex)?.startPositionMs ?: 0L,
-            switchSeekMs,
+        val resumeFrom = VodPlaySession.resumeTargetFor(
+            currentPositionMs = playerState.currentPosition,
+            requestStartMs = requests.getOrNull(requestIndex)?.startPositionMs ?: 0L,
+            switchSeekMs = switchSeekMs,
         )
         switchSeekMs = resumeFrom
         requestIndex = index
@@ -185,6 +196,21 @@ fun VodPlayerScreen(
     }
 
     fun switchToNextAlternate(): Boolean = switchTo(requestIndex + 1)
+
+    /** 自动换源后给用户明确反馈，避免误以为点错或进度丢失 */
+    fun notifyAutoSwitch() {
+        val switched = requests.getOrNull(requestIndex)
+        val name = switched?.sourceName?.takeIf { it.isNotBlank() } ?: "下一条线路"
+        autoSwitchNotice = "当前源不可用，已自动切换：$name"
+        autoSwitchNoticeToken += 1
+        showControls()
+    }
+
+    fun notifyTrack(text: String) {
+        trackNotice = text
+        trackNoticeToken += 1
+        showControls()
+    }
 
     /** 跳到当前线路的第 [nextIndex] 个后续剧集；0 即下一集 */
     fun playUpNext(nextIndex: Int): Boolean {
@@ -221,6 +247,8 @@ fun VodPlayerScreen(
         switchSeekMs = 0L
         requestIndex = 0
         sourcePanelFocus = 0
+        endCountdown = null
+        autoNextCancelled = false
         showControls()
         return true
     }
@@ -232,9 +260,21 @@ fun VodPlayerScreen(
         settingsOpen = false
         sourcePanelOpen = false
         episodePanelOpen = false
+        trackPickerKind = 0
     }
 
     BackHandler {
+        if (trackPickerKind != 0) {
+            trackPickerKind = 0
+            showControls()
+            return@BackHandler
+        }
+        if (endCountdown != null) {
+            autoNextCancelled = true
+            endCountdown = null
+            showControls()
+            return@BackHandler
+        }
         if (settingsOpen || sourcePanelOpen || episodePanelOpen) {
             closePanels()
             showControls()
@@ -251,7 +291,7 @@ fun VodPlayerScreen(
             val position = maxOf(playerState.currentPosition, lastKnownPosition)
             val ended = duration > 0L && position >= duration * 9 / 10
             if (!(ended && advanceToNextEpisode())) {
-                switchToNextAlternate()
+                if (switchToNextAlternate()) notifyAutoSwitch()
             }
         }
         playerState.onInterrupt {
@@ -259,7 +299,7 @@ fun VodPlayerScreen(
             val position = maxOf(playerState.currentPosition, lastKnownPosition)
             val ended = duration > 0L && position >= duration * 9 / 10
             if (!(ended && advanceToNextEpisode())) {
-                switchToNextAlternate()
+                if (switchToNextAlternate()) notifyAutoSwitch()
             }
         }
     }
@@ -300,11 +340,13 @@ fun VodPlayerScreen(
         }
     }
 
-    // 播完自动下一集
+    // 播完自动下一集：先显示 3 秒倒计时，可被返回键取消
     LaunchedEffect(active?.url) {
         if (active == null) return@LaunchedEffect
         lastKnownPosition = 0L
         lastPositionChangeAt = System.currentTimeMillis()
+        endCountdown = null
+        autoNextCancelled = false
         while (true) {
             delay(1_000)
             val now = System.currentTimeMillis()
@@ -321,9 +363,43 @@ fun VodPlayerScreen(
             val nearEnd = lastKnownPosition >= duration * 9 / 10
             val stalledAtEnd = nearEnd && now - lastPositionChangeAt >= 8_000L
             if (lastKnownPosition >= duration - 2_000L || stalledAtEnd) {
-                if (advanceToNextEpisode()) return@LaunchedEffect
+                val current = requests.getOrNull(requestIndex)
+                if (current?.upNext?.isNotEmpty() == true) {
+                    if (!autoNextCancelled && endCountdown == null) {
+                        endCountdown = 3
+                        showControls()
+                    }
+                } else if (advanceToNextEpisode()) {
+                    return@LaunchedEffect
+                }
             }
         }
+    }
+
+    // 片尾倒计时：每秒递减，到 0 自动切到下一集
+    LaunchedEffect(endCountdown, active?.url) {
+        val count = endCountdown ?: return@LaunchedEffect
+        if (active == null) return@LaunchedEffect
+        if (count <= 0) {
+            endCountdown = null
+            if (!autoNextCancelled) advanceToNextEpisode()
+            return@LaunchedEffect
+        }
+        showControls()
+        delay(1_000)
+        if (endCountdown == count) endCountdown = count - 1
+    }
+
+    LaunchedEffect(autoSwitchNoticeToken) {
+        if (autoSwitchNotice == null) return@LaunchedEffect
+        delay(3_500)
+        autoSwitchNotice = null
+    }
+
+    LaunchedEffect(trackNoticeToken) {
+        if (trackNotice == null) return@LaunchedEffect
+        delay(2_500)
+        trackNotice = null
     }
 
     DisposableEffect(Unit) {
@@ -368,6 +444,8 @@ fun VodPlayerScreen(
         return
     }
     val req = active
+    // 片源面板按站点归并：同 sourceName 多条线路只算一个可选项
+    val sourceOptions = VodPlaySession.sourceOptions(requests)
 
     // ---- 设置面板项：值 + 左右键切换动作（参考 izuko-tv 播放页下拉设置） ----
     val speedOptions = listOf(0.75f, 1f, 1.25f, 1.5f, 2f)
@@ -375,11 +453,49 @@ fun VodPlayerScreen(
     val metadata = playerState.metadata
     val isPlaying = playerState.isPlaying
 
+    fun applyAudioTrack(index: Int) {
+        val track = metadata.audioTracks.getOrNull(index) ?: return
+        playerState.selectAudioTrack(track)
+        notifyTrack("音轨：${track.shortLabel.ifBlank { "音轨 ${index + 1}" }}")
+    }
+
+    fun applySubtitleTrack(pickerIndex: Int) {
+        if (pickerIndex <= 0) {
+            playerState.selectSubtitleTrack(null)
+            notifyTrack("字幕：关闭")
+            return
+        }
+        val index = pickerIndex - 1
+        val track = metadata.subtitleTracks.getOrNull(index) ?: return
+        playerState.selectSubtitleTrack(track)
+        notifyTrack("字幕：${track.shortLabel.ifBlank { "字幕 ${index + 1}" }}")
+    }
+
+    fun openTrackPicker(kind: Int) {
+        if (kind == 1) {
+            if (metadata.audioTracks.isEmpty()) {
+                notifyTrack("未发现可切换音轨")
+                return
+            }
+            trackPickerFocus = metadata.audioTracks.indexOfFirst { it.isSelected == true }.coerceAtLeast(0)
+        } else {
+            val selected = metadata.subtitleTracks.indexOfFirst { it.isSelected == true }
+            trackPickerFocus = if (selected >= 0) selected + 1 else 0
+        }
+        trackPickerKind = kind
+        showControls()
+    }
+
     fun adjustSetting(delta: Int) {
         showControls()
         when (settingsFocus) {
-            0 -> { // 快速换源：左右键直接切上/下一条线路
-                val target = (requestIndex + delta).coerceIn(0, requests.lastIndex)
+            0 -> { // 快速换源：按站点切换，同站点多线路只算一个可选项
+                val options = VodPlaySession.sourceOptions(requests)
+                if (options.isEmpty()) return
+                val currentOpt = options.indexOfFirst { requestIndex in it.indices }.coerceAtLeast(0)
+                val targetOpt = (currentOpt + delta).coerceIn(0, options.lastIndex)
+                val option = options.getOrNull(targetOpt) ?: return
+                val target = VodPlaySession.primaryIndexFor(option, requestIndex)
                 switchTo(target)
             }
             1 -> { // 倍速
@@ -393,17 +509,26 @@ fun VodPlayerScreen(
                 val next = (idx + delta).coerceIn(0, displayModes.lastIndex)
                 playerState.displayMode = displayModes[next]
             }
-            3 -> { // 音轨
+            3 -> { // 音轨：真正调内核切换并同步 OSD
                 val tracks = metadata.audioTracks
-                if (tracks.isEmpty()) return
+                if (tracks.isEmpty()) {
+                    notifyTrack("未发现可切换音轨")
+                    return
+                }
                 val idx = tracks.indexOfFirst { it.isSelected == true }.takeIf { it >= 0 } ?: 0
-                playerState.selectAudioTrack(tracks[(idx + delta).coerceIn(0, tracks.lastIndex)])
+                applyAudioTrack((idx + delta).coerceIn(0, tracks.lastIndex))
             }
             4 -> { // 字幕轨
                 val tracks = metadata.subtitleTracks
-                if (tracks.isEmpty()) return
+                if (tracks.isEmpty() && delta > 0) {
+                    notifyTrack("当前视频没有字幕轨")
+                    return
+                }
                 val idx = tracks.indexOfFirst { it.isSelected == true }.takeIf { it >= 0 } ?: 0
-                playerState.selectSubtitleTrack(tracks[(idx + delta).coerceIn(0, tracks.lastIndex)])
+                applySubtitleTrack(
+                    if (tracks.isEmpty()) 0
+                    else (idx + delta).coerceIn(0, tracks.lastIndex) + 1
+                )
             }
             5 -> { // 快进步长
                 seekStepIndex = (seekStepIndex + delta).coerceIn(0, SEEK_STEPS_MS.lastIndex)
@@ -421,16 +546,24 @@ fun VodPlayerScreen(
                 if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
                 val key = event.key
 
-                // 片源面板：按站点分组列表，上下选择、确定换源（保留进度）
+                // 片源面板：按站点归并后的列表，上下选择、确定换源（保留进度）
                 if (sourcePanelOpen) {
+                    val options = VodPlaySession.sourceOptions(requests)
+                    val last = (options.size - 1).coerceAtLeast(0)
                     when (key) {
                         Key.DirectionUp, Key.DirectionLeft ->
-                            sourcePanelFocus = (sourcePanelFocus - 1).coerceAtLeast(0)
+                            sourcePanelFocus = (sourcePanelFocus - 1).coerceIn(0, last)
                         Key.DirectionDown, Key.DirectionRight ->
-                            sourcePanelFocus = (sourcePanelFocus + 1).coerceAtMost(requests.lastIndex)
+                            sourcePanelFocus = (sourcePanelFocus + 1).coerceIn(0, last)
                         Key.DirectionCenter, Key.Enter -> {
-                            switchTo(sourcePanelFocus)
-                            sourcePanelFocus = requestIndex
+                            val option = options.getOrNull(sourcePanelFocus)
+                            if (option != null) {
+                                val target = VodPlaySession.primaryIndexFor(option, requestIndex)
+                                switchTo(target)
+                                sourcePanelFocus = VodPlaySession.sourceOptions(requests)
+                                    .indexOfFirst { requestIndex in it.indices }
+                                    .coerceAtLeast(0)
+                            }
                         }
                         Key.Menu -> {
                             sourcePanelOpen = false
@@ -469,14 +602,57 @@ fun VodPlayerScreen(
                 }
 
                 if (settingsOpen) {
+                    if (trackPickerKind != 0) {
+                        val count = if (trackPickerKind == 1) {
+                            metadata.audioTracks.size
+                        } else {
+                            metadata.subtitleTracks.size + 1
+                        }.coerceAtLeast(1)
+                        when (key) {
+                            Key.DirectionUp, Key.DirectionLeft ->
+                                trackPickerFocus = (trackPickerFocus - 1).coerceIn(0, count - 1)
+                            Key.DirectionDown, Key.DirectionRight ->
+                                trackPickerFocus = (trackPickerFocus + 1).coerceIn(0, count - 1)
+                            Key.DirectionCenter, Key.Enter, Key.Spacebar -> {
+                                if (trackPickerKind == 1) applyAudioTrack(trackPickerFocus)
+                                else applySubtitleTrack(trackPickerFocus)
+                                trackPickerKind = 0
+                            }
+                            Key.Back, Key.Menu -> trackPickerKind = 0
+                            else -> {}
+                        }
+                        showControls()
+                        return@onKeyEvent true
+                    }
                     when (key) {
-                        Key.DirectionCenter, Key.Enter, Key.Spacebar -> adjustSetting(1)
+                        Key.DirectionCenter, Key.Enter, Key.Spacebar -> {
+                            if (settingsFocus == 3) openTrackPicker(1)
+                            else if (settingsFocus == 4) openTrackPicker(2)
+                            else adjustSetting(1)
+                        }
                         Key.DirectionLeft -> adjustSetting(-1)
                         Key.DirectionRight -> adjustSetting(1)
                         Key.DirectionUp -> settingsFocus = (settingsFocus - 1 + 6) % 6
                         Key.DirectionDown -> settingsFocus = (settingsFocus + 1) % 6
                         Key.Menu -> settingsOpen = false
                         Key.Back -> closePanels()
+                        else -> {}
+                    }
+                    showControls()
+                    return@onKeyEvent true
+                }
+
+                // 片尾倒计时：确定立即播下一集，返回取消自动连播
+                if (endCountdown != null) {
+                    when (key) {
+                        Key.DirectionCenter, Key.Enter, Key.Spacebar -> {
+                            endCountdown = null
+                            advanceToNextEpisode()
+                        }
+                        Key.Back -> {
+                            autoNextCancelled = true
+                            endCountdown = null
+                        }
                         else -> {}
                     }
                     showControls()
@@ -513,7 +689,9 @@ fun VodPlayerScreen(
 
                     Key.DirectionUp -> {
                         sourcePanelOpen = true
-                        sourcePanelFocus = requestIndex
+                        sourcePanelFocus = VodPlaySession.sourceOptions(requests)
+                            .indexOfFirst { requestIndex in it.indices }
+                            .coerceAtLeast(0)
                         showControls()
                         true
                     }
@@ -528,6 +706,7 @@ fun VodPlayerScreen(
                     Key.Menu -> {
                         settingsOpen = true
                         settingsFocus = 0
+                        trackPickerKind = 0
                         showControls()
                         true
                     }
@@ -634,6 +813,19 @@ fun VodPlayerScreen(
                     style = MaterialTheme.typography.labelSmall,
                     color = Color.White.copy(alpha = 0.55f),
                 )
+                Text(
+                    text = "音轨 ${
+                        metadata.audioTracks.firstOrNull { it.isSelected == true }?.shortLabel
+                            ?.ifBlank { null } ?: "默认"
+                    } · 字幕 ${
+                        metadata.subtitleTracks.firstOrNull { it.isSelected == true }?.shortLabel
+                            ?.ifBlank { null } ?: "关闭"
+                    }",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.55f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
 
@@ -653,6 +845,67 @@ fun VodPlayerScreen(
                     Text(
                         "已尝试 ${requestIndex + 1}/${requests.size} 条线路，按返回键重新选片源",
                         color = Color.White.copy(alpha = 0.7f),
+                    )
+                }
+            }
+        }
+
+        // 自动换源提示：明确告知用户不是误触/丢进度
+        autoSwitchNotice?.let { notice ->
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 112.dp)
+                    .background(Color(0xDD0B1020), RoundedCornerShape(10.dp))
+                    .padding(horizontal = 22.dp, vertical = 12.dp),
+            ) {
+                Text(
+                    text = notice,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Color.White,
+                )
+            }
+        }
+
+        // 音轨/字幕切换提示
+        trackNotice?.let { notice ->
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 164.dp)
+                    .background(Color(0xCC1A2A44), RoundedCornerShape(10.dp))
+                    .padding(horizontal = 18.dp, vertical = 8.dp),
+            ) {
+                Text(
+                    text = notice,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color(0xFFB9E4FF),
+                )
+            }
+        }
+
+        // 片尾自动下一集倒计时（可取消）
+        endCountdown?.let { count ->
+            val nextTitle = requests.getOrNull(requestIndex)?.upNext?.firstOrNull()
+                ?.episodeName?.takeIf { it.isNotBlank() } ?: "下一集"
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 190.dp)
+                    .background(Color(0xE60B1020), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 24.dp, vertical = 14.dp),
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = "${count.coerceAtLeast(1)} 秒后自动播放下一集",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Color(0xFFFFE082),
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "$nextTitle · 确定 立即播放 · 返回 取消",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color.White.copy(alpha = 0.75f),
                     )
                 }
             }
@@ -742,7 +995,7 @@ fun VodPlayerScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 VodOsdChip(if (isPlaying) "暂停" else "播放", active = true)
-                VodOsdChip("片源 ${requests.size}")
+                VodOsdChip("片源 ${sourceOptions.size}")
                 VodOsdChip(
                     "选集 ${
                         ((requests.getOrNull(requestIndex)?.upNext?.size ?: 0) + 1)
@@ -758,7 +1011,7 @@ fun VodPlayerScreen(
             }
         }
 
-        // ---- 片源面板（上键）：按站点分组，换源保留当前进度 ----
+        // ---- 片源面板（上键）：按站点归并，换源保留当前进度 ----
         if (sourcePanelOpen) {
             Box(
                 modifier = Modifier
@@ -768,16 +1021,16 @@ fun VodPlayerScreen(
                     .padding(18.dp),
             ) {
                 Column(
-                    modifier = Modifier.width(440.dp),
+                    modifier = Modifier.width(460.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
-                        "片源 ${requests.size} 条",
+                        "片源 ${sourceOptions.size} 个站点",
                         style = MaterialTheme.typography.titleMedium,
                         color = Color(0xFF7FD1FF),
                     )
                     Text(
-                        "按站点分组 · 上下选择 · 确定换源（保留进度）",
+                        "按站点归并（同站点多线路合并为一项）· 上下选择 · 确定换源（保留进度）",
                         style = MaterialTheme.typography.labelSmall,
                         color = Color.White.copy(alpha = 0.55f),
                     )
@@ -785,49 +1038,45 @@ fun VodPlayerScreen(
                         modifier = Modifier.height(520.dp),
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                        items((0 until requests.size).toList(), key = { it }) { index ->
-                            val each = requests[index]
-                            val previousSite = requests.getOrNull(index - 1)?.siteName.orEmpty()
+                        items((0 until sourceOptions.size).toList(), key = { it }) { index ->
+                            val option = sourceOptions[index]
                             val focused = index == sourcePanelFocus
-                            Column {
-                                if (index == 0 || each.siteName != previousSite) {
+                            val active = requestIndex in option.indices
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(if (focused) Color(0xFF22406B) else Color.Transparent)
+                                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    if (active) "●" else " ",
+                                    color = Color(0xFF7FD1FF),
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = each.siteName.ifBlank { "其它站点" },
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = Color(0xFF7FD1FF).copy(alpha = 0.85f),
-                                        modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
+                                        text = option.label,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = Color.White,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
-                                }
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .background(if (focused) Color(0xFF22406B) else Color.Transparent)
-                                        .padding(horizontal = 10.dp, vertical = 7.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
+                                    val episodeName = option.indices
+                                        .mapNotNull { requests.getOrNull(it)?.episodeName }
+                                        .firstOrNull { it.isNotBlank() }
+                                        .orEmpty()
+                                    val siteNote = option.siteName
+                                        .takeIf { it.isNotBlank() && it != option.sourceName }
+                                        ?.let { "站点 $it" }
                                     Text(
-                                        if (index == requestIndex) "●" else " ",
-                                        color = Color(0xFF7FD1FF),
+                                        text = listOfNotNull(siteNote, episodeName.takeIf { it.isNotBlank() })
+                                            .joinToString(" · "),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color.White.copy(alpha = 0.55f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = each.sourceName.ifBlank { "线路 ${index + 1}" },
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = Color.White,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        Text(
-                                            text = listOf(each.lineName, each.episodeName)
-                                                .filter { it.isNotBlank() }
-                                                .joinToString(" · "),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = Color.White.copy(alpha = 0.55f),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
                                 }
                             }
                         }
@@ -915,55 +1164,118 @@ fun VodPlayerScreen(
                     .padding(20.dp),
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("播放设置", style = MaterialTheme.typography.titleMedium, color = Color(0xFF7FD1FF))
-
-                    val currentReq = requests.getOrNull(requestIndex)
-                    val sourceLabel = listOfNotNull(
-                        currentReq?.siteName?.takeIf { it.isNotBlank() },
-                        currentReq?.sourceName?.takeIf { it.isNotBlank() },
-                        currentReq?.lineName?.takeIf { it.isNotBlank() },
-                    ).joinToString(" · ").ifBlank { "默认线路" }
-
-                    val rows = listOf(
-                        "片源" to "(${requestIndex + 1}/${requests.size}) $sourceLabel",
-                        "倍速" to "${playerState.playbackSpeed}x",
-                        "画面" to playerState.displayMode.label,
-                        "音轨" to (metadata.audioTracks.firstOrNull { it.isSelected == true }?.shortLabel ?: "默认"),
-                        "字幕" to (metadata.subtitleTracks.firstOrNull { it.isSelected == true }?.shortLabel ?: "关闭"),
-                        "快进步长" to "${seekStepMs / 1000} 秒",
-                    )
-                    rows.forEachIndexed { index, (label, value) ->
-                        val focused = index == settingsFocus
-                        Row(
-                            modifier = Modifier
-                                .background(if (focused) Color(0xFF22406B) else Color.Transparent)
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(16.dp),
-                        ) {
+                    if (trackPickerKind != 0) {
+                        val title = if (trackPickerKind == 1) "选择音轨" else "选择字幕"
+                        Text(title, style = MaterialTheme.typography.titleMedium, color = Color(0xFF7FD1FF))
+                        val choices: List<Pair<String, Boolean>> = if (trackPickerKind == 1) {
+                            metadata.audioTracks.mapIndexed { index, track ->
+                                track.shortLabel.ifBlank { "音轨 ${index + 1}" } to (track.isSelected == true)
+                            }
+                        } else {
+                            listOf(
+                                "关闭字幕" to metadata.subtitleTracks.none { it.isSelected == true }
+                            ) + metadata.subtitleTracks.mapIndexed { index, track ->
+                                track.shortLabel.ifBlank { "字幕 ${index + 1}" } to (track.isSelected == true)
+                            }
+                        }
+                        if (choices.isEmpty()) {
                             Text(
-                                text = if (focused) "▶ $label" else "  $label",
+                                "当前视频未检测到可选轨道",
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = if (focused) Color.White else Color.White.copy(alpha = 0.7f),
-                            )
-                            Text(
-                                text = value,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = Color(0xFF7FD1FF),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                                color = Color.White.copy(alpha = 0.6f),
                             )
                         }
-                    }
+                        choices.forEachIndexed { index, (label, selected) ->
+                            val focused = index == trackPickerFocus
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(if (focused) Color(0xFF22406B) else Color.Transparent)
+                                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Text(
+                                    text = if (focused) "▶" else " ",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = Color(0xFF7FD1FF),
+                                )
+                                Text(
+                                    text = label + if (selected) "  ✓" else "",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = if (focused) Color.White else Color.White.copy(alpha = 0.75f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "上下 选择 · 确定 切换 · 返回 收起列表",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color.White.copy(alpha = 0.55f),
+                        )
+                    } else {
+                        Text("播放设置", style = MaterialTheme.typography.titleMedium, color = Color(0xFF7FD1FF))
 
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = "上下 选择 · 左右 调整 · 确定 下一档 · 返回 收起",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = Color.White.copy(alpha = 0.55f),
-                    )
+                        val currentReq = requests.getOrNull(requestIndex)
+                        val currentOptionIndex = sourceOptions.indexOfFirst { requestIndex in it.indices }
+                            .coerceAtLeast(0)
+                        val sourceLabel = listOfNotNull(
+                            currentReq?.siteName?.takeIf { it.isNotBlank() },
+                            currentReq?.sourceName?.takeIf { it.isNotBlank() },
+                            currentReq?.lineName?.takeIf { it.isNotBlank() },
+                        ).joinToString(" · ").ifBlank { "默认线路" }
+
+                        val audioTracks = metadata.audioTracks
+                        val subtitleTracks = metadata.subtitleTracks
+                        val audioValue = audioTracks.firstOrNull { it.isSelected == true }?.shortLabel
+                            ?.ifBlank { null }
+                            ?: if (audioTracks.isEmpty()) "默认" else audioTracks.first().shortLabel.ifBlank { "默认" }
+                        val subtitleValue = subtitleTracks.firstOrNull { it.isSelected == true }?.shortLabel
+                            ?.ifBlank { null } ?: "关闭"
+
+                        val rows = listOf(
+                            "片源" to "(${currentOptionIndex + 1}/${sourceOptions.size}) $sourceLabel",
+                            "倍速" to "${playerState.playbackSpeed}x",
+                            "画面" to playerState.displayMode.label,
+                            "音轨" to "$audioValue（${audioTracks.size}）",
+                            "字幕" to "$subtitleValue（${subtitleTracks.size}）",
+                            "快进步长" to "${seekStepMs / 1000} 秒",
+                        )
+                        rows.forEachIndexed { index, (label, value) ->
+                            val focused = index == settingsFocus
+                            Row(
+                                modifier = Modifier
+                                    .background(if (focused) Color(0xFF22406B) else Color.Transparent)
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                            ) {
+                                Text(
+                                    text = if (focused) "▶ $label" else "  $label",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = if (focused) Color.White else Color.White.copy(alpha = 0.7f),
+                                )
+                                Text(
+                                    text = value,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = Color(0xFF7FD1FF),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "上下 选择 · 左右 调整 · 音轨/字幕 确定 打开轨道列表 · 返回 收起",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color.White.copy(alpha = 0.55f),
+                        )
+                    }
                 }
             }
         }
+
     }
 }
 

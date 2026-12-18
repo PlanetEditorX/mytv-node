@@ -95,12 +95,20 @@ fun SettingsVodSourceScreen(
                     modifier = Modifier.fillMaxWidth(),
                     headlineContent = { Text("点播出站代理") },
                     supportingContent = {
-                        Text(
-                            proxy.ifBlank { "未配置（管理页 /configs → 点播出站代理）" },
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
-                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                proxy.ifBlank { "未配置（管理页 /configs → 点播出站代理）" } +
+                                    if (proxy.isNotBlank()) "" else " · 直连采集源",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                            )
+                            Text(
+                                "仅作用于 girigiri 爱动漫，其余 22 个内置采集源始终直连不受影响；推荐 http://host:port，girigiri 异常时清空本项即可恢复",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
+                            )
+                        }
                     },
                     selected = false,
                     onClick = {},

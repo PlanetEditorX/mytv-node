@@ -177,6 +177,7 @@ dependencies {
     implementation("io.github.jonanorman.android.webviewup:core:0.1.0")
     implementation("io.github.jonanorman.android.webviewup:download-source:0.1.0")
 
+    testImplementation(libs.junit)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.ui.test.junit4)
     debugImplementation(libs.androidx.ui.tooling)

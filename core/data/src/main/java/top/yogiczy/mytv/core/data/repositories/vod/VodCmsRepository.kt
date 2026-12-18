@@ -1,14 +1,20 @@
 package top.yogiczy.mytv.core.data.repositories.vod
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import okhttp3.ConnectionPool
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import top.yogiczy.mytv.core.data.network.TrustAllSSLSocketFactory
+import top.yogiczy.mytv.core.data.network.await
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
@@ -18,10 +24,18 @@ import top.yogiczy.mytv.core.data.entities.vod.VodCmsItem
 import top.yogiczy.mytv.core.data.entities.vod.VodEpisode
 import top.yogiczy.mytv.core.data.entities.vod.VodPlayLine
 import top.yogiczy.mytv.core.data.entities.vod.VodPlayResult
+import top.yogiczy.mytv.core.data.entities.vod.vodSearchTitleVariants
 import top.yogiczy.mytv.core.data.network.GirigiriTransport
 import top.yogiczy.mytv.core.data.network.request
 import top.yogiczy.mytv.core.data.utils.Logger
+import java.io.IOException
+import java.io.InterruptedIOException
+import java.net.ConnectException
+import java.net.SocketTimeoutException
 import java.net.URLEncoder
+import java.net.UnknownHostException
+import java.util.concurrent.TimeUnit
+import javax.net.ssl.SSLException
 
 /**
  * TVBox CMS（苹果 CMS / 资源采集站）接口。
@@ -36,27 +50,121 @@ object VodCmsRepository {
     private val log = Logger.create("VodCmsRepository")
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
-    suspend fun search(site: TvBoxVodRepository.Site, keyword: String): List<VodCmsItem> {
-        if (keyword.isBlank()) return emptyList()
-        // izuko-tv 的 rule 源：search/detail 是两套独立路径，响应包在 info 里。
-        if (site.apiKind == "girigiri") return girigiriSearch(site, keyword)
-
-        val encoded = URLEncoder.encode(keyword, "UTF-8")
-        val detailItems = requestItems(site, "ac=detail&wd=$encoded")
-        if (detailItems.isNotEmpty()) return detailItems
-
-        // 少数站点不认 ac=detail 搜索，退回 ac=list 拿 id 再逐个查详情
-        val listItems = requestItems(site, "ac=list&wd=$encoded")
-        return listItems.map { item ->
-            if (item.playable || item.vodId.isBlank()) item
-            else detail(site, item.vodId) ?: item
-        }
+    /**
+     * 采集站共享客户端：复用连接池/TLS 会话，避免每个请求都新建 OkHttpClient（每次重新握手）。
+     * 超时比旧实现收紧：单请求 7s，总站超时 9s 才能保证详情页 10s 内出候选。
+     */
+    private val cmsClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .sslSocketFactory(
+                TrustAllSSLSocketFactory.sslSocketFactory,
+                TrustAllSSLSocketFactory.trustManager,
+            )
+            .hostnameVerifier { _, _ -> true }
+            .followRedirects(true)
+            .connectTimeout(4, TimeUnit.SECONDS)
+            .readTimeout(5, TimeUnit.SECONDS)
+            .writeTimeout(5, TimeUnit.SECONDS)
+            .callTimeout(7, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
+            .connectionPool(ConnectionPool(24, 2, TimeUnit.MINUTES))
+            .build()
     }
+
+    /** 站点失败原因（写日志用）：TIMEOUT / TLS / HTTP_403 / PARSE_JSON / PARSE_EMPTY / DNS / CONNECT / NETWORK */
+    private fun classifyFailure(e: Throwable): String = when {
+        e is CancellationException -> "CANCELLED"
+        e is SocketTimeoutException || e is InterruptedIOException ||
+            e.message?.contains("timeout", true) == true -> "TIMEOUT"
+        e is SSLException || e.cause is SSLException ||
+            e.message?.contains("SSL", true) == true ||
+            e.message?.contains("handshake", true) == true -> "TLS"
+        e is UnknownHostException || e.cause is UnknownHostException -> "DNS"
+        e is ConnectException || e.cause is ConnectException -> "CONNECT"
+        else -> "NETWORK"
+    }
+
+    private data class CmsFetch(
+        val items: List<VodCmsItem> = emptyList(),
+        val reason: String? = null,
+        val detail: String = "",
+        val ms: Long = 0,
+    )
+
+    private data class ParsedFeed(
+        val items: List<VodCmsItem>,
+        val reason: String? = null,
+        val detail: String = "",
+    )
+
+    /** 详情页搜索需要的摘要：站点无结果时 [reason] 指明失败原因（NO_MATCH=正常返回空） */
+    data class CmsSearchOutcome(
+        val items: List<VodCmsItem>,
+        val reason: String? = null,
+        val detail: String = "",
+        val ms: Long = 0,
+    )
+
+    suspend fun search(site: TvBoxVodRepository.Site, keyword: String): List<VodCmsItem> =
+        searchDetailed(site, keyword).items
+
+    suspend fun searchDetailed(
+        site: TvBoxVodRepository.Site,
+        keyword: String,
+    ): CmsSearchOutcome {
+        if (keyword.isBlank()) return CmsSearchOutcome(emptyList(), "EMPTY_KEYWORD")
+        // izuko-tv 的 rule 源：search/detail 是两套独立路径，响应包在 info 里。
+        if (site.apiKind == "girigiri") return girigiriSearchDetailed(site, keyword)
+
+        val started = System.currentTimeMillis()
+        val encoded = URLEncoder.encode(keyword, "UTF-8")
+        val detailUrl = buildUrl(site.api, "ac=detail&wd=$encoded")
+        val detail = requestItems(site, "ac=detail&wd=$encoded")
+        if (detail.items.isNotEmpty()) {
+            return CmsSearchOutcome(detail.items, null, "", System.currentTimeMillis() - started)
+        }
+        // 网络/TLS/超时/HTTP 错误：换 ac=list 只会再拖一个超时，直接判失败
+        val detailFailed = detail.reason != null && !isRetryableReason(detail.reason)
+        if (detailFailed) {
+            val ms = System.currentTimeMillis() - started
+            return CmsSearchOutcome(emptyList(), detail.reason, detail.detail, ms)
+        }
+
+        // 正常空结果或返回格式缺 list 字段：少数站点不认 ac=detail，退回 ac=list 再试一次
+        val list = requestItems(site, "ac=list&wd=$encoded")
+        if (list.items.isNotEmpty()) {
+            val items = list.items.map { item ->
+                if (item.playable || item.vodId.isBlank()) item
+                else detail(site, item.vodId) ?: item
+            }
+            return CmsSearchOutcome(items, null, "", System.currentTimeMillis() - started)
+        }
+        val reason = when {
+            list.reason != null && !isRetryableReason(list.reason) -> list.reason
+            detail.reason != null && !isRetryableReason(detail.reason) -> detail.reason
+            list.reason != null -> list.reason
+            detail.reason != null -> detail.reason
+            else -> "NO_MATCH"
+        }
+        return CmsSearchOutcome(
+            items = emptyList(),
+            reason = reason,
+            detail = list.detail.ifBlank { detail.detail }.ifBlank { "url=$detailUrl" },
+            ms = System.currentTimeMillis() - started,
+        )
+    }
+
+    private fun isRetryableReason(reason: String): Boolean =
+        reason == "NO_MATCH" || reason == "PARSE_JSON" || reason == "PARSE_EMPTY"
 
     suspend fun detail(site: TvBoxVodRepository.Site, vodId: String): VodCmsItem? {
         if (vodId.isBlank()) return null
         if (site.apiKind == "girigiri") return girigiriDetail(site, vodId)
-        return requestItems(site, "ac=detail&ids=$vodId").firstOrNull()
+        val fetch = requestItems(site, "ac=detail&ids=$vodId")
+        if (fetch.reason != null) {
+            log.w("站点详情失败 ${site.name} reason=${fetch.reason} ids=$vodId ms=${fetch.ms} detail=${fetch.detail}")
+        }
+        return fetch.items.firstOrNull()
     }
 
     /**
@@ -67,35 +175,51 @@ object VodCmsRepository {
      * `vod_play_from` / `vod_play_url`，可直接复用 [parseLines]。
      */
     /**
-     * girigiri 优先走 Conscrypt 传输；失败再退回系统 OkHttp。
-     * 设备对原站 TLS 指纹敏感，两句都记日志，便于区分网络与解析问题。
+     * girigiri 优先走 Conscrypt/代理传输；失败再退回系统 OkHttp。
+     * 两句都记日志，便于区分网络与解析问题；都失败时抛出最后一次异常供上方归类原因。
      */
-    private suspend fun girigiriText(url: String, ua: String): String? {
-        val viaConscrypt = runCatching {
+    private suspend fun girigiriTextOrThrow(url: String, ua: String): String {
+        var last: Throwable? = null
+        runCatching {
             GirigiriTransport.requestText(url, mapOf("User-Agent" to ua))
-        }.onFailure { log.e("girigiri Conscrypt 请求失败：$url", it) }.getOrNull()
-        if (!viaConscrypt.isNullOrBlank()) return viaConscrypt
-
-        return runCatching {
-            url.request({ it.header("User-Agent", ua) }) { body -> body.string() }
-        }.onFailure {
-            log.e("girigiri 直连失败：$url", it)
-        }.getOrNull()
-    }
-
-    private suspend fun girigiriSearch(
-        site: TvBoxVodRepository.Site,
-        keyword: String,
-    ): List<VodCmsItem> = withContext(Dispatchers.IO) {
-        val encoded = URLEncoder.encode(keyword, "UTF-8")
-        val url = "${site.api.trimEnd('/')}/get_list?vod_name=$encoded&limit=20&offset=0"
-        val raw = girigiriText(url, site.ua) ?: return@withContext emptyList()
+        }.onSuccess { if (it.isNotBlank()) return it }
+            .onFailure { last = it; log.e("girigiri Conscrypt/代理请求失败：$url", it) }
 
         runCatching {
+            url.request({ it.header("User-Agent", ua) }) { body -> body.string() }
+        }.onSuccess { if (!it.isNullOrBlank()) return it }
+            .onFailure { last = it; log.e("girigiri 直连失败：$url", it) }
+
+        throw last ?: IOException("girigiri 响应为空")
+    }
+
+    private suspend fun girigiriSearchDetailed(
+        site: TvBoxVodRepository.Site,
+        keyword: String,
+    ): CmsSearchOutcome = withContext(Dispatchers.IO) {
+        val started = System.currentTimeMillis()
+        val encoded = URLEncoder.encode(keyword, "UTF-8")
+        val url = "${site.api.trimEnd('/')}/get_list?vod_name=$encoded&limit=20&offset=0"
+        val raw = try {
+            girigiriTextOrThrow(url, site.ua)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            return@withContext CmsSearchOutcome(
+                emptyList(),
+                classifyFailure(e),
+                "${e.javaClass.simpleName}: ${e.message?.take(160)}",
+                System.currentTimeMillis() - started,
+            )
+        }
+        val parsed = runCatching {
             val root = json.parseToJsonElement(raw.trimStart().removePrefix("\uFEFF")).jsonObject
-            val rows = runCatching { root["info"]?.jsonObject?.get("rows")?.jsonArray }.getOrNull()
-                ?: return@runCatching emptyList()
-            rows.mapNotNull { el ->
+            val arr = root["info"]?.jsonObject?.get("rows")?.jsonArray
+                ?: return@runCatching CmsSearchOutcome(
+                    emptyList(), "PARSE_JSON", "缺少 info.rows：${raw.take(80)}",
+                    System.currentTimeMillis() - started,
+                )
+            val items = arr.mapNotNull { el ->
                 val obj = runCatching { el.jsonObject }.getOrNull() ?: return@mapNotNull null
                 val name = obj.string("vod_name") ?: return@mapNotNull null
                 VodCmsItem(
@@ -106,17 +230,36 @@ object VodCmsRepository {
                     remarks = obj.string("vod_remarks").orEmpty(),
                 )
             }
-        }.onFailure { log.e("girigiri 搜索解析失败：$url", it) }.getOrDefault(emptyList())
+            CmsSearchOutcome(
+                items = items,
+                reason = if (items.isEmpty()) "NO_MATCH" else null,
+                ms = System.currentTimeMillis() - started,
+            )
+        }.getOrElse { e ->
+            CmsSearchOutcome(
+                emptyList(), "PARSE_JSON", "${e.javaClass.simpleName}: ${e.message?.take(120)}",
+                System.currentTimeMillis() - started,
+            )
+        }
+        parsed
     }
 
     private suspend fun girigiriDetail(
         site: TvBoxVodRepository.Site,
         vodId: String,
     ): VodCmsItem? = withContext(Dispatchers.IO) {
+        val started = System.currentTimeMillis()
         val url = "${site.api.trimEnd('/')}/get_detail?vod_id=$vodId"
-        val raw = girigiriText(url, site.ua) ?: return@withContext null
+        val raw = try {
+            girigiriTextOrThrow(url, site.ua)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            log.w("girigiri 详情失败 reason=${classifyFailure(e)} ids=$vodId ms=${System.currentTimeMillis() - started} detail=${e.message?.take(120)}")
+            return@withContext null
+        }
 
-        runCatching {
+        val item = runCatching {
             val info = json.parseToJsonElement(raw.trimStart().removePrefix("\uFEFF"))
                 .jsonObject["info"]?.jsonObject ?: return@runCatching null
             VodCmsItem(
@@ -130,38 +273,78 @@ object VodCmsRepository {
                     urls = info.string("vod_play_url").orEmpty(),
                 ),
             )
-        }.onFailure { log.e("girigiri 详情解析失败：$url", it) }.getOrNull()
+        }.getOrElse { e ->
+            log.w("girigiri 详情解析失败 reason=PARSE_JSON ids=$vodId detail=${e.message?.take(120)}")
+            null
+        }
+        if (item == null) {
+            log.w("girigiri 详情为空 reason=PARSE_EMPTY ids=$vodId raw=${raw.take(80)}")
+        }
+        item
     }
 
     private suspend fun requestItems(
         site: TvBoxVodRepository.Site,
         params: String,
-    ): List<VodCmsItem> = withContext(Dispatchers.IO) {
+    ): CmsFetch = withContext(Dispatchers.IO) {
         val url = buildUrl(site.api, params)
-        runCatching {
-            val raw = url.request({
-                it.header("User-Agent", site.ua)
-                    .header("Referer", site.api)
-            }) { body -> body.string() } ?: return@runCatching emptyList()
-
-            parseItems(raw).also { items ->
-                if (items.isEmpty()) log.d("CMS 无结果：${site.name} $url")
+        val started = System.currentTimeMillis()
+        try {
+            val request = Request.Builder()
+                .url(url)
+                .header("User-Agent", site.ua)
+                .header("Referer", site.api)
+                .build()
+            cmsClient.newCall(request).await().use { response ->
+                val ms = System.currentTimeMillis() - started
+                val code = response.code
+                val raw = response.body?.string().orEmpty()
+                if (code !in 200..299) {
+                    val reason = if (code == 403) "HTTP_403" else "HTTP_$code"
+                    CmsFetch(
+                        reason = reason,
+                        detail = "HTTP $code ${response.message} body=${raw.take(100).replace('\n', ' ')}",
+                        ms = ms,
+                    )
+                } else {
+                    val parsed = parseItems(raw)
+                    CmsFetch(
+                        items = parsed.items,
+                        reason = parsed.reason,
+                        detail = parsed.detail,
+                        ms = ms,
+                    )
+                }
             }
-        }.onFailure {
-            log.e("CMS 请求失败：${site.name} ${buildUrl(site.api, params)}", it)
-        }.getOrDefault(emptyList())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            CmsFetch(
+                reason = classifyFailure(e),
+                detail = "${e.javaClass.simpleName}: ${e.message?.take(160)}",
+                ms = System.currentTimeMillis() - started,
+            )
+        }
     }
 
-    private fun parseItems(raw: String): List<VodCmsItem> {
+    private fun parseItems(raw: String): ParsedFeed {
         val root = runCatching {
             json.parseToJsonElement(raw.trimStart().removePrefix("\uFEFF"))
-        }.getOrNull() as? JsonObject ?: return emptyList()
+        }.getOrNull() as? JsonObject ?: return ParsedFeed(
+            emptyList(),
+            "PARSE_JSON",
+            "非 JSON 响应：${raw.take(100).replace('\n', ' ')}",
+        )
 
         val array = runCatching { root["list"]?.jsonArray }.getOrNull()
             ?: runCatching { root["data"]?.jsonArray }.getOrNull()
-            ?: return emptyList()
+            ?: return ParsedFeed(
+                emptyList(),
+                "PARSE_JSON",
+                "缺少 list/data 字段：${raw.take(100).replace('\n', ' ')}",
+            )
 
-        return array.mapNotNull { el ->
+        val items = array.mapNotNull { el ->
             val obj = runCatching { el.jsonObject }.getOrNull() ?: return@mapNotNull null
             val name = obj.string("vod_name") ?: return@mapNotNull null
             VodCmsItem(
@@ -176,6 +359,14 @@ object VodCmsRepository {
                 ),
             )
         }
+        if (array.isNotEmpty() && items.isEmpty()) {
+            return ParsedFeed(
+                emptyList(),
+                "PARSE_EMPTY",
+                "list 有 ${array.size} 条但均无 vod_name：${raw.take(100).replace('\n', ' ')}",
+            )
+        }
+        return ParsedFeed(items)
     }
 
     fun parseLines(from: String, urls: String): List<VodPlayLine> {
@@ -263,11 +454,16 @@ object VodPlaybackResolver {
     private val log = Logger.create("VodPlaybackResolver")
 
     private const val MAX_SITES = 24
-    private const val SOURCE_CONFIG_TIMEOUT_MS = 8_000L
-    private const val SITE_TIMEOUT_MS = 12_000L
-    private const val TOTAL_TIMEOUT_MS = 20_000L
+    /** 用户自定义 TVBox 配置拉取慢时不能拖死详情页：最多等 2s，超时只用内置直连源 */
+    private const val SOURCE_CONFIG_TIMEOUT_MS = 2_000L
+    private const val SITE_TIMEOUT_MS = 7_000L
+    /** 详情页从进入搜索到出候选的硬上限（加上配置 2s 仍 <10s） */
+    private const val TOTAL_TIMEOUT_MS = 7_500L
+    /** 22 个采集站里设备侧有 4-5 个会 TLS 重置、每次卡 1-6 秒；并发给到 12 免得它们占着名额拖慢命中站 */
+    private const val SEARCH_CONCURRENCY = 12
+    private const val MAX_RESULTS = 5
     private const val MIN_SCORE = 55
-    private const val MAX_TITLES = 4
+    private const val MAX_TITLES = 6
     private const val CACHE_TTL_MS = 10 * 60 * 1000L
 
     private data class CachedResults(val results: List<VodPlayResult>, val at: Long)
@@ -312,7 +508,10 @@ object VodPlaybackResolver {
     ): List<VodPlayResult> {
         if (sources.isEmpty() || title.isBlank()) return emptyList()
 
-        val titles = (listOf(title) + extraTitles)
+        // 主标题先展开变体（原标题 / 去空白 / 去季数后缀），再接 Bangumi 原名、别名。
+        // 采集站按整串 wd 匹配，带空格的「葬送的芙莉莲 第二季」几乎全军覆没，去空格的变体才命中；
+        // 只有主标题及其变体都不中时才轮到日文原名/别名，不浪费请求。
+        val titles = (vodSearchTitleVariants(title) + extraTitles.flatMap { vodSearchTitleVariants(it) })
             .map { it.trim() }
             .filter { it.isNotBlank() }
             .distinct()
@@ -346,12 +545,13 @@ object VodPlaybackResolver {
         loadedBySource.forEach { sites += it }
 
         // 用户配置里常混着与内置源相同的采集接口，按 API 去重，避免同一站搜两遍。
+        // girigiri 是自带 rule 源（长尾番剧覆盖最好）但原本排在 23 个内置站最后，
+        // 并发名额被 TLS 重置/慢站占住时经常还没轮到就被总超时掐掉，所以排到队首先发。
         val candidates = sites
             .distinctBy { "${it.site.apiKind}::${it.site.api}" }
             .take(MAX_SITES)
+            .sortedBy { if (it.site.apiKind == "girigiri") 0 else 1 }
         log.i("候选采集站 ${candidates.size}：${candidates.joinToString { it.site.name }}")
-        // girigiri 走代理时握手比采集站慢，完美匹配后多等一会儿，避免它还没回来就被取消。
-        val perfectGraceMs = 6_000L
         if (candidates.isEmpty()) {
             log.e("没有可搜索的采集站")
             return emptyList()
@@ -360,26 +560,36 @@ object VodPlaybackResolver {
         onStage("搜索 ${candidates.size} 个采集站…")
         onProgress(0, candidates.size, 0)
 
-        // 22 个采集站不能一次全打出去：设备只有 4 核，OkHttp 并发过高会互相拖慢。
-        // 6 并发 ≈ 4 轮，既接近 izuko 的节奏，也能在总超时内收集到大部分站点。
-        val gate = Semaphore(6)
+        // 12 并发 + 共享 OkHttp 连接池：比旧版每请求新建 client 少一半轮次与 TLS 握手；
+        // 并发高于 8 是为了不让 TLS 重置/慢站在 7 秒窗口里占住名额，把命中站拖到超时。
+        val gate = Semaphore(SEARCH_CONCURRENCY)
+        val startedAt = System.currentTimeMillis()
         val ranked = coroutineScope {
             val tasks = candidates.map { candidate ->
                 async {
-                    runCatching {
-                        withTimeoutOrNull(SITE_TIMEOUT_MS) {
-                            gate.withPermit { trySite(candidate, titles, year) }
+                    try {
+                        // Pair 包一层：trySite 正常返回 null（未命中）与 withTimeoutOrNull 超时(null) 区分开
+                        val done = withTimeoutOrNull(SITE_TIMEOUT_MS) {
+                            gate.withPermit { trySite(candidate, titles, year) to true }
                         }
-                    }.onFailure {
-                        log.e("站点搜索失败：${candidate.site.name}", it)
-                    }.getOrNull()
+                        if (done == null) {
+                            log.w("站点超时 ${candidate.site.name} reason=TIMEOUT ms=${System.currentTimeMillis() - startedAt}")
+                            null
+                        } else {
+                            done.first
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Throwable) {
+                        log.e("站点搜索异常 ${candidate.site.name} reason=${classifySiteFailure(e)} ms=${System.currentTimeMillis() - startedAt}", e)
+                        null
+                    }
                 }
             }
 
-            val deadline = System.currentTimeMillis() + TOTAL_TIMEOUT_MS
+            val deadline = startedAt + TOTAL_TIMEOUT_MS
             val collected = mutableListOf<Scored>()
             val consumed = BooleanArray(tasks.size)
-            var perfectAt: Long? = null
 
             while (true) {
                 tasks.forEachIndexed { index, task ->
@@ -389,19 +599,26 @@ object VodPlaybackResolver {
                 }
                 onProgress(consumed.count { it }, tasks.size, collected.size)
 
-                if (collected.any { it.score >= 100 }) {
-                    if (perfectAt == null) perfectAt = System.currentTimeMillis()
-                    if (System.currentTimeMillis() - perfectAt > perfectGraceMs) break
-                }
+                val validCount = collected.count { it.score >= MIN_SCORE }
+                // 结果上限 5 个；凑够即返回，不再等慢站
+                if (validCount >= MAX_RESULTS) break
                 if (consumed.all { it }) break
                 if (System.currentTimeMillis() >= deadline) break
 
-                delay(200)
+                delay(100)
             }
 
+            // 没等完就被打断的站点（候选已满或总超时）也要留痕，否则日志里查不到这些站的去向
+            val unfinished = tasks.indices.filter { !consumed[it] }
+            if (unfinished.isNotEmpty()) {
+                log.i(
+                    "提前结束：已有 ${collected.count { it.score >= MIN_SCORE }} 个候选（上限 $MAX_RESULTS），" +
+                        "未等完站点 ${unfinished.size}：${unfinished.joinToString { candidates[it].site.name }}"
+                )
+            }
             tasks.forEach { it.cancel() }
 
-            collected
+            val out = collected
                 .filter { it.score >= MIN_SCORE }
                 .sortedWith(
                     compareByDescending<Scored> { it.score }
@@ -409,8 +626,13 @@ object VodPlaybackResolver {
                         .thenBy { it.sourceRank }
                 )
                 .distinctBy { "${it.result.siteName}|${it.result.vodId}" }
-                .take(5)
+                .take(MAX_RESULTS)
                 .map { it.result }
+            log.i(
+                "匹配完成 用时=${System.currentTimeMillis() - startedAt}ms 候选=${out.size}/${candidates.size}：" +
+                    out.joinToString { "${it.siteName}(${it.sourceName})" }
+            )
+            out
         }
 
         if (ranked.isNotEmpty()) {
@@ -441,9 +663,12 @@ object VodPlaybackResolver {
             VodCmsRepository.buildUrl(api, "ac=detail&pg=1")
         }
         if (apiKind == "girigiri") {
-            val viaConscrypt = runCatching {
-                GirigiriTransport.requestText(url, mapOf("User-Agent" to PROBE_UA)).contains("\"code\"")
-            }.getOrDefault(false)
+            // 失败时可能要把 Conscrypt / 代理 / 直连依次试一遍，别让「检测」页干等
+            val viaConscrypt = withTimeoutOrNull(6_000L) {
+                runCatching {
+                    GirigiriTransport.requestText(url, mapOf("User-Agent" to PROBE_UA)).contains("\"code\"")
+                }.getOrDefault(false)
+            } ?: false
             if (viaConscrypt) {
                 cmsProbeCache[probeKey] = true to System.currentTimeMillis()
                 return@withContext true
@@ -477,6 +702,11 @@ object VodPlaybackResolver {
 
     suspend fun probeCmsList(apis: List<String>): List<Boolean> = coroutineScope {
         apis.map { api -> async { probeCms(api) } }.awaitAll()
+    }
+
+    /** 带采集协议（apiKind）的批量检测：内置源里的 girigiri 必须按 girigiri 协议探 */
+    suspend fun probeCmsSources(apis: List<Pair<String, String>>): List<Boolean> = coroutineScope {
+        apis.map { (api, apiKind) -> async { probeCms(api, apiKind) } }.awaitAll()
     }
 
     private val probeCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Boolean, Long>>()
@@ -537,17 +767,54 @@ object VodPlaybackResolver {
         ok
     }
 
+    private fun isTitleRetryable(reason: String): Boolean =
+        reason == "NO_MATCH" || reason == "PARSE_JSON" || reason == "PARSE_EMPTY"
+
+    private fun classifySiteFailure(e: Throwable): String = when {
+        e is CancellationException -> "CANCELLED"
+        e is java.net.SocketTimeoutException || e is InterruptedIOException ||
+            e.message?.contains("timeout", true) == true -> "TIMEOUT"
+        e is SSLException || e.cause is SSLException ||
+            e.message?.contains("SSL", true) == true ||
+            e.message?.contains("handshake", true) == true -> "TLS"
+        e is UnknownHostException || e.cause is UnknownHostException -> "DNS"
+        e is ConnectException || e.cause is ConnectException -> "CONNECT"
+        else -> "NETWORK"
+    }
+
     private suspend fun trySite(
         candidate: SiteWithSource,
         titles: List<String>,
         year: String,
     ): Scored? {
-        // 主标题优先；只有主标题没命中（或分数不够高）才退到原名/别名再搜
+        val started = System.currentTimeMillis()
+        val site = candidate.site
+        // 主标题优先；只有主标题正常返回空/解析失败时才退到原名/别名再搜，
+        // 网络类失败（超时/TLS/403）直接判站点失败，不再把 4 个标题各拖一遍超时。
         var best: Pair<VodCmsItem, Int>? = null
+        var lastReason: String? = null
+        var lastDetail = ""
+        var attempts = 0
+
         for (query in titles) {
-            val items = VodCmsRepository.search(candidate.site, query)
-            if (items.isEmpty()) continue
-            val found = items
+            attempts++
+            val outcome = try {
+                VodCmsRepository.searchDetailed(site, query)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                val reason = classifySiteFailure(e)
+                lastReason = reason
+                lastDetail = "${e.javaClass.simpleName}: ${e.message?.take(120)}"
+                break
+            }
+            if (outcome.items.isEmpty()) {
+                lastReason = outcome.reason ?: "NO_MATCH"
+                lastDetail = outcome.detail
+                if (!isTitleRetryable(lastReason)) break
+                continue
+            }
+            val found = outcome.items
                 .map { item -> item to score(query, year, item) }
                 .filter { it.second >= MIN_SCORE }
                 .maxByOrNull { it.second }
@@ -560,15 +827,29 @@ object VodPlaybackResolver {
             if (updated != null && updated.second >= 100) break
         }
 
-        val bestPair = best ?: return null
+        val bestPair = best
+        if (bestPair == null) {
+            log.w(
+                "站点未命中 ${site.name} reason=${lastReason ?: "NO_MATCH"} " +
+                    "attempts=$attempts ms=${System.currentTimeMillis() - started} " +
+                    "detail=${lastDetail.replace('\n', ' ').take(120)}"
+            )
+            return null
+        }
         val bestScore = bestPair.second
         var item = bestPair.first
         if (!item.playable && item.vodId.isNotBlank()) {
-            item = VodCmsRepository.detail(candidate.site, item.vodId) ?: item
+            item = VodCmsRepository.detail(site, item.vodId) ?: item
         }
 
         val lines = item.lines.filter { it.episodes.isNotEmpty() }
-        if (lines.isEmpty()) return null
+        if (lines.isEmpty()) {
+            log.w(
+                "站点未命中 ${site.name} reason=NO_PLAYABLE score=$bestScore " +
+                    "attempts=$attempts ms=${System.currentTimeMillis() - started} name=${item.name}"
+            )
+            return null
+        }
 
         // 直链比例：全是 m3u8/mp4 的源优先，分享页线路（需要网页解析）排后面
         val episodes = lines.flatMap { it.episodes }
@@ -577,13 +858,18 @@ object VodPlaybackResolver {
         }
         val directRatio = if (episodes.isEmpty()) 0 else directCount * 100 / episodes.size
 
+        log.i(
+            "站点命中 ${site.name} score=$bestScore lines=${lines.size} direct=$directRatio% " +
+                "attempts=$attempts ms=${System.currentTimeMillis() - started} vodId=${item.vodId}"
+        )
         return Scored(
             score = bestScore,
             directRatio = directRatio,
-            sourceRank = candidate.sourceRank,
+            // girigiri 在分数打平时优先入选：开了代理还把它挤掉的话，详情页就看不到它的线路
+            sourceRank = if (site.apiKind == "girigiri") -1 else candidate.sourceRank,
             result = VodPlayResult(
                 sourceName = candidate.sourceName,
-                siteName = candidate.site.name,
+                siteName = site.name,
                 vodId = item.vodId,
                 name = item.name,
                 lines = lines,

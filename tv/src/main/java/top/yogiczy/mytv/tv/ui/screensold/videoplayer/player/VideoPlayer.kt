@@ -241,11 +241,14 @@ abstract class VideoPlayer(
             override fun equals(other: Any?): Boolean {
                 if (other !is Video) return false
 
-                return width == other.width && height == other.height && frameRate == other.frameRate && bitrate == other.bitrate && mimeType == other.mimeType
+                return index == other.index && isSelected == other.isSelected &&
+                    width == other.width && height == other.height && frameRate == other.frameRate && bitrate == other.bitrate && mimeType == other.mimeType
             }
 
             override fun hashCode(): Int {
-                var result = width ?: 0
+                var result = index ?: 0
+                result = 31 * result + (isSelected?.hashCode() ?: 0)
+                result = 31 * result + (width ?: 0)
                 result = 31 * result + (height ?: 0)
                 result = 31 * result + (frameRate?.hashCode() ?: 0)
                 result = 31 * result + (bitrate ?: 0)
@@ -276,11 +279,14 @@ abstract class VideoPlayer(
             override fun equals(other: Any?): Boolean {
                 if (other !is Audio) return false
 
-                return channels == other.channels && sampleRate == other.sampleRate && bitrate == other.bitrate && mimeType == other.mimeType && language == other.language
+                return index == other.index && isSelected == other.isSelected &&
+                    channels == other.channels && sampleRate == other.sampleRate && bitrate == other.bitrate && mimeType == other.mimeType && language == other.language
             }
 
             override fun hashCode(): Int {
-                var result = channels ?: 0
+                var result = index ?: 0
+                result = 31 * result + (isSelected?.hashCode() ?: 0)
+                result = 31 * result + (channels ?: 0)
                 result = 31 * result + (sampleRate ?: 0)
                 result = 31 * result + (bitrate ?: 0)
                 result = 31 * result + (mimeType?.hashCode() ?: 0)
@@ -307,11 +313,14 @@ abstract class VideoPlayer(
             override fun equals(other: Any?): Boolean {
                 if (other !is Subtitle) return false
 
-                return bitrate == other.bitrate && mimeType == other.mimeType && language == other.language
+                return index == other.index && isSelected == other.isSelected &&
+                    bitrate == other.bitrate && mimeType == other.mimeType && language == other.language
             }
 
             override fun hashCode(): Int {
-                var result = (bitrate ?: 0)
+                var result = (index ?: 0)
+                result = 31 * result + (isSelected?.hashCode() ?: 0)
+                result = 31 * result + (bitrate ?: 0)
                 result = 31 * result + (mimeType?.hashCode() ?: 0)
                 result = 31 * result + (language?.hashCode() ?: 0)
                 return result

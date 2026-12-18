@@ -100,8 +100,7 @@ window.MYTV_TOKEN = "__MYTV_TOKEN__";
 <div class="card">
   <label for="vodproxy">点播出站代理</label>
   <input id="vodproxy" placeholder="留空 = 直连；例：http://192.168.1.2:7890 或 socks5h://host:1080"/>
-  <small>只给点播采集源（girigiri 等需要绕境的站）用，不影响直播。支持 http://host:port、
-  socks5h://user:pass@host:1080。保存后回点播源页把「girigiri爱动漫」重新打开即可。</small>
+  <small>只给 girigiri 爱动漫这一个需要绕境的采集源用，其余 22 个内置采集源始终直连、不受这个代理影响，也不影响直播。推荐 http://host:port（socks5 可能握手超时）。保存后回点播源页确认「girigiri爱动漫」已开启；若 girigiri 搜索/详情异常，清空这里保存即恢复直连。</small>
 </div>
 
 <div class="card">

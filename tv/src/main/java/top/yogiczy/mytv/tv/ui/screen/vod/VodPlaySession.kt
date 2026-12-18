@@ -28,6 +28,24 @@ data class VodNextEpisode(
     val alternates: List<VodAlternate> = emptyList(),
 )
 
+/** 片源面板里的一个站点项：同站点多条线路归并成一条，[label] 形如「光速资源 · gsm3u8 / gsyun」 */
+data class VodSourceOption(
+    val sourceName: String,
+    val siteName: String,
+    /** 在 requests 列表中的线路下标；第一条为该站点默认选中的线路 */
+    val indices: List<Int>,
+    val lineNames: List<String>,
+) {
+    val label: String
+        get() = buildString {
+            append(sourceName.ifBlank { siteName.ifBlank { "默认片源" } })
+            if (lineNames.isNotEmpty()) {
+                append(" · ")
+                append(lineNames.joinToString(" / "))
+            }
+        }
+}
+
 data class VodPlayRequest(
     val historyKey: String,
     val vodId: String,
@@ -88,7 +106,8 @@ object VodPlaySession {
         currentUrl: String,
         episodeIndex: Int,
         episodeName: String,
-    ): List<VodAlternate> {        val out = mutableListOf<VodAlternate>()
+    ): List<VodAlternate> {
+        val out = mutableListOf<VodAlternate>()
 
         fun add(lineName: String, sourceName: String, siteName: String, episode: VodEpisode) {
             if (episode.url == currentUrl) return
@@ -115,20 +134,63 @@ object VodPlaySession {
             }
         }
 
-        // 再试其它采集站的第一条线路
+        // 再试其它采集站的全部线路：同站点多条线路由片源面板归并成一项（如 光速资源 · gsm3u8 / gsyun），
+        // 自动换源时也能在同一站点内先换线，再换到下一个站点。
         results.forEachIndexed { index, result ->
             if (index == selectedIndex) return@forEachIndexed
-            val line = result.lines.firstOrNull { it.episodes.isNotEmpty() } ?: return@forEachIndexed
-            val episode = line.episodes.firstOrNull { it.index == episodeIndex }
-                ?: line.episodes.getOrNull(episodeIndex)
-                ?: line.episodes.firstOrNull()
-            if (episode != null) {
-                add(line.name, result.sourceName, result.siteName, episode)
+            result.lines.forEach { line ->
+                if (line.episodes.isEmpty()) return@forEach
+                val episode = line.episodes.firstOrNull { it.index == episodeIndex }
+                    ?: line.episodes.getOrNull(episodeIndex)
+                    ?: line.episodes.firstOrNull()
+                if (episode != null) {
+                    add(line.name, result.sourceName, result.siteName, episode)
+                }
             }
         }
 
-        return out.take(10)
+        return out.take(24)
     }
+
+    /**
+     * 片源面板按站点归并：同一个 sourceName 的多条线路（如 gsm3u8 / gsyun）只算一个可选项，
+     * 显示成「光速资源 · gsm3u8 / gsyun」，避免同名项重复出现、项数与站点数对不上。
+     *
+     * [indices] 指向 requests 里属于该站点的线路下标（按首次出现顺序），换源时优先选当前线路，
+     * 否则选该站点第一条线路。保持 sites 的首次出现顺序。
+     */
+    fun sourceOptions(requests: List<VodPlayRequest>): List<VodSourceOption> {
+        val grouped = LinkedHashMap<String, MutableList<Int>>()
+        requests.forEachIndexed { index, req ->
+            val key = req.sourceName.ifBlank { req.siteName }.ifBlank { "默认片源" }
+            grouped.getOrPut(key) { mutableListOf() }.add(index)
+        }
+        return grouped.map { (key, indices) ->
+            val first = requests[indices.first()]
+            VodSourceOption(
+                sourceName = first.sourceName.ifBlank { key },
+                siteName = first.siteName,
+                indices = indices,
+                lineNames = indices.map { requests[it].lineName }
+                    .filter { it.isNotBlank() }
+                    .distinct(),
+            )
+        }
+    }
+
+    /** 选中某个站点选项后应切到哪条线路：当前线路属于该站点就保留，否则选第一条 */
+    fun primaryIndexFor(option: VodSourceOption, currentIndex: Int): Int =
+        if (currentIndex in option.indices) currentIndex else option.indices.first()
+
+    /**
+     * 换源/自动换源后的续播目标：不能因播放器被重置到 0 就把进度清零。
+     * 取当前进度、原请求续播点与已记录的切换目标的最大值。
+     */
+    fun resumeTargetFor(
+        currentPositionMs: Long,
+        requestStartMs: Long,
+        switchSeekMs: Long,
+    ): Long = maxOf(currentPositionMs, requestStartMs, switchSeekMs).coerceAtLeast(0L)
 
     /** 从历史记录直接续播（不再重新匹配，URL 失效时由播放页提示返回） */
     fun fromHistory(history: top.yogiczy.mytv.core.data.entities.vod.VodPlayHistory) =

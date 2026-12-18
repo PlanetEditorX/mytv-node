@@ -45,7 +45,9 @@ fun SettingsBuiltinVodSourceScreen(
         statuses = emptyMap()
         val results = withContext(Dispatchers.IO) {
             runCatching {
-                VodPlaybackResolver.probeCmsList(BUILTIN_VOD_CMS_SOURCES.map { it.directApi })
+                VodPlaybackResolver.probeCmsSources(
+                    BUILTIN_VOD_CMS_SOURCES.map { it.directApi to it.apiKind },
+                )
             }.getOrDefault(emptyList())
         }
         statuses = BUILTIN_VOD_CMS_SOURCES.mapIndexed { index, source ->

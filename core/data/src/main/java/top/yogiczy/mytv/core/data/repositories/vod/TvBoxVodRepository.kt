@@ -143,8 +143,14 @@ object TvBoxVodRepository {
                 cacheFile.parentFile?.mkdirs()
                 cacheFile.writeText(raw)
             }
+            return raw
         }
-        return raw.orEmpty()
+        // 远程配置拉取失败/超时：退回旧缓存而不是空列表，避免详情页搜索前白等后啥源都没有
+        return if (cacheFile.exists()) {
+            runCatching { cacheFile.readText() }.getOrDefault("")
+        } else {
+            ""
+        }
     }
 
     private suspend fun fetch(url: String, ua: String?): String? {

@@ -82,6 +82,41 @@ val BUILTIN_VOD_CMS_SOURCES: List<VodSource> = listOf(
     ),
 )
 
+/**
+ * 单个标题可交给采集站搜索的几种写法。
+ *
+ * 采集站的 `wd=` 是整串模糊匹配：标题带空格时大多数站直接搜不到
+ * （例：`葬送的芙莉莲 第二季` 在 360/非凡/百度/光速 都是 0 条，去掉空格才命中）。
+ * 所以除原标题外，中文标题再补「去掉空白」与「去掉季数后缀（用主标题兜底）」两个变体；
+ * 英文标题去空格会粘成一串没意义，只做季数后缀裁剪。纯字符串逻辑，便于单测。
+ */
+fun vodSearchTitleVariants(raw: String): List<String> {
+    val title = raw.trim()
+    if (title.isEmpty()) return emptyList()
+    val out = linkedSetOf(title)
+    val hasCjk = title.any { it.code in 0x3040..0x9FFF }
+    if (hasCjk) {
+        val compact = title.replace(WHITESPACE_REGEX, "")
+        if (compact.isNotEmpty()) out += compact
+    }
+    val base = SEASON_SUFFIX_REGEX.replace(title, "").trim()
+    if (base.isNotEmpty() && base != title) {
+        out += base
+        if (hasCjk) {
+            val baseCompact = base.replace(WHITESPACE_REGEX, "")
+            if (baseCompact.isNotEmpty()) out += baseCompact
+        }
+    }
+    return out.toList()
+}
+
+private val WHITESPACE_REGEX = Regex("[\\s\\u3000]+")
+
+/** 标题末尾的季数标记：`第2季` / `第二季` / `第2期` / `Season 2` */
+private val SEASON_SUFFIX_REGEX = Regex(
+    "(?i)\\s*(?:第\\s*[0-9一二三四五六七八九十]+\\s*[季期]|season\\s*\\d+)$"
+)
+
 /** 一条播放线路（对应 CMS 的 vod_play_from 一项） */
 data class VodPlayLine(
     val name: String = "",
