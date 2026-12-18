@@ -22,6 +22,7 @@ import androidx.tv.material3.Icon
 import androidx.tv.material3.ListItem
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import top.yogiczy.mytv.core.data.entities.vod.BUILTIN_VOD_CMS_SOURCES
 import top.yogiczy.mytv.core.data.entities.vod.VodSource
 import top.yogiczy.mytv.core.data.entities.vod.VodSourceList
 import top.yogiczy.mytv.tv.ui.rememberChildPadding
@@ -41,6 +42,7 @@ fun SettingsVodSourceScreen(
     listProvider: () -> VodSourceList = { VodSourceList() },
     onSetCurrent: (VodSource) -> Unit = {},
     onDelete: (VodSource) -> Unit = {},
+    toBuiltinSourcesScreen: () -> Unit = {},
     onBackPressed: () -> Unit = {},
 ) {
     var refreshTick by mutableIntStateOf(0)
@@ -66,6 +68,23 @@ fun SettingsVodSourceScreen(
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                )
+            }
+
+            item {
+                ListItem(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .handleKeyEvents(onSelect = toBuiltinSourcesScreen),
+                    headlineContent = { Text("内置采集源") },
+                    supportingContent = {
+                        Text(
+                            "${BUILTIN_VOD_CMS_SOURCES.size} 个苹果 CMS 采集站，可开关并按需检测可用性",
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                        )
+                    },
+                    selected = false,
+                    onClick = toBuiltinSourcesScreen,
                 )
             }
 

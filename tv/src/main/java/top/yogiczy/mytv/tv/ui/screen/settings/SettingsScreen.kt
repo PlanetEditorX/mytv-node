@@ -48,6 +48,7 @@ import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsIptvHybridMo
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsIptvSourceCacheTimeScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsIptvSourceScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsAiBridgeScreen
+import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsBuiltinVodSourceScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsNodeServiceScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsSubscriptionCompatScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsUiDensityScaleRatioScreen
@@ -196,6 +197,15 @@ fun SettingsScreen(
                                     settingsViewModel.vodSourceList.firstOrNull() ?: VodSource()
                             }
                         },
+                        toBuiltinSourcesScreen = {
+                            navController.navigateSingleTop(SettingsSubCategories.VOD_BUILTIN.name)
+                        },
+                        onBackPressed = { navController.navigateUp() },
+                    )
+                }
+
+                composable(SettingsSubCategories.VOD_BUILTIN.name) {
+                    SettingsBuiltinVodSourceScreen(
                         onBackPressed = { navController.navigateUp() },
                     )
                 }

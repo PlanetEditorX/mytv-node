@@ -210,6 +210,9 @@ object Configs {
         /** 点播观看历史 / 续播记录 */
         VOD_PLAY_HISTORY,
 
+        /** 被关闭的内置采集源（按名称） */
+        VOD_BUILTIN_DISABLED,
+
         /** ==================== 节目单 ==================== */
         /** 启用节目单 */
         EPG_ENABLE,
@@ -550,6 +553,11 @@ object Configs {
             )
         )
         set(value) = SP.putString(KEY.VOD_PLAY_HISTORY.name, Globals.json.encodeToString(value))
+
+    /** 被关闭的内置采集源（按名称），默认全部启用 */
+    var vodBuiltinDisabled: Set<String>
+        get() = SP.getStringSet(KEY.VOD_BUILTIN_DISABLED.name, emptySet())
+        set(value) = SP.putStringSet(KEY.VOD_BUILTIN_DISABLED.name, value)
 
     /** 记录/更新一条续播记录，超出上限时丢掉最旧的 */
     fun recordVodHistory(entry: VodPlayHistory) {

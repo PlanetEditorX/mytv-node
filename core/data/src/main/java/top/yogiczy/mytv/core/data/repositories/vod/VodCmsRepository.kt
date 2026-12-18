@@ -320,6 +320,44 @@ object VodPlaybackResolver {
         val result: VodPlayResult,
     )
 
+    private val cmsProbeCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Boolean, Long>>()
+
+    /** 检测一个 CMS 采集接口是否可用（取第一页，5 分钟缓存） */
+    suspend fun probeCms(api: String): Boolean = withContext(Dispatchers.IO) {
+        if (api.isBlank()) return@withContext false
+        cmsProbeCache[api]?.let { (ok, at) ->
+            if (System.currentTimeMillis() - at < PROBE_TTL_MS) return@withContext ok
+        }
+        val url = VodCmsRepository.buildUrl(api, "ac=detail&pg=1")
+        val ok = runCatching {
+            val connection = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
+                connectTimeout = 4_000
+                readTimeout = 4_000
+                instanceFollowRedirects = true
+                requestMethod = "GET"
+                setRequestProperty("User-Agent", PROBE_UA)
+            }
+            try {
+                val code = connection.responseCode
+                if (code !in 200..399) {
+                    false
+                } else {
+                    val buffer = ByteArray(8192)
+                    val read = connection.inputStream.use { it.read(buffer) }
+                    read > 0 && String(buffer, 0, read, Charsets.UTF_8).contains("vod_")
+                }
+            } finally {
+                connection.disconnect()
+            }
+        }.getOrDefault(false)
+        cmsProbeCache[api] = ok to System.currentTimeMillis()
+        ok
+    }
+
+    suspend fun probeCmsList(apis: List<String>): List<Boolean> = coroutineScope {
+        apis.map { api -> async { probeCms(api) } }.awaitAll()
+    }
+
     private val probeCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Boolean, Long>>()
     private const val PROBE_TTL_MS = 5 * 60 * 1000L
     private const val PROBE_TIMEOUT_MS = 3_500

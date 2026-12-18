@@ -103,7 +103,10 @@ fun VodDetailScreen(
         } else {
             listOfNotNull(Configs.vodSourceCurrent.takeIf { it.url.isNotBlank() })
         }
-        val sources = (BUILTIN_VOD_CMS_SOURCES + userSources).distinctBy { it.key }
+        val builtinSources = BUILTIN_VOD_CMS_SOURCES.filter {
+            it.name !in Configs.vodBuiltinDisabled
+        }
+        val sources = (builtinSources + userSources).distinctBy { it.key }
 
         if (sources.isEmpty()) {
             sourceState = VodSourceState.NoSource
