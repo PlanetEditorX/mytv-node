@@ -40,7 +40,8 @@ object BangumiTitleIndex {
                     if (score <= 0 || entry.compact == compact) null else score to entry.title
                 }
                 .sortedByDescending { it.first }
-                .map { it.second }
+                .map { it.second.trimEnd { ch -> ch in "!！?？.。 " } }
+                .filter { it.isNotBlank() }
                 .distinct()
                 .take(limit)
                 .toList()

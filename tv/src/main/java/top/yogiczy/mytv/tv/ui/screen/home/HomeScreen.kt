@@ -295,8 +295,9 @@ private fun HomeCarousel(
         index = 0
     }
 
-    LaunchedEffect(items.size) {
-        if (items.size <= 1) return@LaunchedEffect
+    LaunchedEffect(items.size, carouselFocused) {
+        // 焦点在轮播上时暂停自动轮播，否则用户刚看中的卡片可能在下键/确定前被换掉。
+        if (items.size <= 1 || carouselFocused) return@LaunchedEffect
         while (true) {
             delay(7_000L)
             index = (index + 1) % items.size

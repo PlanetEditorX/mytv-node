@@ -528,7 +528,7 @@ object VodPlaybackResolver {
     private const val SEARCH_CONCURRENCY = 12
     private const val MAX_RESULTS = 5
     private const val MIN_SCORE = 55
-    private const val MAX_TITLES = 6
+    private const val MAX_TITLES = 8
     private const val CACHE_TTL_MS = 10 * 60 * 1000L
 
     private data class CachedResults(val results: List<VodPlayResult>, val at: Long)

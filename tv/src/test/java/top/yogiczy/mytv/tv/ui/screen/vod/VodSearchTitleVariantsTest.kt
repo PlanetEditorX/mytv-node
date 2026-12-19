@@ -54,6 +54,12 @@ class VodSearchTitleVariantsTest {
     }
 
     @Test
+    fun trailingPunctuation_getsTrimmedVariant() {
+        assertTrue(vodSearchTitleVariants("超时空辉夜姬!").contains("超时空辉夜姬"))
+        assertTrue(vodSearchTitleVariants("超时空辉夜姬！").contains("超时空辉夜姬"))
+    }
+
+    @Test
     fun blankTitle_returnsEmpty() {
         assertTrue(vodSearchTitleVariants("   ").isEmpty())
     }

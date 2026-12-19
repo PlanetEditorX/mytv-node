@@ -99,8 +99,18 @@ fun vodSearchTitleVariants(raw: String): List<String> {
         val compact = title.replace(WHITESPACE_REGEX, "")
         if (compact.isNotEmpty()) out += compact
     }
-    val base = SEASON_SUFFIX_REGEX.replace(title, "").trim()
-    if (base.isNotEmpty() && base != title) {
+    // 采集站对半角/全角标点敏感：「超时空辉夜姬!」搜不到，「超时空辉夜姬」能命中。
+    // 去掉末尾标点后再补一组变体，避免别名索引里的 `!`/`！` 把整次搜索拖死。
+    val punctuationTrimmed = title.trimEnd { it in "!！?？.。 " }
+    if (punctuationTrimmed.isNotEmpty() && punctuationTrimmed != title) {
+        out += punctuationTrimmed
+        if (hasCjk) {
+            val trimmedCompact = punctuationTrimmed.replace(WHITESPACE_REGEX, "")
+            if (trimmedCompact.isNotEmpty()) out += trimmedCompact
+        }
+    }
+    val base = SEASON_SUFFIX_REGEX.replace(punctuationTrimmed, "").trim()
+    if (base.isNotEmpty() && base != punctuationTrimmed) {
         out += base
         if (hasCjk) {
             val baseCompact = base.replace(WHITESPACE_REGEX, "")
@@ -109,7 +119,7 @@ fun vodSearchTitleVariants(raw: String): List<String> {
     }
     // 采集站标题常比 Bangumi 多前缀（超辉夜姬 → 超时空辉夜姬）：
     // 短标题去掉开头 1~2 个字再搜，给核心词命中的机会。
-    val shortTitle = title.trimEnd { it in "!！?？.。 " }
+    val shortTitle = punctuationTrimmed
     if (hasCjk && shortTitle.length <= 5) {
         for (drop in 1..2) {
             val suffix = shortTitle.drop(drop)
