@@ -78,6 +78,7 @@ object GirigiriTransport : Loggable("GirigiriTransport") {
                 .retryOnConnectionFailure(false)
             val proxy = proxyFor(proxyUrl)
             if (proxy == null) {
+                builder.proxySelector(AppProxy.selector)
                 sslFactoryLazy.getOrNull()?.let {
                     builder.sslSocketFactory(it, platformTrust)
                 }

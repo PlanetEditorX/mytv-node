@@ -11,8 +11,8 @@ import java.net.URLDecoder
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * 应用级出站代理。安装一次默认 [ProxySelector]，
- * OkHttp / HttpURLConnection 新建连接时会自动使用。
+ * API 出站代理。只挂到接口请求的 OkHttpClient 上，
+ * 不修改系统默认 ProxySelector，避免播放器分片也走代理。
  */
 object AppProxy {
     private data class Parsed(val proxy: Proxy, val user: String, val pass: String)
@@ -26,8 +26,22 @@ object AppProxy {
     @Volatile
     private var rules: List<Pair<Regex, String>> = emptyList()
 
-    @Volatile
-    private var installed = false
+    val selector: ProxySelector = object : ProxySelector() {
+        override fun select(uri: URI?): List<Proxy> {
+            val hit = uri?.let { runCatching { selectFor(it) }.getOrNull() }
+            return listOf(hit?.proxy ?: Proxy.NO_PROXY)
+        }
+
+        override fun connectFailed(uri: URI?, sa: SocketAddress?, ioe: java.io.IOException?) = Unit
+    }
+
+    val authenticator: Authenticator = object : Authenticator() {
+        override fun getPasswordAuthentication(): PasswordAuthentication? {
+            if (requestorType != RequestorType.PROXY) return null
+            val pair = auth["$requestingHost:$requestingPort"] ?: return null
+            return PasswordAuthentication(pair.first, pair.second.toCharArray())
+        }
+    }
 
     fun configure(globalProxyUrl: String, rulesText: String) {
         globalUrl = normalize(globalProxyUrl)
@@ -43,7 +57,6 @@ object AppProxy {
                 regex to proxy
             }
             .toList()
-        install()
     }
 
     private fun normalize(value: String): String {
@@ -79,27 +92,4 @@ object AppProxy {
         return parse(globalUrl)
     }
 
-    private fun install() {
-        if (installed) return
-        installed = true
-        ProxySelector.setDefault(
-            object : ProxySelector() {
-                override fun select(uri: URI?): List<Proxy> {
-                    val hit = uri?.let { runCatching { selectFor(it) }.getOrNull() }
-                    return listOf(hit?.proxy ?: Proxy.NO_PROXY)
-                }
-
-                override fun connectFailed(uri: URI?, sa: SocketAddress?, ioe: java.io.IOException?) = Unit
-            },
-        )
-        Authenticator.setDefault(
-            object : Authenticator() {
-                override fun getPasswordAuthentication(): PasswordAuthentication? {
-                    if (requestorType != RequestorType.PROXY) return null
-                    val pair = auth["$requestingHost:$requestingPort"] ?: return null
-                    return PasswordAuthentication(pair.first, pair.second.toCharArray())
-                }
-            },
-        )
-    }
 }

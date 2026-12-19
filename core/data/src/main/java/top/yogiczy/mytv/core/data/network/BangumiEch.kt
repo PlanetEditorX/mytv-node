@@ -75,6 +75,7 @@ object BangumiEch : Loggable("BangumiEch") {
     /** 拉 DoH 用普通客户端（DoH 域名在国内可达，不走 ECH）。 */
     private val dohClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
+            .proxySelector(AppProxy.selector)
             .connectTimeout(5, TimeUnit.SECONDS)
             .readTimeout(6, TimeUnit.SECONDS)
             .callTimeout(8, TimeUnit.SECONDS)
@@ -93,6 +94,7 @@ object BangumiEch : Loggable("BangumiEch") {
                 .apply { init(null, arrayOf<EchRequiredTrustManager>(EchRequiredTrustManager(platformTrust)), null) }
                 .socketFactory
             OkHttpClient.Builder()
+                .proxySelector(AppProxy.selector)
                 .connectionPool(ConnectionPool(8, 5, TimeUnit.MINUTES))
                 .dns(EchDns())
                 .sslSocketFactory(EchSocketFactory(conscryptFactory), platformTrust)
@@ -334,6 +336,7 @@ object BangumiDirect : Loggable("BangumiDirect") {
 
     private val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
+            .proxySelector(AppProxy.selector)
             .dns(object : Dns {
                 override fun lookup(hostname: String): List<InetAddress> =
                     if (hostname.endsWith("bgm.tv", ignoreCase = true)) {
