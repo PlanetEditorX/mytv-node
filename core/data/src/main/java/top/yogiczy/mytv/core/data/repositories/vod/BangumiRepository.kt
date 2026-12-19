@@ -9,6 +9,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
@@ -42,6 +43,10 @@ object BangumiRepository : Loggable("BangumiRepository") {
 
     private const val BASE = "https://api.bgm.tv"
     private const val UA = "mytv-node/1.0 (https://github.com/PlanetEditorX/mytv-node)"
+    private val MIRROR_BASES = listOf(
+        "https://cdn.jsdelivr.net/gh/PlanetEditorX/mytv-bangumi-cache@main/data/",
+        "https://raw.githubusercontent.com/PlanetEditorX/mytv-bangumi-cache/main/data/",
+    )
     private const val DAY_MS = 24L * 60 * 60 * 1000
     private const val SCHEDULE_TTL_MS = 6L * 60 * 60 * 1000
     private const val RULES_TTL_MS = 24L * 60 * 60 * 1000
@@ -55,6 +60,21 @@ object BangumiRepository : Loggable("BangumiRepository") {
     private val json = Json {
         ignoreUnknownKeys = true
         isLenient = true
+    }
+
+    /** 读取每日镜像（jsDelivr / raw）；失败返回 null，由调用方回退 ECH。 */
+    private suspend fun getMirror(path: String): JsonElement? {
+        for (base in MIRROR_BASES) {
+            val url = base + path
+            val body = runCatching {
+                url.request(builder = { it.header("User-Agent", UA) }) { response, _ ->
+                    response.body?.string()
+                }
+            }.onFailure { log.w("Bangumi 镜像失败：$url（${it.message}）") }.getOrNull()
+            if (body.isNullOrBlank()) continue
+            runCatching { json.parseToJsonElement(body) }.getOrNull()?.let { return it }
+        }
+        return null
     }
 
     private suspend fun get(url: String): JsonElement {
@@ -108,9 +128,11 @@ object BangumiRepository : Loggable("BangumiRepository") {
      * 每条 [VodItem.weekday] 为 1..7，[VodItem.subtitle] 带星期与原名。
      */
     suspend fun calendar(): List<VodItem> {
-        val root = runCatching { get("$BASE/calendar") }
-            .onFailure { log.e("拉取 Bangumi 新番时间表失败", it) }
-            .getOrNull() as? JsonArray ?: return emptyList()
+        val root = runCatching { getMirror("calendar.json") }.getOrNull() as? JsonArray
+            ?: runCatching { get("$BASE/calendar") }
+                .onFailure { log.e("拉取 Bangumi 新番时间表失败", it) }
+                .getOrNull() as? JsonArray
+            ?: return emptyList()
 
         return root.flatMap { day ->
             val obj = day as? JsonObject ?: return@flatMap emptyList()
@@ -179,6 +201,13 @@ object BangumiRepository : Loggable("BangumiRepository") {
         val now = System.currentTimeMillis()
         if (rulesCache.isNotEmpty() && now - rulesCacheAt < RULES_TTL_MS) return rulesCache
 
+        val mirrored = runCatching { loadMirrorRules() }.getOrDefault(emptyMap())
+        if (mirrored.isNotEmpty()) {
+            rulesCache = mirrored
+            rulesCacheAt = now
+            return mirrored
+        }
+
         val calendar = Calendar.getInstance()
         val out = LinkedHashMap<Int, BroadcastRule>()
         repeat(6) {
@@ -192,6 +221,19 @@ object BangumiRepository : Loggable("BangumiRepository") {
             rulesCacheAt = now
         }
         return if (out.isNotEmpty()) out else rulesCache
+    }
+
+    private suspend fun loadMirrorRules(): Map<Int, BroadcastRule> {
+        val obj = getMirror("broadcast-rules.json") as? JsonObject ?: return emptyMap()
+        val out = LinkedHashMap<Int, BroadcastRule>()
+        obj.forEach { (key, value) ->
+            val id = key.toIntOrNull() ?: return@forEach
+            val entry = value as? JsonObject ?: return@forEach
+            val start = (entry["startMillis"] as? JsonPrimitive)?.longOrNull ?: return@forEach
+            val days = (entry["days"] as? JsonPrimitive)?.intOrNull ?: return@forEach
+            if (days in 1..60) out[id] = BroadcastRule(start, days)
+        }
+        return out
     }
 
     private suspend fun fetchBangumiDataMonth(year: Int, month: Int): Map<Int, BroadcastRule>? {
