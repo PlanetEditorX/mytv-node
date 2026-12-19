@@ -53,6 +53,8 @@ import java.util.Locale
 import kotlinx.coroutines.delay
 import top.yogiczy.mytv.core.data.entities.channel.ChannelLine
 import top.yogiczy.mytv.core.data.entities.vod.VodPlayHistory
+import top.yogiczy.mytv.core.data.entities.vod.VodSkipMarkers
+import top.yogiczy.mytv.core.data.entities.vod.VodSkipRules
 import top.yogiczy.mytv.tv.ui.material.CircularProgressIndicator
 import top.yogiczy.mytv.tv.ui.material.ProgressBar
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.VideoPlayerDisplayMode
@@ -153,6 +155,14 @@ fun VodPlayerScreen(
     // 片尾自动下一集倒计时（秒）；null = 未触发，可按返回取消
     var endCountdown by remember { mutableStateOf<Int?>(null) }
     var autoNextCancelled by remember { mutableStateOf(false) }
+    // 片头/片尾标记：按剧集 key 保存；跳过动作每集每线路只做一次
+    var skipMarkers by remember { mutableStateOf<VodSkipMarkers?>(null) }
+    var introSkippedUrl by remember { mutableStateOf<String?>(null) }
+    var outroSkippedUrl by remember { mutableStateOf<String?>(null) }
+    var markerPickerOpen by remember { mutableStateOf(false) }
+    var markerPickerFocus by remember { mutableIntStateOf(0) }
+    var markerNotice by remember { mutableStateOf<String?>(null) }
+    var markerNoticeToken by remember { mutableIntStateOf(0) }
     var seekStepIndex by remember { mutableIntStateOf(SEEK_STEPS_MS.indexOf(SEEK_STEP_MS).coerceAtLeast(0)) }
     val seekStepMs = SEEK_STEPS_MS.getOrNull(seekStepIndex) ?: SEEK_STEP_MS
 
@@ -227,6 +237,22 @@ fun VodPlayerScreen(
         trackNotice = text
         trackNoticeToken += 1
         showControls()
+    }
+
+    fun notifyMarker(text: String) {
+        markerNotice = text
+        markerNoticeToken += 1
+        showControls()
+    }
+
+    /** 保存当前剧集的片头/片尾标记；空标记会从列表里移除 */
+    fun persistMarkers(next: VodSkipMarkers) {
+        val key = requests.getOrNull(requestIndex)?.historyKey ?: return
+        val stored = next.copy(key = key, updatedAt = System.currentTimeMillis())
+        Configs.recordVodSkipMarkers(stored)
+        skipMarkers = Configs.vodSkipMarkersFor(key)
+        introSkippedUrl = null
+        outroSkippedUrl = null
     }
 
     /**
@@ -311,6 +337,11 @@ fun VodPlayerScreen(
     }
 
     BackHandler {
+        if (markerPickerOpen) {
+            markerPickerOpen = false
+            showControls()
+            return@BackHandler
+        }
         if (trackPickerKind != 0) {
             trackPickerKind = 0
             showControls()
@@ -421,6 +452,35 @@ fun VodPlayerScreen(
         resumedIndex = requestIndex
     }
 
+    // 剧集切换后重新读取该剧的片头/片尾标记
+    LaunchedEffect(active?.historyKey) {
+        val key = active?.historyKey ?: return@LaunchedEffect
+        skipMarkers = Configs.vodSkipMarkersFor(key)
+        introSkippedUrl = null
+        outroSkippedUrl = null
+        markerPickerOpen = false
+        markerPickerFocus = 0
+    }
+
+    // 自动跳过片头：只在该集第一次进入片头区间时跳一次，用户手动拖回去不再强制
+    LaunchedEffect(
+        playerState.currentPosition,
+        playerState.duration,
+        requestIndex,
+        skipMarkers,
+    ) {
+        val req = active ?: return@LaunchedEffect
+        if (!Configs.vodAutoSkipMarkers) return@LaunchedEffect
+        if (playerState.duration <= 0L) return@LaunchedEffect
+        if (introSkippedUrl == req.url) return@LaunchedEffect
+        val markers = skipMarkers ?: return@LaunchedEffect
+        val position = playerState.currentPosition
+        val target = VodSkipRules.introTarget(position, markers) ?: return@LaunchedEffect
+        introSkippedUrl = req.url
+        playerState.seekTo(target)
+        notifyMarker("已跳过片头 ${formatPlaybackPosition(target)}")
+    }
+
     LaunchedEffect(active?.url) {
         if (active == null) return@LaunchedEffect
         while (true) {
@@ -446,6 +506,20 @@ fun VodPlayerScreen(
             }
             val duration = playerState.duration
             if (duration <= 0L) continue
+
+            // 自动跳过片尾：到达片尾起点直接连播下一集（没有下一集就只提示一次）
+            val markers = skipMarkers
+            val currentUrl = active?.url
+            if (
+                Configs.vodAutoSkipMarkers &&
+                currentUrl != null &&
+                outroSkippedUrl != currentUrl &&
+                VodSkipRules.shouldSkipOutro(lastKnownPosition, markers)
+            ) {
+                outroSkippedUrl = currentUrl
+                if (advanceToNextEpisode()) return@LaunchedEffect
+                notifyMarker("已到片尾，当前没有下一集")
+            }
 
             // 有些源的元数据时长比实际内容长：播到实际结尾会停住不动，
             // 这时不能只等 position 到 duration，否则永远不触发下一集。
@@ -489,6 +563,12 @@ fun VodPlayerScreen(
         if (trackNotice == null) return@LaunchedEffect
         delay(2_500)
         trackNotice = null
+    }
+
+    LaunchedEffect(markerNoticeToken) {
+        if (markerNotice == null) return@LaunchedEffect
+        delay(2_500)
+        markerNotice = null
     }
 
     DisposableEffect(Unit) {
@@ -623,6 +703,46 @@ fun VodPlayerScreen(
         }
     }
 
+    /** 片头片尾标记面板的 4 个动作：片头起点/终点、片尾起点、清除 */
+    fun executeMarkerAction(index: Int) {
+        val key = requests.getOrNull(requestIndex)?.historyKey ?: return
+        val position = playerState.currentPosition
+        if (position <= 0L) {
+            notifyMarker("请先播放到要标记的位置")
+            return
+        }
+        val base = skipMarkers?.copy(key = key) ?: VodSkipMarkers(key = key)
+        when (index) {
+            0 -> {
+                if (base.introEndMs > 0L && position >= base.introEndMs) {
+                    notifyMarker("片头起点需早于终点")
+                    return
+                }
+                persistMarkers(base.copy(introStartMs = position))
+                notifyMarker("片头起点：${formatPlaybackPosition(position)}")
+            }
+            1 -> {
+                if (base.introStartMs > 0L && position <= base.introStartMs) {
+                    notifyMarker("片头终点需晚于起点")
+                    return
+                }
+                persistMarkers(base.copy(introEndMs = position))
+                notifyMarker("片头终点：${formatPlaybackPosition(position)}")
+            }
+            2 -> {
+                persistMarkers(base.copy(outroStartMs = position))
+                notifyMarker("片尾起点：${formatPlaybackPosition(position)}")
+            }
+            3 -> {
+                Configs.removeVodSkipMarkers(key)
+                skipMarkers = null
+                introSkippedUrl = null
+                outroSkippedUrl = null
+                notifyMarker("已清除片头片尾标记")
+            }
+        }
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -728,7 +848,19 @@ fun VodPlayerScreen(
                         }
 
                         3 -> {
-                            if (trackPickerKind != 0) {
+                            if (markerPickerOpen) {
+                                when (key) {
+                                    Key.DirectionUp, Key.DirectionLeft ->
+                                        markerPickerFocus = (markerPickerFocus - 1).coerceIn(0, 4)
+                                    Key.DirectionDown, Key.DirectionRight ->
+                                        markerPickerFocus = (markerPickerFocus + 1).coerceIn(0, 4)
+                                    Key.DirectionCenter, Key.Enter, Key.Spacebar ->
+                                        if (markerPickerFocus >= 4) markerPickerOpen = false
+                                        else executeMarkerAction(markerPickerFocus)
+                                    Key.Back, Key.Menu -> markerPickerOpen = false
+                                    else -> {}
+                                }
+                            } else if (trackPickerKind != 0) {
                                 val count = if (trackPickerKind == 1) {
                                     metadata.audioTracks.size
                                 } else {
@@ -752,12 +884,15 @@ fun VodPlayerScreen(
                                     Key.DirectionCenter, Key.Enter, Key.Spacebar -> {
                                         if (settingsFocus == 3) openTrackPicker(1)
                                         else if (settingsFocus == 4) openTrackPicker(2)
-                                        else adjustSetting(1)
+                                        else if (settingsFocus == 6) {
+                                            markerPickerFocus = 0
+                                            markerPickerOpen = true
+                                        } else adjustSetting(1)
                                     }
                                     Key.DirectionLeft -> adjustSetting(-1)
                                     Key.DirectionRight -> adjustSetting(1)
-                                    Key.DirectionUp -> settingsFocus = (settingsFocus - 1 + 6) % 6
-                                    Key.DirectionDown -> settingsFocus = (settingsFocus + 1) % 6
+                                    Key.DirectionUp -> settingsFocus = (settingsFocus - 1 + 7) % 7
+                                    Key.DirectionDown -> settingsFocus = (settingsFocus + 1) % 7
                                     Key.Menu, Key.Back -> dockInPanel = false
                                     else -> {}
                                 }
@@ -1400,7 +1535,71 @@ fun VodPlayerScreen(
                     modifier = Modifier.width(820.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    if (trackPickerKind != 0) {
+                    if (markerPickerOpen) {
+                        Text(
+                            "片头片尾",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = Color(0xFF7FD1FF),
+                        )
+                        val markers = skipMarkers
+                        Text(
+                            text = buildString {
+                                append("片头 ")
+                                if (markers?.hasIntro == true) {
+                                    append(formatPlaybackPosition(markers.introStartMs))
+                                    append(" - ")
+                                    append(formatPlaybackPosition(markers.introEndMs))
+                                } else {
+                                    append("未标记")
+                                }
+                                append("  ·  片尾 ")
+                                if (markers?.hasOutro == true) {
+                                    append(formatPlaybackPosition(markers.outroStartMs))
+                                } else {
+                                    append("未标记")
+                                }
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Color.White.copy(alpha = 0.8f),
+                        )
+                        val position = playerState.currentPosition
+                        val actions = listOf(
+                            "标记片头起点（当前 ${formatPlaybackPosition(position)}）",
+                            "标记片头终点（当前 ${formatPlaybackPosition(position)}）",
+                            "标记片尾起点（当前 ${formatPlaybackPosition(position)}）",
+                            "清除标记",
+                            "关闭",
+                        )
+                        actions.forEachIndexed { index, label ->
+                            val focused = index == markerPickerFocus
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(if (focused) Color(0xFF22406B) else Color.Transparent)
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Text(
+                                    text = if (focused) "▶" else " ",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = Color(0xFF7FD1FF),
+                                )
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = if (focused) Color.White else Color.White.copy(alpha = 0.75f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "先播到片头结束处标记终点，再拖到片尾处标记片尾 · 上下 选择 · 确定 执行 · 返回 收起",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color.White.copy(alpha = 0.55f),
+                        )
+                    } else if (trackPickerKind != 0) {
                         val title = if (trackPickerKind == 1) "选择音轨" else "选择字幕"
                         Text(title, style = MaterialTheme.typography.titleMedium, color = Color(0xFF7FD1FF))
                         val choices: List<Pair<String, Boolean>> = if (trackPickerKind == 1) {
@@ -1470,6 +1669,13 @@ fun VodPlayerScreen(
                         val subtitleValue = subtitleTracks.firstOrNull { it.isSelected == true }?.shortLabel
                             ?.ifBlank { null } ?: "关闭"
 
+                        val markerValue = skipMarkers?.let { m ->
+                            buildList {
+                                if (m.hasIntro) add("片头已标记")
+                                if (m.hasOutro) add("片尾已标记")
+                            }.joinToString(" · ").ifBlank { null }
+                        } ?: "未标记"
+
                         val rows = listOf(
                             "片源" to "(${currentOptionIndex + 1}/${sourceOptions.size}) $sourceLabel",
                             "倍速" to "${playerState.playbackSpeed}x",
@@ -1477,6 +1683,7 @@ fun VodPlayerScreen(
                             "音轨" to "$audioValue（${audioTracks.size}）",
                             "字幕" to "$subtitleValue（${subtitleTracks.size}）",
                             "快进步长" to "${seekStepMs / 1000} 秒",
+                            "片头片尾" to markerValue,
                         )
                         rows.forEachIndexed { index, (label, value) ->
                             val focused = index == settingsFocus
@@ -1503,12 +1710,29 @@ fun VodPlayerScreen(
 
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = "上下 选择 · 左右 调整 · 音轨/字幕 确定 打开轨道列表 · 返回 收起",
+                            text = "上下 选择 · 左右 调整 · 音轨/字幕/片头片尾 确定 打开列表 · 返回 收起",
                             style = MaterialTheme.typography.labelMedium,
                             color = Color.White.copy(alpha = 0.55f),
                         )
                     }
                 }
+            }
+        }
+
+        // 片头片尾标记提示（最后绘制，盖在设置面板之上）
+        markerNotice?.let { notice ->
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 60.dp)
+                    .background(Color(0xE62A2418), RoundedCornerShape(10.dp))
+                    .padding(horizontal = 18.dp, vertical = 8.dp),
+            ) {
+                Text(
+                    text = notice,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color(0xFFFFE082),
+                )
             }
         }
 

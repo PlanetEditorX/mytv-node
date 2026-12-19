@@ -15,6 +15,8 @@ import top.yogiczy.mytv.core.data.entities.vod.VodFollow
 import top.yogiczy.mytv.core.data.entities.vod.VodFollowList
 import top.yogiczy.mytv.core.data.entities.vod.VodPlayHistory
 import top.yogiczy.mytv.core.data.entities.vod.VodPlayHistoryList
+import top.yogiczy.mytv.core.data.entities.vod.VodSkipMarkers
+import top.yogiczy.mytv.core.data.entities.vod.VodSkipMarkersList
 import top.yogiczy.mytv.core.data.entities.vod.VodSource
 import top.yogiczy.mytv.core.data.entities.vod.VodSourceList
 import top.yogiczy.mytv.core.data.utils.Constants
@@ -395,6 +397,21 @@ object Configs {
         /** 播放器 跳过同一VSync渲染多帧 */
         VIDEO_PLAYER_SKIP_MULTIPLE_FRAMES_ON_SAME_VSYNC,
 
+        /** 点播 自动跳过片头片尾 */
+        VOD_AUTO_SKIP_MARKERS,
+
+        /** 点播 片头片尾跳过标记 */
+        VOD_SKIP_MARKERS,
+
+        /** 点播 弹幕（占位：待接入数据源） */
+        VOD_DANMAKU_ENABLE,
+
+        /** 弹幕 AppId（弹弹play 开放平台） */
+        VOD_DANMAKU_APP_ID,
+
+        /** 弹幕 AppSecret */
+        VOD_DANMAKU_APP_SECRET,
+
         /** 播放器 按地址正则指定流类型（hls / ts / flv） */
         MEDIA_STREAM_RULES,
 
@@ -591,6 +608,35 @@ object Configs {
             )
         )
         set(value) = SP.putString(KEY.VOD_FOLLOW_LIST.name, Globals.json.encodeToString(value))
+
+    /** 片头/片尾跳过标记（按剧集 key 保存，换源仍有效） */
+    var vodSkipMarkers: VodSkipMarkersList
+        get() = Globals.json.decodeFromString(
+            SP.getString(
+                KEY.VOD_SKIP_MARKERS.name,
+                Globals.json.encodeToString(VodSkipMarkersList())
+            )
+        )
+        set(value) = SP.putString(KEY.VOD_SKIP_MARKERS.name, Globals.json.encodeToString(value))
+
+    fun vodSkipMarkersFor(key: String): VodSkipMarkers? =
+        if (key.isBlank()) null else vodSkipMarkers.firstOrNull { it.key == key }
+
+    fun recordVodSkipMarkers(entry: VodSkipMarkers) {
+        if (entry.key.isBlank()) return
+        val list = vodSkipMarkers.filterNot { it.key == entry.key }
+        if (entry.isEmpty) {
+            vodSkipMarkers = VodSkipMarkersList(list.take(VodSkipMarkersList.MAX_SIZE))
+        } else {
+            vodSkipMarkers = VodSkipMarkersList(
+                (listOf(entry) + list).take(VodSkipMarkersList.MAX_SIZE)
+            )
+        }
+    }
+
+    fun removeVodSkipMarkers(key: String) {
+        vodSkipMarkers = VodSkipMarkersList(vodSkipMarkers.filterNot { it.key == key })
+    }
 
     fun vodFollowFor(key: String): VodFollow? = vodFollowList.firstOrNull { it.key == key }
 
@@ -1394,6 +1440,26 @@ object Configs {
     var videoPlayerSkipMultipleFramesOnSameVSync: Boolean
         get() = SP.getBoolean(KEY.VIDEO_PLAYER_SKIP_MULTIPLE_FRAMES_ON_SAME_VSYNC.name, true)
         set(value) = SP.putBoolean(KEY.VIDEO_PLAYER_SKIP_MULTIPLE_FRAMES_ON_SAME_VSYNC.name, value)
+
+    /** 点播 自动跳过片头片尾（标记存在时生效） */
+    var vodAutoSkipMarkers: Boolean
+        get() = SP.getBoolean(KEY.VOD_AUTO_SKIP_MARKERS.name, true)
+        set(value) = SP.putBoolean(KEY.VOD_AUTO_SKIP_MARKERS.name, value)
+
+    /** 占位：弹幕总开关，默认关；数据源接入后再放开 UI */
+    var vodDanmakuEnable: Boolean
+        get() = SP.getBoolean(KEY.VOD_DANMAKU_ENABLE.name, false)
+        set(value) = SP.putBoolean(KEY.VOD_DANMAKU_ENABLE.name, value)
+
+    /** 占位：弹幕服务 AppId */
+    var vodDanmakuAppId: String
+        get() = SP.getString(KEY.VOD_DANMAKU_APP_ID.name, "")
+        set(value) = SP.putString(KEY.VOD_DANMAKU_APP_ID.name, value)
+
+    /** 占位：弹幕服务 AppSecret */
+    var vodDanmakuAppSecret: String
+        get() = SP.getString(KEY.VOD_DANMAKU_APP_SECRET.name, "")
+        set(value) = SP.putString(KEY.VOD_DANMAKU_APP_SECRET.name, value)
 
     /** ==================== 主题 ==================== */
     /** 当前应用主题 */

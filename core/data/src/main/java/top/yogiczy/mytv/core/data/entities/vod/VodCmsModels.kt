@@ -264,3 +264,50 @@ data class VodFollowList(
         const val MAX_SIZE = 100
     }
 }
+
+/**
+ * 片头/片尾跳过标记。
+ *
+ * 按剧集条目（[key] 与观看历史同一套 key）保存，换线路/换采集站后仍然有效。
+ * 片头用「起点 + 终点」，片尾只记起点：片尾起点到结尾之间整段跳过。
+ */
+@Serializable
+@Immutable
+data class VodSkipMarkers(
+    val key: String = "",
+    val introStartMs: Long = 0L,
+    val introEndMs: Long = 0L,
+    val outroStartMs: Long = 0L,
+    val updatedAt: Long = 0L,
+) {
+    val hasIntro: Boolean get() = introEndMs > introStartMs
+    val hasOutro: Boolean get() = outroStartMs > 0L
+    val isEmpty: Boolean
+        get() = introStartMs <= 0L && introEndMs <= 0L && outroStartMs <= 0L
+}
+
+@Serializable
+@Immutable
+data class VodSkipMarkersList(
+    val value: List<VodSkipMarkers> = emptyList(),
+) : List<VodSkipMarkers> by value {
+    companion object {
+        val EMPTY = VodSkipMarkersList()
+        const val MAX_SIZE = 300
+    }
+}
+
+/** 片头片尾跳过判定（纯函数，方便单测；播放器只在每次线路/剧集上执行一次） */
+object VodSkipRules {
+    /** 当前进度落在片头区间时返回应跳到的目标，否则 null。片头只标记终点也能从头跳。 */
+    fun introTarget(positionMs: Long, markers: VodSkipMarkers?): Long? {
+        if (markers == null || !markers.hasIntro) return null
+        if (positionMs < markers.introStartMs) return null
+        if (positionMs >= markers.introEndMs) return null
+        return markers.introEndMs
+    }
+
+    /** 当前进度是否已到片尾起点 */
+    fun shouldSkipOutro(positionMs: Long, markers: VodSkipMarkers?): Boolean =
+        markers != null && markers.hasOutro && positionMs >= markers.outroStartMs
+}

@@ -142,6 +142,19 @@ fun SettingsVideoPlayerScreen(
 
         item {
             SettingsListItem(
+                headlineContent = "自动跳过片头片尾",
+                supportingContent = "在播放页「设置 → 片头片尾」标记后生效，按剧集保存、换源不丢",
+                trailingContent = {
+                    Switch(settingsViewModel.vodAutoSkipMarkers, null)
+                },
+                onSelect = {
+                    settingsViewModel.vodAutoSkipMarkers = !settingsViewModel.vodAutoSkipMarkers
+                },
+            )
+        }
+
+        item {
+            SettingsListItem(
                 headlineContent = "全局显示模式",
                 trailingContent = settingsViewModel.videoPlayerDisplayMode.label,
                 onSelect = toVideoPlayerDisplayModeScreen,
