@@ -53,7 +53,8 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-private const val PAGE_SIZE = 30
+private const val ANIME_PAGE_SIZE = 30
+private const val CMS_PAGE_SIZE = 20
 private const val GRID_COLUMNS = 6
 
 private val CATEGORY_TAGS =
@@ -75,8 +76,12 @@ fun VodListScreen(
 ) {
     val type = VodType.fromKey(typeKey)
     val isAnime = type == VodType.ANIME
+    val pageSize = if (isAnime) ANIME_PAGE_SIZE else CMS_PAGE_SIZE
 
     var category by remember(type) { mutableStateOf("全部") }
+    var cmsCategories by remember(type) {
+        mutableStateOf<List<VodCatalog.CatalogCategory>>(emptyList())
+    }
     var year by remember(type) { mutableStateOf("全部") }
     var sort by remember(type) { mutableStateOf(if (isAnime) "heat" else "recommend") }
     var animeTab by remember(type) { mutableStateOf("时间表") }
@@ -98,6 +103,16 @@ fun VodListScreen(
 
     BackHandler(onBack = onBackPressed)
 
+    LaunchedEffect(type, isAnime) {
+        if (!isAnime) {
+            cmsCategories = runCatching { VodCatalog.cmsCategories(type) }
+                .getOrDefault(emptyList())
+            if (category != "全部" && cmsCategories.none { it.name == category }) {
+                category = "全部"
+            }
+        }
+    }
+
     LaunchedEffect(type, category, year, sort, animeTab, animeYear, reload) {
         loading = true
         page = 0
@@ -118,13 +133,13 @@ fun VodListScreen(
                     scheduleItems = VodCatalog.animeSchedule()
                     scheduleItems
                 }
-                isAnime && animeTab == "排行榜" -> VodCatalog.animeRank(start = 0, count = PAGE_SIZE)
-                isAnime && animeTab == "year" -> VodCatalog.animeByYear(animeYear, 0, PAGE_SIZE, sort)
-                isAnime -> VodCatalog.animeByYear(animeYear, 0, PAGE_SIZE, sort)
+                isAnime && animeTab == "排行榜" -> VodCatalog.animeRank(start = 0, count = pageSize)
+                isAnime && animeTab == "year" -> VodCatalog.animeByYear(animeYear, 0, pageSize, sort)
+                isAnime -> VodCatalog.animeByYear(animeYear, 0, pageSize, sort)
                 else -> VodCatalog.recommend(
                     type = type,
                     start = 0,
-                    count = PAGE_SIZE,
+                    count = pageSize,
                     tag = composeTag(category, year),
                     sort = sort,
                 )
@@ -133,7 +148,7 @@ fun VodListScreen(
         result
             .onSuccess {
                 if (!(isAnime && animeTab == "时间表")) items = it
-                end = (isAnime && animeTab == "时间表") || it.size < PAGE_SIZE
+                end = (isAnime && animeTab == "时间表") || it.size < pageSize
             }
             .onFailure {
                 if (!(isAnime && animeTab == "时间表")) items = emptyList()
@@ -148,19 +163,19 @@ fun VodListScreen(
         loading = true
         val next = runCatching {
             when {
-                isAnime && animeTab == "排行榜" -> VodCatalog.animeRank(page * PAGE_SIZE, PAGE_SIZE)
-                isAnime -> VodCatalog.animeByYear(animeYear, page * PAGE_SIZE, PAGE_SIZE, sort)
+                isAnime && animeTab == "排行榜" -> VodCatalog.animeRank(page * pageSize, pageSize)
+                isAnime -> VodCatalog.animeByYear(animeYear, page * pageSize, pageSize, sort)
                 else -> VodCatalog.recommend(
                     type = type,
-                    start = page * PAGE_SIZE,
-                    count = PAGE_SIZE,
+                    start = page * pageSize,
+                    count = pageSize,
                     tag = composeTag(category, year),
                     sort = sort,
                 )
             }
         }.getOrDefault(emptyList())
         items = items + next
-        end = next.size < PAGE_SIZE
+        end = next.size < pageSize
         loading = false
     }
 
@@ -188,7 +203,7 @@ fun VodListScreen(
             Spacer(Modifier.width(12.dp))
             Text(
                 "来源：" + when {
-                    !isAnime -> "点播源（豆瓣推荐）"
+                    !isAnime -> "点播源分类"
                     animeTab == "时间表" -> "Bangumi 新番时间表"
                     animeTab == "排行榜" -> "Bangumi 排行榜"
                     animeTab == "追番" -> "我的追番 · 待看 ${followNewCount} 集"
@@ -243,9 +258,14 @@ fun VodListScreen(
                 )
             }
         } else {
+            val categoryOptions = if (cmsCategories.isNotEmpty()) {
+                listOf("全部") + cmsCategories.map { it.name }
+            } else {
+                CATEGORY_TAGS
+            }
             FilterRow(
                 title = "类别",
-                options = CATEGORY_TAGS,
+                options = categoryOptions,
                 selected = category,
                 labelOf = { it },
                 onSelect = { category = it },

@@ -43,4 +43,6 @@ data class VodDetail(
     val ratingSource: String = "豆瓣",
     /** 播放源匹配时依次尝试的标题（中文名 / 原名 / 别名） */
     val searchTitles: List<String> = emptyList(),
+    /** 点播源原生详情直接带的播放线路；非空时详情页不再按标题搜索 */
+    val playResults: List<VodPlayResult> = emptyList(),
 )

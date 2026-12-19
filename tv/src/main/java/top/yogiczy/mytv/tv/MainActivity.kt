@@ -11,6 +11,7 @@ import androidx.compose.runtime.getValue
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import top.yogiczy.mytv.core.data.entities.vod.BUILTIN_VOD_CMS_SOURCES
 import top.yogiczy.mytv.core.data.repositories.vod.VodCatalog
 import top.yogiczy.mytv.tv.dlna.DlnaCastState
 import top.yogiczy.mytv.tv.dlna.DlnaRenderer
@@ -27,6 +28,23 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         VodCatalog.cacheTtlMs = Configs.vodCacheTtlHours * 60L * 60L * 1000L
+        VodCatalog.cmsSourcesProvider = {
+            val custom = (
+                Configs.vodSourceList.toList() +
+                    listOfNotNull(
+                        Configs.vodSourceCurrent.takeIf {
+                            it.directApi.isNotBlank() || it.url.isNotBlank()
+                        },
+                    )
+                ).distinctBy { it.key }
+            val direct = custom.filter { it.directApi.isNotBlank() }
+            val configs = custom.filter { it.directApi.isBlank() }
+            (
+                direct +
+                    BUILTIN_VOD_CMS_SOURCES.filter { it.name !in Configs.vodBuiltinDisabled } +
+                    configs
+                ).distinctBy { it.key }
+        }
 
         setContent {
             WindowCompat.setDecorFitsSystemWindows(window, false)

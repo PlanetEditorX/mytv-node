@@ -4,13 +4,17 @@ import java.io.File
 import java.util.Calendar
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import top.yogiczy.mytv.core.data.entities.vod.BUILTIN_VOD_CMS_SOURCES
 import top.yogiczy.mytv.core.data.entities.vod.VodDetail
 import top.yogiczy.mytv.core.data.entities.vod.VodItem
+import top.yogiczy.mytv.core.data.entities.vod.VodPlayResult
 import top.yogiczy.mytv.core.data.entities.vod.VodSource
 import top.yogiczy.mytv.core.data.entities.vod.VodType
 import top.yogiczy.mytv.core.data.utils.Globals
+import top.yogiczy.mytv.core.data.utils.Logger
 
 /**
  * 影视目录门面：按条目类型路由到不同目录源。
@@ -22,12 +26,22 @@ import top.yogiczy.mytv.core.data.utils.Globals
  * 也只在 [recommend] / [detail] 里加分支，页面不用再改 import。
  */
 object VodCatalog {
+    private val log = Logger.create("VodCatalog")
+
     private const val ANIME_TAG_ALL = "全部"
     private const val ANIME_TAG_TODAY = "今日"
 
     /** 目录缓存时长；由设置页写入，0 表示关闭缓存 */
     @Volatile
     var cacheTtlMs: Long = 60L * 60L * 1000L
+
+    /** 电视剧/电影可用的点播源；由 MainActivity 注入（用户源 + 内置源）。 */
+    @Volatile
+    var cmsSourcesProvider: () -> List<VodSource> = { BUILTIN_VOD_CMS_SOURCES }
+
+    data class CatalogCategory(val id: String = "", val name: String = "")
+
+    private const val CMS_PAGE_SIZE = 20
 
     private data class CacheEntry(val at: Long, val value: Any)
     private val cache = mutableMapOf<String, CacheEntry>()
@@ -101,10 +115,138 @@ object VodCatalog {
         tag: String = "",
         sort: String = "recommend",
     ): List<VodItem> = cached("recommend:$type:$start:$count:$tag:$sort") {
-        when (type) {
-            VodType.ANIME -> animeList(start, count, tag, sort)
-            else -> DoubanRepository.recommend(type, start, count, tag, sort)
+        if (type == VodType.ANIME) return@cached animeList(start, count, tag, sort)
+        val parts = tag.split(",").map { it.trim() }
+        val category = parts.getOrNull(0).orEmpty()
+        val year = parts.getOrNull(1).orEmpty()
+        val cms = runCatching {
+            cmsRecommend(type, category, year, sort, start, count)
+        }.onFailure { log.w("CMS 列表失败，回退豆瓣", it) }.getOrDefault(emptyList())
+        if (cms.isNotEmpty()) cms else DoubanRepository.recommend(type, start, count, tag, sort)
+    }
+
+    /** 电视剧/电影分类列表；直接来自采集站，失败时返回空由 UI 回退静态分类。 */
+    suspend fun cmsCategories(type: VodType): List<CatalogCategory> =
+        cached("cms:categories:$type") {
+            val found = findCmsSource(type)
+            if (found == null) emptyList() else {
+                VodCmsRepository.categories(found.second)
+                    .filter { matchesType(it.name, type) }
+                    .map { CatalogCategory(it.id, it.name) }
+                    .distinctBy { it.name }
+            }
         }
+
+    private suspend fun findCmsSource(type: VodType): Pair<VodSource, TvBoxVodRepository.Site>? {
+        for (source in cmsSourcesProvider().distinctBy { it.key }.take(6)) {
+            val site = runCatching {
+                withTimeoutOrNull(3_000L) {
+                    TvBoxVodRepository.loadSites(source).firstOrNull { it.searchable }
+                }
+            }.getOrNull() ?: continue
+            val categories = runCatching {
+                withTimeoutOrNull(3_000L) {
+                    if (cacheTtlMs > 0L) {
+                        cached("cms:cats:${site.api}") { VodCmsRepository.categories(site) }
+                    } else {
+                        VodCmsRepository.categories(site)
+                    }
+                }
+            }.getOrNull().orEmpty()
+            if (categories.any { matchesType(it.name, type) }) return source to site
+        }
+        return null
+    }
+
+    private fun matchesType(name: String, type: VodType): Boolean = when (type) {
+        VodType.TV -> name.contains("剧") && !name.contains("动漫") || name == "连续剧"
+        VodType.MOVIE -> name.contains("片") || name.contains("电影")
+        VodType.ANIME -> name.contains("动漫") || name.contains("番剧")
+    }
+
+    private suspend fun cmsRecommend(
+        type: VodType,
+        category: String,
+        year: String,
+        sort: String,
+        start: Int,
+        count: Int,
+    ): List<VodItem> {
+        val found = findCmsSource(type) ?: return emptyList()
+        val source = found.first
+        val site = found.second
+        val categories = VodCmsRepository.categories(site).filter { matchesType(it.name, type) }
+        val selected = categories.firstOrNull { it.name == category }
+            ?: categories.firstOrNull { it.name == if (type == VodType.MOVIE) "电影片" else "连续剧" }
+        // 采集站的父分类（连续剧/电影片）经常没有内容，真正可用的是它的子分类。
+        val childIds = categories
+            .filter { it.parentId == selected?.id && it.id != selected?.id }
+            .map { it.id }
+        val typeIds = when {
+            selected == null -> categories.map { it.id }
+            category.isBlank() || category == "全部" || selected.parentId == "0" ->
+                childIds.ifEmpty { listOf(selected.id) }
+            else -> listOf(selected.id)
+        }.filter { it.isNotBlank() }.take(4)
+        val firstPage = start / CMS_PAGE_SIZE + 1
+        val offset = start % CMS_PAGE_SIZE
+        val pages = if (year.isNotBlank() && year != "全部" && typeIds.size == 1) 3 else 1
+        val raw = buildList {
+            for (typeId in typeIds) {
+                for (p in 0 until pages) {
+                    addAll(
+                        runCatching {
+                            VodCmsRepository.browse(site, typeId, firstPage + p, sort = sort)
+                        }.onFailure { log.w("CMS 分类 $typeId 第${firstPage + p}页失败", it) }
+                            .getOrDefault(emptyList())
+                    )
+                }
+            }
+        }
+
+        val filtered = raw
+            .filter { year.isBlank() || year == "全部" || it.year == year }
+            .distinctBy { it.vodId.ifBlank { it.name } }
+        val sorted = if (sort == "rank") {
+            filtered.sortedByDescending { it.score.toDoubleOrNull() ?: 0.0 }
+        } else {
+            filtered
+        }
+        return sorted.drop(offset).take(count).map { item ->
+            VodItem(
+                id = cmsId(source, item.vodId),
+                title = item.name,
+                poster = item.pic,
+                year = item.year,
+                rating = item.score.takeIf { it.isNotBlank() && it != "0.0" && it != "0" }.orEmpty(),
+                subtitle = listOf(item.typeName, item.remarks)
+                    .filter { it.isNotBlank() }
+                    .joinToString(" · "),
+                type = type,
+            )
+        }
+    }
+
+    private fun cmsId(source: VodSource, vodId: String): String =
+        "cms:${hexEncode(source.key)}:$vodId"
+
+    private fun cmsSourceOf(id: String): VodSource? {
+        val encoded = id.removePrefix("cms:").substringBeforeLast(":").takeIf { it.isNotBlank() }
+            ?: return null
+        val key = runCatching { hexDecode(encoded) }.getOrNull() ?: return null
+        return cmsSourcesProvider().firstOrNull { it.key == key }
+    }
+
+    private fun hexEncode(value: String): String =
+        value.toByteArray(Charsets.UTF_8).joinToString("") { "%02x".format(it) }
+
+    private fun hexDecode(value: String): String {
+        require(value.length % 2 == 0)
+        val bytes = ByteArray(value.length / 2)
+        for (i in bytes.indices) {
+            bytes[i] = value.substring(i * 2, i * 2 + 2).toInt(16).toByte()
+        }
+        return String(bytes, Charsets.UTF_8)
     }
 
     /** 站点推荐：读取一个采集源首页最新内容，映射成可展示的目录条目。 */
@@ -143,6 +285,8 @@ object VodCatalog {
                 ?: runCatching { search(title, VodType.ANIME) }.getOrDefault(emptyList()).firstOrNull()
                 ?: throw IllegalStateException("站点推荐「$title」在目录中没有匹配项，可直接在详情页搜索片源")
             detail(hit.id, hit.type)
+        } else if (id.startsWith("cms:")) {
+            cmsDetail(id, type)
         } else {
             when {
                 type == VodType.ANIME && id.startsWith(BangumiRepository.ID_PREFIX) ->
@@ -152,14 +296,78 @@ object VodCatalog {
         }
     }
 
-    /** 搜索：番剧走 Bangumi，其余沿用豆瓣 */
+    private suspend fun cmsDetail(id: String, type: VodType): VodDetail {
+        val source = cmsSourceOf(id) ?: throw IllegalStateException("点播源已失效，请返回重新选择")
+        val vodId = id.substringAfterLast(":")
+        val site = TvBoxVodRepository.loadSites(source).firstOrNull { it.searchable }
+            ?: throw IllegalStateException("点播源不可用：${source.name}")
+        val item = VodCmsRepository.detail(site, vodId)
+            ?: throw IllegalStateException("点播源没有返回详情：${source.name}")
+        val episodes = item.lines.maxOfOrNull { it.episodes.size } ?: 0
+        return VodDetail(
+            item = VodItem(
+                id = id,
+                title = item.name,
+                poster = item.pic,
+                year = item.year,
+                rating = item.score.takeIf { it.isNotBlank() && it != "0.0" && it != "0" }.orEmpty(),
+                subtitle = item.remarks,
+                type = type,
+            ),
+            intro = item.content,
+            directors = item.directors.split(",", "/")
+                .map { it.trim() }
+                .filter { it.isNotBlank() },
+            actors = item.actors.split(",", "/")
+                .map { it.trim() }
+                .filter { it.isNotBlank() },
+            episodesCount = episodes,
+            ratingSource = source.name,
+            playResults = listOf(
+                VodPlayResult(
+                    sourceName = source.name,
+                    siteName = site.name,
+                    vodId = item.vodId,
+                    name = item.name,
+                    lines = item.lines,
+                ),
+            ),
+        )
+    }
+
+    /** 搜索：番剧走 Bangumi，电视剧/电影优先点播源，失败再回退豆瓣 */
     suspend fun search(keyword: String, type: VodType): List<VodItem> =
         cached("search:$type:$keyword") {
             when (type) {
                 VodType.ANIME -> BangumiRepository.search(keyword)
-                else -> DoubanRepository.search(keyword)
+                else -> cmsSearch(keyword, type).ifEmpty { DoubanRepository.search(keyword) }
             }
         }
+
+    private suspend fun cmsSearch(keyword: String, type: VodType): List<VodItem> {
+        for (source in cmsSourcesProvider().distinctBy { it.key }) {
+            val site = runCatching {
+                TvBoxVodRepository.loadSites(source).firstOrNull { it.searchable }
+            }.getOrNull() ?: continue
+            val hits = runCatching { VodCmsRepository.search(site, keyword) }
+                .getOrDefault(emptyList())
+            if (hits.isEmpty()) continue
+            return hits.map { item ->
+                VodItem(
+                    id = cmsId(source, item.vodId),
+                    title = item.name,
+                    poster = item.pic,
+                    year = item.year,
+                    rating = item.score.takeIf { it.isNotBlank() && it != "0.0" && it != "0" }.orEmpty(),
+                    subtitle = listOf(item.typeName, item.remarks)
+                        .filter { it.isNotBlank() }
+                        .joinToString(" · "),
+                    type = type,
+                )
+            }
+        }
+        return emptyList()
+    }
 
     /** 新番时间表（带播出时刻与当前话数），供番剧页/首页轮播使用 */
     suspend fun animeSchedule(): List<VodItem> =

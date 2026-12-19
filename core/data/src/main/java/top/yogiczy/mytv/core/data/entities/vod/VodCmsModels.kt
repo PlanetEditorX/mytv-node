@@ -139,9 +139,25 @@ data class VodCmsItem(
     val pic: String = "",
     val remarks: String = "",
     val lines: List<VodPlayLine> = emptyList(),
+    val typeId: String = "",
+    val typeName: String = "",
+    val className: String = "",
+    val score: String = "",
+    val content: String = "",
+    val area: String = "",
+    val lang: String = "",
+    val actors: String = "",
+    val directors: String = "",
 ) {
     val playable: Boolean get() = lines.any { it.episodes.isNotEmpty() }
 }
+
+/** CMS 采集站的分类，typeId 用于列表请求 `t=`。 */
+data class VodCmsCategory(
+    val id: String = "",
+    val name: String = "",
+    val parentId: String = "",
+)
 
 /** 匹配到的可播放结果 */
 data class VodPlayResult(

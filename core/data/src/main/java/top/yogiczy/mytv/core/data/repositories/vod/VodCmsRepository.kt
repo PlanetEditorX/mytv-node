@@ -20,6 +20,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import top.yogiczy.mytv.core.data.entities.vod.VodCmsCategory
 import top.yogiczy.mytv.core.data.entities.vod.VodCmsItem
 import top.yogiczy.mytv.core.data.entities.vod.VodEpisode
 import top.yogiczy.mytv.core.data.entities.vod.VodPlayLine
@@ -87,6 +88,7 @@ object VodCmsRepository {
 
     private data class CmsFetch(
         val items: List<VodCmsItem> = emptyList(),
+        val categories: List<VodCmsCategory> = emptyList(),
         val reason: String? = null,
         val detail: String = "",
         val ms: Long = 0,
@@ -94,6 +96,7 @@ object VodCmsRepository {
 
     private data class ParsedFeed(
         val items: List<VodCmsItem>,
+        val categories: List<VodCmsCategory> = emptyList(),
         val reason: String? = null,
         val detail: String = "",
     )
@@ -311,6 +314,7 @@ object VodCmsRepository {
                     val parsed = parseItems(raw)
                     CmsFetch(
                         items = parsed.items,
+                        categories = parsed.categories,
                         reason = parsed.reason,
                         detail = parsed.detail,
                         ms = ms,
@@ -332,17 +336,17 @@ object VodCmsRepository {
         val root = runCatching {
             json.parseToJsonElement(raw.trimStart().removePrefix("\uFEFF"))
         }.getOrNull() as? JsonObject ?: return ParsedFeed(
-            emptyList(),
-            "PARSE_JSON",
-            "非 JSON 响应：${raw.take(100).replace('\n', ' ')}",
+            items = emptyList(),
+            reason = "PARSE_JSON",
+            detail = "非 JSON 响应：${raw.take(100).replace('\n', ' ')}",
         )
 
         val array = runCatching { root["list"]?.jsonArray }.getOrNull()
             ?: runCatching { root["data"]?.jsonArray }.getOrNull()
             ?: return ParsedFeed(
-                emptyList(),
-                "PARSE_JSON",
-                "缺少 list/data 字段：${raw.take(100).replace('\n', ' ')}",
+                items = emptyList(),
+                reason = "PARSE_JSON",
+                detail = "缺少 list/data 字段：${raw.take(100).replace('\n', ' ')}",
             )
 
         val items = array.mapNotNull { el ->
@@ -358,16 +362,36 @@ object VodCmsRepository {
                     from = obj.string("vod_play_from").orEmpty(),
                     urls = obj.string("vod_play_url").orEmpty(),
                 ),
+                typeId = obj.string("type_id").orEmpty(),
+                typeName = obj.string("type_name").orEmpty(),
+                className = obj.string("vod_class").orEmpty(),
+                score = obj.string("vod_score").orEmpty(),
+                content = obj.string("vod_content").orEmpty(),
+                area = obj.string("vod_area").orEmpty(),
+                lang = obj.string("vod_lang").orEmpty(),
+                actors = obj.string("vod_actor").orEmpty(),
+                directors = obj.string("vod_director").orEmpty(),
             )
         }
         if (array.isNotEmpty() && items.isEmpty()) {
             return ParsedFeed(
-                emptyList(),
-                "PARSE_EMPTY",
-                "list 有 ${array.size} 条但均无 vod_name：${raw.take(100).replace('\n', ' ')}",
+                items = emptyList(),
+                reason = "PARSE_EMPTY",
+                detail = "list 有 ${array.size} 条但均无 vod_name：${raw.take(100).replace('\n', ' ')}",
             )
         }
-        return ParsedFeed(items)
+        val categories = runCatching { root["class"]?.jsonArray }.getOrNull()
+            ?.mapNotNull { el ->
+                val obj = runCatching { el.jsonObject }.getOrNull() ?: return@mapNotNull null
+                val id = obj.string("type_id")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                VodCmsCategory(
+                    id = id,
+                    name = obj.string("type_name").orEmpty().ifBlank { "分类$id" },
+                    parentId = obj.string("type_pid").orEmpty(),
+                )
+            }
+            .orEmpty()
+        return ParsedFeed(items, categories)
     }
 
     fun parseLines(from: String, urls: String): List<VodPlayLine> {
@@ -450,6 +474,34 @@ object VodCmsRepository {
         }.getOrNull().orEmpty().firstOrNull { it.searchable } ?: return@withContext emptyList()
 
         requestItems(site, "ac=detail&pg=1").items.take(limit.coerceAtLeast(1))
+    }
+
+    /** 采集站分类（`ac=list` 的 `class` 字段）。 */
+    suspend fun categories(site: TvBoxVodRepository.Site): List<VodCmsCategory> =
+        withContext(Dispatchers.IO) {
+            val fetch = requestItems(site, "ac=list&pg=1")
+            if (fetch.categories.isNotEmpty()) return@withContext fetch.categories
+            requestItems(site, "ac=detail&pg=1").categories
+        }
+
+    /** 按采集站分类浏览；[filter] 为站点的 `f=` 筛选值，没有就传空。 */
+    suspend fun browse(
+        site: TvBoxVodRepository.Site,
+        typeId: String,
+        page: Int,
+        filter: String = "",
+        sort: String = "recommend",
+    ): List<VodCmsItem> = withContext(Dispatchers.IO) {
+        val params = buildString {
+            append("ac=detail&pg=").append(page.coerceAtLeast(1))
+            if (typeId.isNotBlank()) append("&t=").append(typeId)
+            if (filter.isNotBlank()) append("&f=").append(filter)
+            when (sort) {
+                "rank" -> append("&by=score")
+                "time" -> append("&by=time")
+            }
+        }
+        requestItems(site, params).items
     }
 
     private fun JsonObject.string(key: String): String? =

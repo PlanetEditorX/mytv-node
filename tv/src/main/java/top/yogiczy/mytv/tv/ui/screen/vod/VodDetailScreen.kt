@@ -99,6 +99,14 @@ fun VodDetailScreen(
     LaunchedEffect(detail) {
         val item = detail?.item ?: return@LaunchedEffect
         sourceState = VodSourceState.Loading("准备中…")
+        val preset = detail?.playResults.orEmpty()
+        if (preset.isNotEmpty()) {
+            sourceState = VodSourceState.Loading("检测线路可用性…")
+            val flags = runCatching { VodPlaybackResolver.probeResults(preset) }
+                .getOrDefault(List(preset.size) { true })
+            sourceState = VodSourceState.Ready(preset, flags)
+            return@LaunchedEffect
+        }
         val searchStartedAt = System.currentTimeMillis()
 
         val userSources: List<VodSource> = if (Configs.vodSourceList.isNotEmpty()) {
