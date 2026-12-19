@@ -106,6 +106,15 @@ fun vodSearchTitleVariants(raw: String): List<String> {
             val baseCompact = base.replace(WHITESPACE_REGEX, "")
             if (baseCompact.isNotEmpty()) out += baseCompact
         }
+        // 采集站标题常比 Bangumi 多前缀（超辉夜姬 → 超时空辉夜姬）：
+        // 短标题去掉开头 1~2 个字再搜，给核心词命中的机会。
+        val shortTitle = title.trimEnd { it in "!！?？.。 " }
+        if (shortTitle.length <= 6) {
+            for (drop in 1..2) {
+                val suffix = shortTitle.drop(drop)
+                if (suffix.length >= 2 && suffix.any { it.code in 0x3040..0x9FFF }) out += suffix
+            }
+        }
     }
     return out.toList()
 }

@@ -634,7 +634,7 @@ object Configs {
     var vodBuiltinDisabled: Set<String>
         get() = SP.getStringSet(
             KEY.VOD_BUILTIN_DISABLED.name,
-            if (Globals.vodProxyUrl.isBlank()) setOf("girigiri爱动漫") else emptySet(),
+            emptySet(),
         )
         set(value) = SP.putStringSet(KEY.VOD_BUILTIN_DISABLED.name, value)
 
