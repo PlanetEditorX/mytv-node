@@ -188,3 +188,44 @@ data class VodPlayHistoryList(
         const val MAX_SIZE = 100
     }
 }
+
+/** 追番条目：记录目录 id、上次确认看到的集数，以及播放入口。 */
+@Serializable
+@Immutable
+data class VodFollow(
+    val key: String = "",
+    val vodId: String = "",
+    val type: String = "ANIME",
+    val title: String = "",
+    val poster: String = "",
+    /** 已向用户确认过的集数（打开详情或看到该集后推进） */
+    val knownEpisodes: Int = 0,
+    /** 是否已建立“已知集数”基线；首次追番时目录没给集数时为 false */
+    val baselineSet: Boolean = false,
+    /** 最近一次刷新目录拿到的总集数 */
+    val totalEpisodes: Int = 0,
+    val lastWatchedEpisodeIndex: Int = -1,
+    val lastWatchedEpisodeName: String = "",
+    val positionMs: Long = 0L,
+    val durationMs: Long = 0L,
+    val updatedAt: Long = 0L,
+) {
+    val newEpisodes: Int
+        get() = if (baselineSet) (totalEpisodes - knownEpisodes).coerceAtLeast(0) else 0
+    val isFinished: Boolean
+        get() = totalEpisodes > 0 &&
+            lastWatchedEpisodeIndex >= totalEpisodes - 1 &&
+            durationMs > 0L &&
+            positionMs * 10L >= durationMs * 9L
+}
+
+@Serializable
+@Immutable
+data class VodFollowList(
+    val value: List<VodFollow> = emptyList(),
+) : List<VodFollow> by value {
+    companion object {
+        val EMPTY = VodFollowList()
+        const val MAX_SIZE = 100
+    }
+}

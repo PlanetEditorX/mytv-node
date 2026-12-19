@@ -41,8 +41,10 @@ import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import coil.compose.AsyncImage
+import top.yogiczy.mytv.core.data.entities.vod.VodFollow
 import top.yogiczy.mytv.core.data.entities.vod.VodItem
 import top.yogiczy.mytv.core.data.entities.vod.VodType
+import top.yogiczy.mytv.tv.ui.utils.Configs
 import top.yogiczy.mytv.core.data.repositories.vod.VodCatalog
 import top.yogiczy.mytv.tv.ui.material.CircularProgressIndicator
 import top.yogiczy.mytv.tv.ui.utils.handleKeyEvents
@@ -61,7 +63,7 @@ private val YEAR_FILTERS =
 private val SORT_OPTIONS = listOf("推荐" to "recommend", "评分" to "rank", "最新" to "time")
 private val ANIME_SORT_OPTIONS = listOf("热度" to "heat", "评分" to "rank")
 private val ANIME_YEARS = listOf("2026", "2025", "2024", "2023", "2022", "2021", "2020", "2019", "更早")
-private val ANIME_TABS = listOf("时间表", "排行榜") + ANIME_YEARS
+private val ANIME_TABS = listOf("时间表", "排行榜", "追番") + ANIME_YEARS
 private val WEEKDAY_LABELS = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
 
 /** 影视分类页：电视剧/电影/番剧；番剧支持日期时间表、排行榜与按年份浏览。 */
@@ -78,6 +80,9 @@ fun VodListScreen(
     var year by remember(type) { mutableStateOf("全部") }
     var sort by remember(type) { mutableStateOf(if (isAnime) "heat" else "recommend") }
     var animeTab by remember(type) { mutableStateOf("时间表") }
+    var followFilter by remember(type) { mutableStateOf("追更中") }
+    var followFinishedKeys by remember(type) { mutableStateOf<Set<String>>(emptySet()) }
+    var followNewCount by remember(type) { mutableIntStateOf(0) }
     var animeYear by remember(type) {
         mutableStateOf(Calendar.getInstance().get(Calendar.YEAR).toString())
     }
@@ -98,6 +103,15 @@ fun VodListScreen(
         page = 0
         end = false
         loadError = null
+        if (isAnime && animeTab == "追番") {
+            val refreshed = refreshFollows()
+            items = refreshed.items
+            followFinishedKeys = refreshed.finishedKeys
+            followNewCount = refreshed.newCount
+            end = true
+            loading = false
+            return@LaunchedEffect
+        }
         val result = runCatching {
             when {
                 isAnime && animeTab == "时间表" -> {
@@ -151,11 +165,15 @@ fun VodListScreen(
     }
 
     val visible =
-        if (isAnime && animeTab == "时间表") {
-            val weekday = weekdayOfOffset(dayOffset)
-            scheduleItems.filter { it.weekday == weekday }
-        } else {
-            items
+        when {
+            isAnime && animeTab == "时间表" -> {
+                val weekday = weekdayOfOffset(dayOffset)
+                scheduleItems.filter { it.weekday == weekday }
+            }
+            isAnime && animeTab == "追番" -> items.filter {
+                (it.key in followFinishedKeys) == (followFilter == "已看完")
+            }
+            else -> items
         }
     val currentList = if (isAnime && animeTab == "时间表") scheduleItems else items
 
@@ -173,6 +191,7 @@ fun VodListScreen(
                     !isAnime -> "点播源（豆瓣推荐）"
                     animeTab == "时间表" -> "Bangumi 新番时间表"
                     animeTab == "排行榜" -> "Bangumi 排行榜"
+                    animeTab == "追番" -> "我的追番 · 待看 ${followNewCount} 集"
                     else -> "Bangumi $animeYear 年番剧"
                 },
                 style = MaterialTheme.typography.labelMedium,
@@ -188,7 +207,7 @@ fun VodListScreen(
                 labelOf = { it },
                 onSelect = { chosen ->
                     when (chosen) {
-                        "时间表", "排行榜" -> animeTab = chosen
+                        "时间表", "排行榜", "追番" -> animeTab = chosen
                         else -> {
                             animeTab = "year"
                             animeYear = chosen
@@ -196,6 +215,22 @@ fun VodListScreen(
                     }
                 },
             )
+            if (animeTab == "追番") {
+                FilterRow(
+                    title = "列表",
+                    options = listOf("追更中", "已看完"),
+                    selected = followFilter,
+                    labelOf = { it },
+                    onSelect = { followFilter = it },
+                )
+                if (followNewCount > 0) {
+                    Text(
+                        text = "有 $followNewCount 集新内容，打开对应详情即可确认",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
             if (animeTab == "时间表") {
                 DateAxisRow(selectedOffset = dayOffset, onSelect = { dayOffset = it })
             } else if (animeTab == "year") {
@@ -244,7 +279,11 @@ fun VodListScreen(
         } else if (visible.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
-                    if (isAnime && animeTab == "时间表") "当天暂无放送" else "没有符合条件的影视",
+                    when {
+                        isAnime && animeTab == "时间表" -> "当天暂无放送"
+                        isAnime && animeTab == "追番" -> "这里还没有番剧，去详情页点「追番」"
+                        else -> "没有符合条件的影视"
+                    },
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
                 )
             }
@@ -277,6 +316,55 @@ fun VodListScreen(
             }
         }
     }
+}
+
+private data class FollowRefresh(
+    val items: List<VodItem>,
+    val finishedKeys: Set<String>,
+    val newCount: Int,
+)
+
+/** 打开追番页时逐个刷新目录总集数；失败就沿用上次记录，不把列表打空。 */
+private suspend fun refreshFollows(): FollowRefresh {
+    val entries = Configs.vodFollowList.map { follow ->
+        val detail = runCatching { VodCatalog.detail(follow.vodId, VodType.ANIME) }.getOrNull()
+        val total = detail?.episodesCount?.takeIf { it > 0 } ?: follow.totalEpisodes
+        val updated = when {
+            !follow.baselineSet && total > 0 -> follow.copy(
+                knownEpisodes = total,
+                totalEpisodes = total,
+                baselineSet = true,
+            )
+            total > follow.totalEpisodes -> follow.copy(totalEpisodes = total)
+            else -> follow
+        }
+        if (updated != follow) Configs.recordVodFollow(updated)
+        updated
+    }
+    val sorted = entries.sortedWith(
+        compareByDescending<VodFollow> { it.newEpisodes > 0 }
+            .thenByDescending { it.updatedAt }
+    )
+    val finishedKeys = sorted.filter { it.isFinished }.map { it.key }.toSet()
+    val items = sorted.map { follow ->
+        val newText = if (follow.newEpisodes > 0) "更新 +${follow.newEpisodes}" else ""
+        val watched = if (follow.lastWatchedEpisodeIndex >= 0) {
+            "看到第${follow.lastWatchedEpisodeIndex + 1}集"
+        } else {
+            "尚未观看"
+        }
+        val total = if (follow.totalEpisodes > 0) "共${follow.totalEpisodes}集" else ""
+        VodItem(
+            id = follow.vodId,
+            title = follow.title,
+            poster = follow.poster,
+            type = VodType.ANIME,
+            subtitle = listOf(newText, watched, total)
+                .filter { it.isNotBlank() }
+                .joinToString(" · "),
+        )
+    }
+    return FollowRefresh(items, finishedKeys, sorted.sumOf { it.newEpisodes })
 }
 
 private fun composeTag(category: String, year: String): String =

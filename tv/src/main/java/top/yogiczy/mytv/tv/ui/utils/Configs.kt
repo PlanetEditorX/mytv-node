@@ -11,6 +11,8 @@ import top.yogiczy.mytv.core.data.entities.epgsource.EpgSourceList
 import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSource
 import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSourceList
 import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSourcePriority
+import top.yogiczy.mytv.core.data.entities.vod.VodFollow
+import top.yogiczy.mytv.core.data.entities.vod.VodFollowList
 import top.yogiczy.mytv.core.data.entities.vod.VodPlayHistory
 import top.yogiczy.mytv.core.data.entities.vod.VodPlayHistoryList
 import top.yogiczy.mytv.core.data.entities.vod.VodSource
@@ -209,6 +211,9 @@ object Configs {
 
         /** 点播观看历史 / 续播记录 */
         VOD_PLAY_HISTORY,
+
+        /** 追番列表 */
+        VOD_FOLLOW_LIST,
 
         /** 被关闭的内置采集源（按名称） */
         VOD_BUILTIN_DISABLED,
@@ -566,6 +571,53 @@ object Configs {
         )
         set(value) = SP.putString(KEY.VOD_PLAY_HISTORY.name, Globals.json.encodeToString(value))
 
+    var vodFollowList: VodFollowList
+        get() = Globals.json.decodeFromString(
+            SP.getString(
+                KEY.VOD_FOLLOW_LIST.name,
+                Globals.json.encodeToString(VodFollowList())
+            )
+        )
+        set(value) = SP.putString(KEY.VOD_FOLLOW_LIST.name, Globals.json.encodeToString(value))
+
+    fun vodFollowFor(key: String): VodFollow? = vodFollowList.firstOrNull { it.key == key }
+
+    fun recordVodFollow(entry: VodFollow) {
+        if (entry.key.isBlank() || entry.vodId.isBlank()) return
+        val list = vodFollowList.filterNot { it.key == entry.key }
+        vodFollowList = VodFollowList((listOf(entry) + list).take(VodFollowList.MAX_SIZE))
+    }
+
+    fun removeVodFollow(key: String) {
+        vodFollowList = VodFollowList(vodFollowList.filterNot { it.key == key })
+    }
+
+    /** 播放历史更新时同步追番进度；看到 90% 即视为该集看完。 */
+    fun updateFollowFromHistory(history: VodPlayHistory) {
+        val follow = vodFollowFor(history.key) ?: return
+        val watchedToEnd = history.durationMs > 0L &&
+            history.positionMs * 10L >= history.durationMs * 9L
+        val lastIndex = if (watchedToEnd) {
+            maxOf(follow.lastWatchedEpisodeIndex, history.episodeIndex)
+        } else {
+            follow.lastWatchedEpisodeIndex
+        }
+        recordVodFollow(
+            follow.copy(
+                knownEpisodes = maxOf(follow.knownEpisodes, lastIndex + 1),
+                baselineSet = true,
+                totalEpisodes = maxOf(follow.totalEpisodes, follow.knownEpisodes, lastIndex + 1),
+                lastWatchedEpisodeIndex = lastIndex,
+                lastWatchedEpisodeName = history.episodeName.ifBlank {
+                    follow.lastWatchedEpisodeName
+                },
+                positionMs = history.positionMs,
+                durationMs = history.durationMs,
+                updatedAt = System.currentTimeMillis(),
+            )
+        )
+    }
+
     /** 被关闭的内置采集源（按名称）。未配点播代理时 girigiri 默认关闭（该站设备侧 TLS 被 reset） */
     var vodBuiltinDisabled: Set<String>
         get() = SP.getStringSet(
@@ -581,6 +633,7 @@ object Configs {
         vodPlayHistory = VodPlayHistoryList(
             (listOf(entry) + list).take(VodPlayHistoryList.MAX_SIZE)
         )
+        updateFollowFromHistory(entry)
     }
 
     fun vodHistoryFor(key: String): VodPlayHistory? =
@@ -1600,6 +1653,7 @@ object Configs {
             vodSourceCurrent = vodSourceCurrent,
             vodSourceList = vodSourceList,
             vodPlayHistory = vodPlayHistory,
+            vodFollowList = vodFollowList,
             epgEnable = epgEnable,
             epgSourceCurrent = epgSourceCurrent,
             epgSourceList = epgSourceList,
@@ -1699,6 +1753,7 @@ object Configs {
         configs.vodSourceCurrent?.let { vodSourceCurrent = it }
         configs.vodSourceList?.let { vodSourceList = it }
         configs.vodPlayHistory?.let { vodPlayHistory = it }
+        configs.vodFollowList?.let { vodFollowList = it }
         configs.epgEnable?.let { epgEnable = it }
         configs.epgSourceCurrent?.let { epgSourceCurrent = it }
         configs.epgSourceList?.let { epgSourceList = it }
@@ -1799,6 +1854,7 @@ object Configs {
         val vodSourceCurrent: VodSource? = null,
         val vodSourceList: VodSourceList? = null,
         val vodPlayHistory: VodPlayHistoryList? = null,
+        val vodFollowList: VodFollowList? = null,
         val epgEnable: Boolean? = null,
         val epgSourceCurrent: EpgSource? = null,
         val epgSourceList: EpgSourceList? = null,

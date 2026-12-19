@@ -47,6 +47,7 @@ import coil.compose.SubcomposeAsyncImage
 import top.yogiczy.mytv.core.data.entities.vod.BUILTIN_VOD_CMS_SOURCES
 import top.yogiczy.mytv.core.data.entities.vod.VodDetail
 import top.yogiczy.mytv.core.data.entities.vod.VodEpisode
+import top.yogiczy.mytv.core.data.entities.vod.VodFollow
 import top.yogiczy.mytv.core.data.entities.vod.VodPlayResult
 import top.yogiczy.mytv.core.data.entities.vod.VodSource
 import top.yogiczy.mytv.core.data.entities.vod.VodSourceList
@@ -188,6 +189,24 @@ private fun VodDetailContent(
 ) {
     val item = detail.item
     val history = remember(historyKey, sourceState) { Configs.vodHistoryFor(historyKey) }
+    val isAnime = item.type == VodType.ANIME || typeKey == VodType.ANIME.name
+    var followed by remember(historyKey) {
+        mutableStateOf(Configs.vodFollowFor(historyKey) != null)
+    }
+
+    LaunchedEffect(historyKey, detail.episodesCount) {
+        val follow = Configs.vodFollowFor(historyKey) ?: return@LaunchedEffect
+        if (detail.episodesCount > follow.knownEpisodes) {
+            // 打开详情即视为确认看过这一批更新，清掉“新集”标记。
+            Configs.recordVodFollow(
+                follow.copy(
+                    knownEpisodes = detail.episodesCount,
+                    baselineSet = true,
+                    totalEpisodes = maxOf(follow.totalEpisodes, detail.episodesCount),
+                )
+            )
+        }
+    }
 
     Row(
         modifier = Modifier
@@ -254,6 +273,66 @@ private fun VodDetailContent(
                     )
                 }
                 Text(item.type.label, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f))
+            }
+
+            if (isAnime) {
+                Spacer(Modifier.height(12.dp))
+                Button(
+                    onClick = {
+                        if (followed) {
+                            Configs.removeVodFollow(historyKey)
+                            followed = false
+                        } else {
+                            Configs.recordVodFollow(
+                                VodFollow(
+                                    key = historyKey,
+                                    vodId = item.id,
+                                    type = item.type.name,
+                                    title = item.title,
+                                    poster = item.poster,
+                                    knownEpisodes = detail.episodesCount,
+                                    baselineSet = detail.episodesCount > 0,
+                                    totalEpisodes = detail.episodesCount,
+                                    lastWatchedEpisodeIndex = history?.episodeIndex ?: -1,
+                                    lastWatchedEpisodeName = history?.episodeName.orEmpty(),
+                                    positionMs = history?.positionMs ?: 0L,
+                                    durationMs = history?.durationMs ?: 0L,
+                                    updatedAt = System.currentTimeMillis(),
+                                )
+                            )
+                            followed = true
+                        }
+                    },
+                    modifier = Modifier.handleKeyEvents(
+                        onSelect = {
+                            if (followed) {
+                                Configs.removeVodFollow(historyKey)
+                                followed = false
+                            } else {
+                                Configs.recordVodFollow(
+                                    VodFollow(
+                                        key = historyKey,
+                                        vodId = item.id,
+                                        type = item.type.name,
+                                        title = item.title,
+                                        poster = item.poster,
+                                        knownEpisodes = detail.episodesCount,
+                                        baselineSet = detail.episodesCount > 0,
+                                        totalEpisodes = detail.episodesCount,
+                                        lastWatchedEpisodeIndex = history?.episodeIndex ?: -1,
+                                        lastWatchedEpisodeName = history?.episodeName.orEmpty(),
+                                        positionMs = history?.positionMs ?: 0L,
+                                        durationMs = history?.durationMs ?: 0L,
+                                        updatedAt = System.currentTimeMillis(),
+                                    )
+                                )
+                                followed = true
+                            }
+                        },
+                    ),
+                ) {
+                    Text(if (followed) "已追番" else "追番")
+                }
             }
 
             if (detail.directors.isNotEmpty()) {
