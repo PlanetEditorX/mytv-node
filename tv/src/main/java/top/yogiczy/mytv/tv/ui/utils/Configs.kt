@@ -326,6 +326,12 @@ object Configs {
         /** 点播出站代理（空 = 直连） */
         VOD_PROXY_URL,
 
+        /** 全局出站代理（http/socks5，空 = 直连） */
+        GLOBAL_PROXY_URL,
+
+        /** 按 URL 正则匹配的代理规则，每行 `正则 代理地址` */
+        GLOBAL_PROXY_RULES,
+
         /** ==================== 播放器 ==================== */
         /** 播放器 内核 */
         VIDEO_PLAYER_CORE,
@@ -1210,6 +1216,16 @@ object Configs {
     fun restoreVodProxy() {
         Globals.vodProxyUrl = SP.getString(KEY.VOD_PROXY_URL.name, "")
     }
+
+    /** 全局出站代理：http://host:port / socks5://host:port，空 = 直连 */
+    var globalProxyUrl: String
+        get() = SP.getString(KEY.GLOBAL_PROXY_URL.name, "")
+        set(value) = SP.putString(KEY.GLOBAL_PROXY_URL.name, value.trim())
+
+    /** 代理规则：每行 `正则 代理地址`，命中的 URL 优先走对应代理 */
+    var globalProxyRules: String
+        get() = SP.getString(KEY.GLOBAL_PROXY_RULES.name, "")
+        set(value) = SP.putString(KEY.GLOBAL_PROXY_RULES.name, value.trim())
 
     /** ==================== 播放器 ==================== */
     /** 播放器 内核 */

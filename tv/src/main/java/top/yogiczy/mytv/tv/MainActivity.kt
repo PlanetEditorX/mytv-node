@@ -12,6 +12,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import top.yogiczy.mytv.core.data.entities.vod.BUILTIN_VOD_CMS_SOURCES
+import top.yogiczy.mytv.core.data.network.AppProxy
 import top.yogiczy.mytv.core.data.repositories.vod.VodCatalog
 import top.yogiczy.mytv.tv.dlna.DlnaCastState
 import top.yogiczy.mytv.tv.dlna.DlnaRenderer
@@ -28,6 +29,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         VodCatalog.cacheTtlMs = Configs.vodCacheTtlHours * 60L * 60L * 1000L
+        AppProxy.configure(Configs.globalProxyUrl, Configs.globalProxyRules)
         VodCatalog.cmsSourcesProvider = {
             val custom = (
                 Configs.vodSourceList.toList() +

@@ -74,6 +74,12 @@ fun SearchKeyboard(
                 onSelected = { onInput(it.toString()) },
             )
         }
+        items(listOf(":", "/", ".", "@", "-", "_", "?", "=", "&", "%", "+", "#")) {
+            SearchKeyboardKey(
+                text = it,
+                onSelected = { onInput(it) },
+            )
+        }
     }
 }
 
