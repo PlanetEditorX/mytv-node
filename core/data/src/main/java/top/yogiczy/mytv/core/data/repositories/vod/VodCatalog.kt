@@ -19,6 +19,33 @@ object VodCatalog {
     private const val ANIME_TAG_ALL = "全部"
     private const val ANIME_TAG_TODAY = "今日"
 
+    /** 目录缓存时长；由设置页写入，0 表示关闭缓存 */
+    @Volatile
+    var cacheTtlMs: Long = 60L * 60L * 1000L
+
+    private data class CacheEntry(val at: Long, val value: Any)
+    private val cache = mutableMapOf<String, CacheEntry>()
+
+    fun clearCache() {
+        cache.clear()
+    }
+
+    private suspend fun <T> cached(key: String, load: suspend () -> T): T {
+        val ttl = cacheTtlMs
+        if (ttl <= 0L) return load()
+        val now = System.currentTimeMillis()
+        cache[key]?.let { hit ->
+            if (now - hit.at <= ttl) {
+                @Suppress("UNCHECKED_CAST")
+                return hit.value as T
+            }
+            cache.remove(key)
+        }
+        val value = load()
+        cache[key] = CacheEntry(now, value as Any)
+        return value
+    }
+
     /** 与番剧列表筛选条共用：全部 / 今日 / 周一 … 周日 */
     val ANIME_WEEK_FILTERS: List<String> = listOf(ANIME_TAG_ALL, ANIME_TAG_TODAY) + BangumiRepository.WEEKDAY_LABELS
 
@@ -40,52 +67,63 @@ object VodCatalog {
         count: Int = 30,
         tag: String = "",
         sort: String = "recommend",
-    ): List<VodItem> = when (type) {
-        VodType.ANIME -> animeList(start, count, tag, sort)
-        else -> DoubanRepository.recommend(type, start, count, tag, sort)
+    ): List<VodItem> = cached("recommend:$type:$start:$count:$tag:$sort") {
+        when (type) {
+            VodType.ANIME -> animeList(start, count, tag, sort)
+            else -> DoubanRepository.recommend(type, start, count, tag, sort)
+        }
     }
 
     /** 站点推荐：读取一个采集源首页最新内容，映射成可展示的目录条目。 */
     suspend fun siteRecommend(source: VodSource, limit: Int = 20): List<VodItem> =
-        VodCmsRepository.latest(source, limit).mapNotNull { item ->
-            if (item.name.isBlank()) null else VodItem(
-                id = "site:${item.name}",
-                title = item.name,
-                poster = item.pic,
-                year = item.year,
-                type = VodType.TV,
-                subtitle = source.name,
-            )
+        cached("site:${source.key}:$limit") {
+            VodCmsRepository.latest(source, limit).mapNotNull { item ->
+                if (item.name.isBlank()) null else VodItem(
+                    id = "site:${item.name}",
+                    title = item.name,
+                    poster = item.pic,
+                    year = item.year,
+                    type = VodType.TV,
+                    subtitle = source.name,
+                )
+            }
         }
 
     /** 详情：番剧新 id 带 `bgm:` 前缀走 Bangumi；站点推荐 id 先回目录按标题匹配 */
-    suspend fun detail(id: String, type: VodType): VodDetail {
+    suspend fun detail(id: String, type: VodType): VodDetail = cached("detail:$type:$id") {
         if (id.startsWith("site:")) {
             val title = id.removePrefix("site:")
             val hit = runCatching { search(title, type) }.getOrDefault(emptyList()).firstOrNull()
                 ?: runCatching { search(title, VodType.ANIME) }.getOrDefault(emptyList()).firstOrNull()
                 ?: throw IllegalStateException("站点推荐「$title」在目录中没有匹配项，可直接在详情页搜索片源")
-            return detail(hit.id, hit.type)
-        }
-        return when {
-            type == VodType.ANIME && id.startsWith(BangumiRepository.ID_PREFIX) ->
-                BangumiRepository.detail(id)
-            else -> DoubanRepository.detail(id, type)
+            detail(hit.id, hit.type)
+        } else {
+            when {
+                type == VodType.ANIME && id.startsWith(BangumiRepository.ID_PREFIX) ->
+                    BangumiRepository.detail(id)
+                else -> DoubanRepository.detail(id, type)
+            }
         }
     }
 
     /** 搜索：番剧走 Bangumi，其余沿用豆瓣 */
-    suspend fun search(keyword: String, type: VodType): List<VodItem> = when (type) {
-        VodType.ANIME -> BangumiRepository.search(keyword)
-        else -> DoubanRepository.search(keyword)
-    }
+    suspend fun search(keyword: String, type: VodType): List<VodItem> =
+        cached("search:$type:$keyword") {
+            when (type) {
+                VodType.ANIME -> BangumiRepository.search(keyword)
+                else -> DoubanRepository.search(keyword)
+            }
+        }
 
     /** 新番时间表（带播出时刻与当前话数），供番剧页/首页轮播使用 */
-    suspend fun animeSchedule(): List<VodItem> = BangumiRepository.schedule()
+    suspend fun animeSchedule(): List<VodItem> =
+        cached("anime:schedule") { BangumiRepository.schedule() }
 
     /** 番剧排行榜，支持翻页 */
     suspend fun animeRank(start: Int = 0, count: Int = 30): List<VodItem> =
-        BangumiRepository.rank(offset = start, limit = count)
+        cached("anime:rank:$start:$count") {
+            BangumiRepository.rank(offset = start, limit = count)
+        }
 
     /** 按年份浏览番剧：服务端 `air_date` 过滤，不再拿当前季列表在本地筛 */
     suspend fun animeByYear(
@@ -93,9 +131,12 @@ object VodCatalog {
         start: Int = 0,
         count: Int = 30,
         sort: String = "heat",
-    ): List<VodItem> {
-        if (year == "更早") return BangumiRepository.searchBefore(2018, start, count, sort)
-        return BangumiRepository.searchByYear(year, start, count, sort)
+    ): List<VodItem> = cached("anime:year:$year:$start:$count:$sort") {
+        if (year == "更早") {
+            BangumiRepository.searchBefore(2018, start, count, sort)
+        } else {
+            BangumiRepository.searchByYear(year, start, count, sort)
+        }
     }
 
     private suspend fun animeList(

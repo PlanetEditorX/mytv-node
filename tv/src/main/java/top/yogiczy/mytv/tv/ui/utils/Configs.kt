@@ -215,6 +215,9 @@ object Configs {
         /** 追番列表 */
         VOD_FOLLOW_LIST,
 
+        /** 点播数据缓存小时数，0=不缓存 */
+        VOD_CACHE_TTL_HOURS,
+
         /** 被关闭的内置采集源（按名称） */
         VOD_BUILTIN_DISABLED,
 
@@ -265,8 +268,11 @@ object Configs {
         /** 主界面显示推荐内容行 */
         UI_SHOW_HOME_RECOMMEND,
 
-        /** 主界面模块顺序（逗号分隔：nav,recent,carousel,rows） */
+        /** 主界面模块顺序（逗号分隔） */
         UI_HOME_SECTION_ORDER,
+
+        /** 主界面隐藏的模块（逗号分隔） */
+        UI_HOME_SECTION_HIDDEN,
 
         /** 使用经典选台界面 */
         UI_USE_CLASSIC_PANEL_SCREEN,
@@ -1038,12 +1044,29 @@ object Configs {
 
     /** 主界面模块顺序：nav(导航) / recent(最近) / carousel(轮播) / rows(推荐) */
     var uiHomeSectionOrder: String
-        get() = SP.getString(KEY.UI_HOME_SECTION_ORDER.name, DEFAULT_HOME_SECTION_ORDER)
-            ?.takeIf { it.isNotBlank() } ?: DEFAULT_HOME_SECTION_ORDER
+        get() = normalizeHomeSectionOrder(
+            SP.getString(KEY.UI_HOME_SECTION_ORDER.name, DEFAULT_HOME_SECTION_ORDER)
+                ?.takeIf { it.isNotBlank() } ?: DEFAULT_HOME_SECTION_ORDER
+        )
         set(value) = SP.putString(
             KEY.UI_HOME_SECTION_ORDER.name,
             normalizeHomeSectionOrder(value),
         )
+
+    /** 主界面隐藏的模块，默认全部显示 */
+    var uiHomeSectionHidden: String
+        get() = normalizeHomeSectionHidden(
+            SP.getString(KEY.UI_HOME_SECTION_HIDDEN.name, "") ?: ""
+        )
+        set(value) = SP.putString(
+            KEY.UI_HOME_SECTION_HIDDEN.name,
+            normalizeHomeSectionHidden(value),
+        )
+
+    /** 点播/番剧目录缓存小时数；0 表示每次都重新请求 */
+    var vodCacheTtlHours: Int
+        get() = SP.getInt(KEY.VOD_CACHE_TTL_HOURS.name, 1).coerceIn(0, 24)
+        set(value) = SP.putInt(KEY.VOD_CACHE_TTL_HOURS.name, value.coerceIn(0, 24))
 
     /** 使用经典选台界面（默认开：三段式的组/台/节目单一眼看全，比默认列表好用） */
     var uiUseClassicPanelScreen: Boolean
@@ -1932,19 +1955,29 @@ object Configs {
         )
     }
 }
-private const val DEFAULT_HOME_SECTION_ORDER = "nav,recent,carousel,rows"
-private val HOME_SECTION_IDS = listOf("nav", "recent", "carousel", "rows")
+private const val DEFAULT_HOME_SECTION_ORDER =
+    "nav,recent,carousel,follow,site,animeHot,animeRank,tv,movie"
+private val HOME_ROW_IDS = listOf("follow", "site", "animeHot", "animeRank", "tv", "movie")
+private val HOME_SECTION_IDS = listOf("nav", "recent", "carousel") + HOME_ROW_IDS
 
 /** 去重、补全并过滤未知模块，保证顺序配置始终可用 */
 internal fun normalizeHomeSectionOrder(raw: String): String {
     val ordered = raw.split(",")
         .map { it.trim() }
+        .flatMap { if (it == "rows") HOME_ROW_IDS else listOf(it) }
         .filter { it in HOME_SECTION_IDS }
         .distinct()
         .toMutableList()
     HOME_SECTION_IDS.forEach { if (it !in ordered) ordered.add(it) }
     return ordered.joinToString(",")
 }
+
+internal fun normalizeHomeSectionHidden(raw: String): String =
+    raw.split(",")
+        .map { it.trim() }
+        .filter { it in HOME_SECTION_IDS }
+        .distinct()
+        .joinToString(",")
 
 private val STARTUP_SCREENS = setOf(Screens.Home.name, Screens.Live.name, "TV", "MOVIE", "ANIME")
 private val EPG_TIMEZONE_WARNING_MODES = setOf("OFF", "ALWAYS", "DEBUG")

@@ -62,7 +62,7 @@ private val YEAR_FILTERS =
     listOf("全部", "2026", "2025", "2024", "2023", "2022", "2021", "2020", "2019", "2018", "更早")
 private val SORT_OPTIONS = listOf("推荐" to "recommend", "评分" to "rank", "最新" to "time")
 private val ANIME_SORT_OPTIONS = listOf("热度" to "heat", "评分" to "rank")
-private val ANIME_YEARS = listOf("2026", "2025", "2024", "2023", "2022", "2021", "2020", "2019", "更早")
+private val ANIME_YEARS = listOf("2026", "2024", "2023", "2022", "2021", "2020", "2019", "更早")
 private val ANIME_TABS = listOf("时间表", "排行榜", "追番") + ANIME_YEARS
 private val WEEKDAY_LABELS = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
 

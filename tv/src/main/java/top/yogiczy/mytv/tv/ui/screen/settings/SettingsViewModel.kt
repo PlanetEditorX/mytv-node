@@ -24,6 +24,8 @@ import top.yogiczy.mytv.tv.ui.screen.Screens
 import top.yogiczy.mytv.tv.ui.screen.components.AppThemeDef
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.VideoPlayerDisplayMode
 import top.yogiczy.mytv.tv.ui.utils.Configs
+import top.yogiczy.mytv.core.data.repositories.vod.VodCatalog
+import top.yogiczy.mytv.tv.ui.utils.normalizeHomeSectionHidden
 import top.yogiczy.mytv.tv.ui.utils.normalizeHomeSectionOrder
 
 class SettingsViewModel : ViewModel() {
@@ -473,7 +475,34 @@ class SettingsViewModel : ViewModel() {
             afterSetWhenCloudSyncAutoPull()
         }
 
-    /** 把首页模块上移/下移一位；导航固定头部，只允许 recent/carousel/rows 调整。 */
+    private var _uiHomeSectionHidden by mutableStateOf(Configs.uiHomeSectionHidden)
+    var uiHomeSectionHidden: String
+        get() = _uiHomeSectionHidden
+        set(value) {
+            _uiHomeSectionHidden = normalizeHomeSectionHidden(value)
+            Configs.uiHomeSectionHidden = _uiHomeSectionHidden
+            afterSetWhenCloudSyncAutoPull()
+        }
+
+    fun toggleHomeSectionHidden(section: String) {
+        val hidden = _uiHomeSectionHidden.split(",")
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .toMutableSet()
+        if (!hidden.add(section)) hidden.remove(section)
+        uiHomeSectionHidden = hidden.joinToString(",")
+    }
+
+    private var _vodCacheTtlHours by mutableStateOf(Configs.vodCacheTtlHours)
+    var vodCacheTtlHours: Int
+        get() = _vodCacheTtlHours
+        set(value) {
+            _vodCacheTtlHours = value.coerceIn(0, 24)
+            Configs.vodCacheTtlHours = _vodCacheTtlHours
+            VodCatalog.cacheTtlMs = _vodCacheTtlHours * 60L * 60L * 1000L
+        }
+
+    /** 把首页模块上移/下移一位；导航固定头部，其余模块都可调整。 */
     fun moveHomeSection(section: String, delta: Int) {
         val order = _uiHomeSectionOrder.split(",").toMutableList()
         val from = order.indexOf(section)
@@ -1000,6 +1029,8 @@ class SettingsViewModel : ViewModel() {
         _uiShowHomeCarousel = Configs.uiShowHomeCarousel
         _uiShowHomeRecommend = Configs.uiShowHomeRecommend
         _uiHomeSectionOrder = Configs.uiHomeSectionOrder
+        _uiHomeSectionHidden = Configs.uiHomeSectionHidden
+        _vodCacheTtlHours = Configs.vodCacheTtlHours
         _uiUseClassicPanelScreen = Configs.uiUseClassicPanelScreen
         _uiDensityScaleRatio = Configs.uiDensityScaleRatio
         _uiFontScaleRatio = Configs.uiFontScaleRatio

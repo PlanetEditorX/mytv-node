@@ -11,11 +11,13 @@ import androidx.compose.runtime.getValue
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import top.yogiczy.mytv.core.data.repositories.vod.VodCatalog
 import top.yogiczy.mytv.tv.dlna.DlnaCastState
 import top.yogiczy.mytv.tv.dlna.DlnaRenderer
 import top.yogiczy.mytv.tv.ui.App
 import top.yogiczy.mytv.tv.ui.screen.casting.CastingScreen
 import top.yogiczy.mytv.tv.ui.theme.MyTvTheme
+import top.yogiczy.mytv.tv.ui.utils.Configs
 import top.yogiczy.mytv.tv.utlis.HttpServer
 import kotlin.system.exitProcess
 
@@ -24,6 +26,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        VodCatalog.cacheTtlMs = Configs.vodCacheTtlHours * 60L * 60L * 1000L
 
         setContent {
             WindowCompat.setDecorFitsSystemWindows(window, false)

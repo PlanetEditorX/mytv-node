@@ -87,75 +87,41 @@ fun SettingsUiScreen(
             )
         }
 
-    item {
-        val showRecent = settingsViewModel.uiShowRecentWatching
+    HOME_LAYOUT_SECTIONS.forEach { section ->
+        item {
+            HomeSectionOrderItem(
+                title = "${section.second}位置",
+                order = settingsViewModel.uiHomeSectionOrder,
+                section = section.first,
+                onMove = { settingsViewModel.moveHomeSection(section.first, it) },
+            )
+        }
+        item {
+            HomeSectionVisibilityItem(
+                title = "显示${section.second}",
+                visible = section.first !in settingsViewModel.uiHomeSectionHidden.split(","),
+                canHide = section.first != "nav",
+                onToggle = { settingsViewModel.toggleHomeSectionHidden(section.first) },
+            )
+        }
+    }
 
+    item {
+        val hours = settingsViewModel.vodCacheTtlHours
         SettingsListItem(
-            headlineContent = "主界面最近观看",
-            supportingContent = "关闭后主界面不再显示最近观看与播放进度",
-            trailingContent = {
-                Switch(showRecent, null)
-            },
+            headlineContent = "点播数据缓存",
+            supportingContent = "番剧/影视列表与详情缓存，减少来回切换时重复请求",
+            trailingContent = { Text(if (hours == 0) "不缓存" else "${hours} 小时") },
             onSelect = {
-                settingsViewModel.uiShowRecentWatching = !showRecent
+                settingsViewModel.vodCacheTtlHours = when (hours) {
+                    0 -> 1
+                    1 -> 3
+                    3 -> 6
+                    6 -> 12
+                    12 -> 24
+                    else -> 0
+                }
             },
-        )
-    }
-
-    item {
-        val showCarousel = settingsViewModel.uiShowHomeCarousel
-
-        SettingsListItem(
-            headlineContent = "本季热门轮播",
-            supportingContent = "关闭后主界面不再显示顶部大图轮播",
-            trailingContent = {
-                Switch(showCarousel, null)
-            },
-            onSelect = {
-                settingsViewModel.uiShowHomeCarousel = !showCarousel
-            },
-        )
-    }
-
-    item {
-        val showRecommend = settingsViewModel.uiShowHomeRecommend
-
-        SettingsListItem(
-            headlineContent = "首页推荐内容",
-            supportingContent = "关闭后只保留导航、最近观看和轮播",
-            trailingContent = {
-                Switch(showRecommend, null)
-            },
-            onSelect = {
-                settingsViewModel.uiShowHomeRecommend = !showRecommend
-            },
-        )
-    }
-
-    item {
-        HomeSectionOrderItem(
-            title = "最近观看位置",
-            order = settingsViewModel.uiHomeSectionOrder,
-            section = "recent",
-            onMove = { settingsViewModel.moveHomeSection("recent", it) },
-        )
-    }
-
-    item {
-        HomeSectionOrderItem(
-            title = "本季热门位置",
-            order = settingsViewModel.uiHomeSectionOrder,
-            section = "carousel",
-            onMove = { settingsViewModel.moveHomeSection("carousel", it) },
-        )
-    }
-
-    item {
-        HomeSectionOrderItem(
-            title = "推荐内容位置",
-            order = settingsViewModel.uiHomeSectionOrder,
-            section = "rows",
-            onMove = { settingsViewModel.moveHomeSection("rows", it) },
         )
     }
 
@@ -256,6 +222,39 @@ fun SettingsUiScreen(
     }
 }
 
+private val HOME_LAYOUT_SECTIONS = listOf(
+    "nav" to "内容导航",
+    "recent" to "最近观看",
+    "carousel" to "本季热门轮播",
+    "follow" to "追番更新",
+    "site" to "站点推荐",
+    "animeHot" to "番剧 · 本季热播",
+    "animeRank" to "番剧 · 高分经典",
+    "tv" to "电视剧",
+    "movie" to "电影",
+)
+
+@Composable
+private fun HomeSectionVisibilityItem(
+    title: String,
+    visible: Boolean,
+    canHide: Boolean,
+    onToggle: () -> Unit,
+) {
+    SettingsListItem(
+        headlineContent = title,
+        supportingContent = if (canHide) {
+            "关闭后该模块不显示在主界面"
+        } else {
+            "内容导航固定显示，避免隐藏后无法进入其他页面"
+        },
+        trailingContent = {
+            Switch(visible, null)
+        },
+        onSelect = { if (canHide) onToggle() },
+    )
+}
+
 @Composable
 private fun HomeSectionOrderItem(
     title: String,
@@ -263,12 +262,7 @@ private fun HomeSectionOrderItem(
     section: String,
     onMove: (Int) -> Unit,
 ) {
-    val labels = mapOf(
-        "nav" to "导航",
-        "recent" to "最近观看",
-        "carousel" to "本季热门",
-        "rows" to "推荐内容",
-    )
+    val labels = HOME_LAYOUT_SECTIONS.toMap()
     val parts = order.split(",").filter { it.isNotBlank() }
     val position = parts.indexOf(section).takeIf { it >= 0 }?.plus(1) ?: 1
     val summary = parts.mapNotNull { labels[it] }.joinToString(" → ")

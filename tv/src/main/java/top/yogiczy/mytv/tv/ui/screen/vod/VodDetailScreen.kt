@@ -208,6 +208,32 @@ private fun VodDetailContent(
         }
     }
 
+    val onToggleFollow: () -> Unit = {
+        if (followed) {
+            Configs.removeVodFollow(historyKey)
+            followed = false
+        } else {
+            Configs.recordVodFollow(
+                VodFollow(
+                    key = historyKey,
+                    vodId = item.id,
+                    type = item.type.name,
+                    title = item.title,
+                    poster = item.poster,
+                    knownEpisodes = detail.episodesCount,
+                    baselineSet = detail.episodesCount > 0,
+                    totalEpisodes = detail.episodesCount,
+                    lastWatchedEpisodeIndex = history?.episodeIndex ?: -1,
+                    lastWatchedEpisodeName = history?.episodeName.orEmpty(),
+                    positionMs = history?.positionMs ?: 0L,
+                    durationMs = history?.durationMs ?: 0L,
+                    updatedAt = System.currentTimeMillis(),
+                )
+            )
+            followed = true
+        }
+    }
+
     Row(
         modifier = Modifier
             .fillMaxSize()
@@ -277,61 +303,8 @@ private fun VodDetailContent(
 
             if (isAnime) {
                 Spacer(Modifier.height(12.dp))
-                Button(
-                    onClick = {
-                        if (followed) {
-                            Configs.removeVodFollow(historyKey)
-                            followed = false
-                        } else {
-                            Configs.recordVodFollow(
-                                VodFollow(
-                                    key = historyKey,
-                                    vodId = item.id,
-                                    type = item.type.name,
-                                    title = item.title,
-                                    poster = item.poster,
-                                    knownEpisodes = detail.episodesCount,
-                                    baselineSet = detail.episodesCount > 0,
-                                    totalEpisodes = detail.episodesCount,
-                                    lastWatchedEpisodeIndex = history?.episodeIndex ?: -1,
-                                    lastWatchedEpisodeName = history?.episodeName.orEmpty(),
-                                    positionMs = history?.positionMs ?: 0L,
-                                    durationMs = history?.durationMs ?: 0L,
-                                    updatedAt = System.currentTimeMillis(),
-                                )
-                            )
-                            followed = true
-                        }
-                    },
-                    modifier = Modifier.handleKeyEvents(
-                        onSelect = {
-                            if (followed) {
-                                Configs.removeVodFollow(historyKey)
-                                followed = false
-                            } else {
-                                Configs.recordVodFollow(
-                                    VodFollow(
-                                        key = historyKey,
-                                        vodId = item.id,
-                                        type = item.type.name,
-                                        title = item.title,
-                                        poster = item.poster,
-                                        knownEpisodes = detail.episodesCount,
-                                        baselineSet = detail.episodesCount > 0,
-                                        totalEpisodes = detail.episodesCount,
-                                        lastWatchedEpisodeIndex = history?.episodeIndex ?: -1,
-                                        lastWatchedEpisodeName = history?.episodeName.orEmpty(),
-                                        positionMs = history?.positionMs ?: 0L,
-                                        durationMs = history?.durationMs ?: 0L,
-                                        updatedAt = System.currentTimeMillis(),
-                                    )
-                                )
-                                followed = true
-                            }
-                        },
-                    ),
-                ) {
-                    Text(if (followed) "已追番" else "追番")
+                Button(onClick = onToggleFollow) {
+                    Text(if (followed) "已追番 · 点击取消" else "追番")
                 }
             }
 

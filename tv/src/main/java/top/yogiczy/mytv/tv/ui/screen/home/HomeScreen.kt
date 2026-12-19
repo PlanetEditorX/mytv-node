@@ -66,6 +66,7 @@ import top.yogiczy.mytv.core.data.entities.channel.Channel
 import top.yogiczy.mytv.core.data.entities.epg.EpgList
 import top.yogiczy.mytv.core.data.entities.epg.EpgList.Companion.recentProgramme
 import top.yogiczy.mytv.core.data.entities.vod.BUILTIN_VOD_CMS_SOURCES
+import top.yogiczy.mytv.core.data.entities.vod.VodFollow
 import top.yogiczy.mytv.core.data.entities.vod.VodItem
 import top.yogiczy.mytv.core.data.entities.vod.VodPlayHistory
 import top.yogiczy.mytv.core.data.entities.vod.VodPlayHistoryList
@@ -145,11 +146,24 @@ fun HomeScreen(
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             HomeTopBar(now = now)
+            val hiddenSections = Configs.uiHomeSectionHidden
+                .split(",")
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+                .toSet()
             val sectionOrder = Configs.uiHomeSectionOrder
                 .split(",")
                 .map { it.trim() }
-                .filter { it in setOf("nav", "recent", "carousel", "rows") }
-                .ifEmpty { listOf("nav", "recent", "carousel", "rows") }
+                .filter {
+                    it in setOf(
+                        "nav", "recent", "carousel", "follow", "site",
+                        "animeHot", "animeRank", "tv", "movie",
+                    ) && it !in hiddenSections
+                }
+                .ifEmpty { listOf("nav") }
+            val currentYear = remember {
+                java.util.Calendar.getInstance().get(java.util.Calendar.YEAR).toString()
+            }
 
             sectionOrder.forEach { section ->
                 when (section) {
@@ -181,10 +195,7 @@ fun HomeScreen(
                         )
                     }
 
-                    "recent" -> if (
-                        Configs.uiShowRecentWatching &&
-                        (recentChannels.isNotEmpty() || recentVod.isNotEmpty())
-                    ) {
+                    "recent" -> if (recentChannels.isNotEmpty() || recentVod.isNotEmpty()) {
                         RecentRow(
                             channels = recentChannels,
                             vod = recentVod,
@@ -194,19 +205,49 @@ fun HomeScreen(
                         )
                     }
 
-                    "carousel" -> if (Configs.uiShowHomeCarousel) {
-                        HomeCarousel(
-                            onMediaSelected = onMediaSelected,
-                            onOpenVod = onOpenVod,
-                        )
-                    }
+                    "carousel" -> HomeCarousel(
+                        onMediaSelected = onMediaSelected,
+                        onOpenVod = onOpenVod,
+                    )
 
-                    "rows" -> if (Configs.uiShowHomeRecommend) {
-                        HomeRecommendRows(
-                            onMediaSelected = onMediaSelected,
-                            onOpenVod = onOpenVod,
-                        )
-                    }
+                    "follow" -> HomeFollowRow(onMediaSelected = onMediaSelected)
+
+                    "site" -> HomeSiteRecommendRow(
+                        onMediaSelected = onMediaSelected,
+                        onOpenVod = onOpenVod,
+                    )
+
+                    "animeHot" -> HomeRecommendRow(
+                        title = "番剧 · 本季热播",
+                        type = VodType.ANIME,
+                        load = { VodCatalog.animeByYear(currentYear, 0, 20, "heat") },
+                        onMediaSelected = onMediaSelected,
+                        onMore = { onOpenVod(VodType.ANIME) },
+                    )
+
+                    "animeRank" -> HomeRecommendRow(
+                        title = "番剧 · 高分经典",
+                        type = VodType.ANIME,
+                        load = { VodCatalog.animeRank(0, 20) },
+                        onMediaSelected = onMediaSelected,
+                        onMore = { onOpenVod(VodType.ANIME) },
+                    )
+
+                    "tv" -> HomeRecommendRow(
+                        title = "电视剧",
+                        type = VodType.TV,
+                        load = { VodCatalog.recommend(VodType.TV, 0, 20) },
+                        onMediaSelected = onMediaSelected,
+                        onMore = { onOpenVod(VodType.TV) },
+                    )
+
+                    "movie" -> HomeRecommendRow(
+                        title = "电影",
+                        type = VodType.MOVIE,
+                        load = { VodCatalog.recommend(VodType.MOVIE, 0, 20) },
+                        onMediaSelected = onMediaSelected,
+                        onMore = { onOpenVod(VodType.MOVIE) },
+                    )
                 }
             }
         }
@@ -409,6 +450,76 @@ private fun HomeCarousel(
 }
 
 @Composable
+private fun HomeSiteRecommendRow(
+    onMediaSelected: (VodItem) -> Unit,
+    onOpenVod: (VodType) -> Unit,
+) {
+    val siteSources = remember {
+        (
+            Configs.vodSourceList.toList() +
+                listOfNotNull(Configs.vodSourceCurrent.takeIf {
+                    it.directApi.isNotBlank() || it.url.isNotBlank()
+                }) +
+                BUILTIN_VOD_CMS_SOURCES.filter { it.name !in Configs.vodBuiltinDisabled }.take(4)
+            ).distinctBy { it.key }
+    }
+    if (siteSources.isEmpty()) return
+    HomeRecommendRow(
+        title = "站点推荐",
+        type = VodType.TV,
+        load = {
+            siteSources.firstNotNullOfOrNull { source ->
+                runCatching { VodCatalog.siteRecommend(source, 20) }
+                    .getOrDefault(emptyList())
+                    .takeIf { it.isNotEmpty() }
+            }.orEmpty()
+        },
+        onMediaSelected = onMediaSelected,
+        onMore = { onOpenVod(VodType.TV) },
+    )
+}
+
+@Composable
+private fun HomeFollowRow(onMediaSelected: (VodItem) -> Unit) {
+    val follows = Configs.vodFollowList
+        .filter {
+            !it.isFinished &&
+                (it.newEpisodes > 0 || it.lastWatchedEpisodeIndex < it.totalEpisodes - 1)
+        }
+        .sortedWith(
+            compareByDescending<VodFollow> { it.newEpisodes > 0 }
+                .thenByDescending { it.updatedAt }
+        )
+    if (follows.isEmpty()) return
+    HomeRecommendRow(
+        title = "追番更新",
+        type = VodType.ANIME,
+        load = {
+            follows.map { follow ->
+                val progress = if (follow.lastWatchedEpisodeIndex >= 0) {
+                    "看到第${follow.lastWatchedEpisodeIndex + 1}集"
+                } else {
+                    "尚未观看"
+                }
+                val update = if (follow.newEpisodes > 0) "更新 +${follow.newEpisodes}" else ""
+                VodItem(
+                    id = follow.vodId,
+                    title = follow.title,
+                    poster = follow.poster,
+                    type = VodType.ANIME,
+                    subtitle = listOf(update, progress)
+                        .filter { it.isNotBlank() }
+                        .joinToString(" · "),
+                )
+            }
+        },
+        onMediaSelected = onMediaSelected,
+        onMore = {},
+        allowMore = false,
+    )
+}
+
+@Composable
 private fun HomeRecommendRows(
     onMediaSelected: (VodItem) -> Unit,
     onOpenVod: (VodType) -> Unit,
@@ -456,13 +567,6 @@ private fun HomeRecommendRows(
             onMore = { onOpenVod(VodType.ANIME) },
         )
         HomeRecommendRow(
-            title = "番剧 · 2025",
-            type = VodType.ANIME,
-            load = { VodCatalog.animeByYear("2025", 0, 20, "rank") },
-            onMediaSelected = onMediaSelected,
-            onMore = { onOpenVod(VodType.ANIME) },
-        )
-        HomeRecommendRow(
             title = "电视剧",
             type = VodType.TV,
             load = { VodCatalog.recommend(VodType.TV, 0, 20) },
@@ -486,6 +590,7 @@ private fun HomeRecommendRow(
     load: suspend () -> List<VodItem>,
     onMediaSelected: (VodItem) -> Unit,
     onMore: () -> Unit,
+    allowMore: Boolean = true,
 ) {
     var items by remember(title) { mutableStateOf<List<VodItem>>(emptyList()) }
     var loading by remember(title) { mutableStateOf(true) }
@@ -507,7 +612,7 @@ private fun HomeRecommendRow(
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f),
         )
         Spacer(Modifier.weight(1f))
-        if (items.isNotEmpty()) {
+        if (allowMore && items.isNotEmpty()) {
             var focused by remember { mutableStateOf(false) }
             Text(
                 "查看更多 ›",
