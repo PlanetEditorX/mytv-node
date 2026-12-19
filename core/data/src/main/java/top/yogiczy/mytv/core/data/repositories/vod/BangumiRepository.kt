@@ -297,8 +297,26 @@ object BangumiRepository : Loggable("BangumiRepository") {
         return (elapsed / (rule.intervalDays * DAY_MS)).toInt() + 1
     }
 
-    /** 排行榜：`GET /v0/subjects?type=2&sort=rank`（type=2 动画） */
+    /** 镜像数组按 offset/limit 切片；越界/空返回 null，由调用方回退线上接口。 */
+    private fun sliceMirror(arr: JsonArray, offset: Int, limit: Int): List<VodItem>? {
+        if (offset < 0 || limit <= 0 || offset >= arr.size) return null
+        val end = minOf(arr.size, offset + limit)
+        return arr.subList(offset, end).mapNotNull { el ->
+            (el as? JsonObject)?.let { parseSubject(it, 0) }
+        }.takeIf { it.isNotEmpty() }
+    }
+
+    private suspend fun mirrorPage(path: String, offset: Int, limit: Int): List<VodItem>? {
+        val arr = runCatching { getMirror(path) }.getOrNull() as? JsonArray ?: return null
+        return sliceMirror(arr, offset, limit)
+    }
+
+    private fun sortKey(sort: String): String = if (sort == "heat") "heat" else "score"
+
+    /** 排行榜：优先读每日镜像（前 200 名），超出范围再回退 `GET /v0/subjects?sort=rank`。 */
     suspend fun rank(offset: Int = 0, limit: Int = 30): List<VodItem> {
+        mirrorPage("rank.json", offset, limit)?.let { return it }
+
         val root = runCatching {
             get("$BASE/v0/subjects?type=2&sort=rank&limit=$limit&offset=$offset")
         }.onFailure { log.e("拉取 Bangumi 排行榜失败", it) }.getOrNull() as? JsonObject ?: return emptyList()
@@ -320,6 +338,8 @@ object BangumiRepository : Loggable("BangumiRepository") {
         sort: String = "heat",
     ): List<VodItem> {
         val y = year.toIntOrNull() ?: return emptyList()
+        // 镜像只存每年热度/评分前 30；翻页超出时回退线上搜索接口。
+        mirrorPage("year-$y-${sortKey(sort)}.json", offset, limit)?.let { return it }
         return searchByAirDate(
             from = "%04d-01-01".format(y),
             to = "%04d-01-01".format(y + 1),
@@ -334,14 +354,17 @@ object BangumiRepository : Loggable("BangumiRepository") {
         beforeYear: Int,
         offset: Int = 0,
         limit: Int = 30,
-        sort: String = "rank",
-    ): List<VodItem> = searchByAirDate(
-        from = "",
-        to = "%04d-01-01".format(beforeYear),
-        offset = offset,
-        limit = limit,
-        sort = sort,
-    )
+        sort: String = "score",
+    ): List<VodItem> {
+        mirrorPage("before-$beforeYear-${sortKey(sort)}.json", offset, limit)?.let { return it }
+        return searchByAirDate(
+            from = "",
+            to = "%04d-01-01".format(beforeYear),
+            offset = offset,
+            limit = limit,
+            sort = sort,
+        )
+    }
 
     private suspend fun searchByAirDate(
         from: String,

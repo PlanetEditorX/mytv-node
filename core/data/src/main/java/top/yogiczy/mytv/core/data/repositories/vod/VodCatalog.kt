@@ -400,9 +400,9 @@ object VodCatalog {
         sort: String,
     ): List<VodItem> {
         // 年份 / 更早：Bangumi 搜索接口真分页
-        if (tag == "更早") return animeByYear(tag, start, count, if (sort == "rank") "rank" else "heat")
+        if (tag == "更早") return animeByYear(tag, start, count, if (sort == "score") "score" else "heat")
         if (tag.length == 4 && tag.all { it.isDigit() }) {
-            return animeByYear(tag, start, count, if (sort == "rank") "rank" else "heat")
+            return animeByYear(tag, start, count, if (sort == "score") "score" else "heat")
         }
 
         if (sort == "rank") {
