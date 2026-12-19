@@ -42,7 +42,9 @@ object VodCatalog {
             cache.remove(key)
         }
         val value = load()
-        cache[key] = CacheEntry(now, value as Any)
+        if (value !is Collection<*> || value.isNotEmpty()) {
+            cache[key] = CacheEntry(now, value as Any)
+        }
         return value
     }
 

@@ -17,6 +17,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import top.yogiczy.mytv.core.data.entities.vod.VodDetail
 import top.yogiczy.mytv.core.data.entities.vod.VodItem
 import top.yogiczy.mytv.core.data.entities.vod.VodType
+import top.yogiczy.mytv.core.data.network.BangumiDirect
 import top.yogiczy.mytv.core.data.network.BangumiEch
 import top.yogiczy.mytv.core.data.network.request
 import top.yogiczy.mytv.core.data.utils.Loggable
@@ -62,6 +63,9 @@ object BangumiRepository : Loggable("BangumiRepository") {
         val body = runCatching { BangumiEch.requestText(url, headers = headers) }
             .onFailure { log.w("Bangumi ECH 直连失败，回退普通直连：$url（${it.message}）") }
             .getOrNull()
+            ?: runCatching { BangumiDirect.requestText(url, headers = headers) }
+                .onFailure { log.w("Bangumi 新边缘直连失败：$url（${it.message}）") }
+                .getOrNull()
             ?: url.request(
                 builder = { rb ->
                     headers.forEach { (k, v) -> rb.header(k, v) }
@@ -79,6 +83,16 @@ object BangumiRepository : Loggable("BangumiRepository") {
         val body = runCatching { BangumiEch.requestText(url, method = "POST", body = payload, headers = headers) }
             .onFailure { log.w("Bangumi ECH 直连失败，回退普通直连：$url（${it.message}）") }
             .getOrNull()
+            ?: runCatching {
+                BangumiDirect.requestText(
+                    url,
+                    method = "POST",
+                    body = payload,
+                    headers = headers,
+                )
+            }
+                .onFailure { log.w("Bangumi 新边缘直连失败：$url（${it.message}）") }
+                .getOrNull()
             ?: url.request(
                 builder = { rb ->
                     headers.forEach { (k, v) -> rb.header(k, v) }

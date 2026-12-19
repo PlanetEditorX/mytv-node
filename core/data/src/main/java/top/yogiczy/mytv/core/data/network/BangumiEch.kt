@@ -321,3 +321,54 @@ class EchRequiredTrustManager(private val delegate: X509TrustManager) : X509Trus
         override fun getDomainEncryptionMode(hostname: String): DomainEncryptionMode = DomainEncryptionMode.REQUIRED
     }
 }
+
+/**
+ * `*.bgm.tv` ���±�Ե��ֱַ�����ס�
+ *
+ * 2026-12 �� api.bgm.tv / lain.bgm.tv �ڲ��ֵ��������� [EDGE_IP]��
+ * �� Cloudflare ECH ��ַ��������ʧ�ܣ�����̶��±�Ե IP��SNI ������ʵ������
+ * ֤�鰴ϵͳ CA ����У�顣ֻ��Ϊ ECH ʧ�ܺ�������ˡ�
+ */
+object BangumiDirect : Loggable("BangumiDirect") {
+    private const val EDGE_IP = "198.19.10.106"
+
+    private val client: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .dns(object : Dns {
+                override fun lookup(hostname: String): List<InetAddress> =
+                    if (hostname.endsWith("bgm.tv", ignoreCase = true)) {
+                        listOf(InetAddress.getByName(EDGE_IP))
+                    } else {
+                        Dns.SYSTEM.lookup(hostname)
+                    }
+            })
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(15, TimeUnit.SECONDS)
+            .writeTimeout(15, TimeUnit.SECONDS)
+            .callTimeout(20, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
+            .build()
+    }
+
+    suspend fun requestText(
+        url: String,
+        method: String = "GET",
+        body: String? = null,
+        headers: Map<String, String> = emptyMap(),
+    ): String = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val builder = Request.Builder().url(url)
+        headers.forEach { (k, v) -> builder.header(k, v) }
+        when (method.uppercase()) {
+            "POST" -> builder.post((body ?: "").toRequestBody("application/json".toMediaType()))
+            "HEAD" -> builder.head()
+            else -> builder.get()
+        }
+        client.newCall(builder.build()).execute().use { response ->
+            val text = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                throw IOException("HTTP ${response.code}��${text.take(160)}")
+            }
+            text
+        }
+    }
+}
