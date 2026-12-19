@@ -47,6 +47,13 @@ class VodSearchTitleVariantsTest {
     }
 
     @Test
+    fun shortTitle_getsPrefixTrimmedVariants() {
+        val out = vodSearchTitleVariants("超辉夜姬!")
+        assertTrue(out.contains("辉夜姬"))
+        assertTrue(out.contains("夜姬"))
+    }
+
+    @Test
     fun blankTitle_returnsEmpty() {
         assertTrue(vodSearchTitleVariants("   ").isEmpty())
     }

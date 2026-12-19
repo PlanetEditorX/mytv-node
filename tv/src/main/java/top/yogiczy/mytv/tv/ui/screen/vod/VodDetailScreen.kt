@@ -34,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -79,6 +80,7 @@ fun VodDetailScreen(
     onBackPressed: () -> Unit = {},
 ) {
     val type = VodType.fromKey(typeKey)
+    val context = LocalContext.current
     var detail by remember(id, type) { mutableStateOf<VodDetail?>(null) }
     var loading by remember(id, type) { mutableStateOf(true) }
     var error by remember(id, type) { mutableStateOf<String?>(null) }
@@ -124,12 +126,13 @@ fun VodDetailScreen(
             return@LaunchedEffect
         }
 
+        val aliases = BangumiTitleIndex.aliases(context, item.title)
         val result = runCatching {
             VodPlaybackResolver.resolveAll(
                 sources = sources,
                 title = item.title,
                 year = item.year,
-                extraTitles = detail?.searchTitles.orEmpty(),
+                extraTitles = detail?.searchTitles.orEmpty() + aliases,
                 onStage = { stage -> sourceState = VodSourceState.Loading(stage) },
                 onProgress = { done, total, found ->
                     val elapsedSec = (System.currentTimeMillis() - searchStartedAt) / 1000
