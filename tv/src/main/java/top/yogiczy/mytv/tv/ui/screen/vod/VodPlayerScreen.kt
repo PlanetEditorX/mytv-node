@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import coil.compose.AsyncImage
+import java.util.Locale
 import kotlinx.coroutines.delay
 import top.yogiczy.mytv.core.data.entities.channel.ChannelLine
 import top.yogiczy.mytv.core.data.entities.vod.VodPlayHistory
@@ -67,6 +68,12 @@ private const val OSD_HIDE_DELAY_MS = 4_000L
 private val SPEED_STEPS = floatArrayOf(0.75f, 1f, 1.25f, 1.5f, 2f)
 /** 左右键快进步长档位 */
 private val SEEK_STEPS_MS = longArrayOf(5_000L, 10_000L, 30_000L, 60_000L)
+
+private fun formatSpeed(bps: Long): String = when {
+    bps >= 1_000_000L -> String.format(Locale.US, "%.1f MB/s", bps / 1_000_000.0)
+    bps >= 1_000L -> String.format(Locale.US, "%.0f KB/s", bps / 1_000.0)
+    else -> ""
+}
 
 /**
  * 点播播放页：复用直播的播放内核，做播放/暂停、快进快退、续播保存与播放中设置
@@ -1008,11 +1015,29 @@ fun VodPlayerScreen(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     CircularProgressIndicator(modifier = Modifier.width(26.dp).height(26.dp))
-                    Text(
-                        text = if (autoSwitchAt > 0L) "缓冲较慢，准备自动换源…" else "正在缓冲…",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = Color.White,
-                    )
+                    Column {
+                        Text(
+                            text = if (autoSwitchAt > 0L) "缓冲较慢，准备自动换源…" else "正在加载…",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = Color.White,
+                        )
+                        val details = buildList {
+                            formatSpeed(playerState.downloadBps).takeIf { it.isNotBlank() }?.let { add(it) }
+                            if (playerState.bufferedDurationMs > 0L) {
+                                add("已缓冲 ${playerState.bufferedDurationMs / 1000}s")
+                            }
+                            if (playerState.videoHeight > 0) {
+                                add("${playerState.videoHeight}P")
+                            }
+                        }
+                        if (details.isNotEmpty()) {
+                            Text(
+                                text = details.joinToString(" · "),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color.White.copy(alpha = 0.72f),
+                            )
+                        }
+                    }
                 }
             }
         }

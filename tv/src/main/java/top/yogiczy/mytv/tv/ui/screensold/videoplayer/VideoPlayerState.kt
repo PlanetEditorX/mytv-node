@@ -7,6 +7,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -61,6 +62,16 @@ class VideoPlayerState(
     /** 当前播放位置 */
     var currentPosition by mutableLongStateOf(0L)
 
+    /** 当前下载速度（字节/秒），0 表示未知 */
+    var downloadBps by mutableLongStateOf(0L)
+
+    /** 已缓冲时长（毫秒） */
+    var bufferedDurationMs by mutableLongStateOf(0L)
+
+    /** 当前视频分辨率 */
+    var videoWidth by mutableIntStateOf(0)
+    var videoHeight by mutableIntStateOf(0)
+
     /** 当前音量 */
     private var _volume by mutableFloatStateOf(1f)
     var volume: Float
@@ -76,6 +87,8 @@ class VideoPlayerState(
     fun prepare(line: ChannelLine) {
         error = null
         metadata = VideoPlayer.Metadata()
+        downloadBps = 0L
+        bufferedDurationMs = 0L
 
         // 先盖黑，等首帧到了再撤；兜底 1.5s，防止内核不报首帧导致一直黑着
         isSwitching = true
@@ -159,7 +172,11 @@ class VideoPlayerState(
     fun initialize() {
         instance.initialize()
         instance.onResolution { width, height ->
-            if (width > 0 && height > 0) aspectRatio = width.toFloat() / height
+            if (width > 0 && height > 0) {
+                aspectRatio = width.toFloat() / height
+                videoWidth = width
+                videoHeight = height
+            }
         }
         instance.onError { ex ->
             error = ex?.let { "${it.errorCodeName}(${it.errorCode})" }
@@ -181,6 +198,10 @@ class VideoPlayerState(
         instance.onIsPlayingChanged { isPlaying = it }
         instance.onDurationChanged { duration = it }
         instance.onCurrentPositionChanged { currentPosition = it }
+        instance.onNetworkStats { speed, buffered ->
+            downloadBps = speed
+            bufferedDurationMs = buffered
+        }
         instance.onMetadata { metadata = it }
         instance.onInterrupt { onInterruptListeners.forEach { it.invoke() } }
     }

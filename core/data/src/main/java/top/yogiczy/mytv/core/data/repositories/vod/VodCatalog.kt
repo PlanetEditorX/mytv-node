@@ -1,10 +1,16 @@
 package top.yogiczy.mytv.core.data.repositories.vod
 
+import java.io.File
+import java.util.Calendar
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import top.yogiczy.mytv.core.data.entities.vod.VodDetail
 import top.yogiczy.mytv.core.data.entities.vod.VodItem
 import top.yogiczy.mytv.core.data.entities.vod.VodSource
 import top.yogiczy.mytv.core.data.entities.vod.VodType
-import java.util.Calendar
+import top.yogiczy.mytv.core.data.utils.Globals
 
 /**
  * 影视目录门面：按条目类型路由到不同目录源。
@@ -26,8 +32,33 @@ object VodCatalog {
     private data class CacheEntry(val at: Long, val value: Any)
     private val cache = mutableMapOf<String, CacheEntry>()
 
+    private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+
+    @Serializable
+    private data class DiskItems(val at: Long, val items: List<VodItem> = emptyList())
+
+    private suspend fun readDiskItems(key: String): DiskItems? = withContext(Dispatchers.IO) {
+        runCatching {
+            val file = diskFile(key)
+            if (!file.exists()) return@runCatching null
+            json.decodeFromString<DiskItems>(file.readText())
+        }.getOrNull()
+    }
+
+    private suspend fun writeDiskItems(key: String, value: DiskItems) = withContext(Dispatchers.IO) {
+        runCatching {
+            val file = diskFile(key)
+            file.parentFile?.mkdirs()
+            file.writeText(json.encodeToString(DiskItems.serializer(), value))
+        }
+    }
+
+    private fun diskFile(key: String): File =
+        File(Globals.cacheDir, "vod_catalog/${key.hashCode().toUInt().toString(16)}.json")
+
     fun clearCache() {
         cache.clear()
+        runCatching { File(Globals.cacheDir, "vod_catalog").deleteRecursively() }
     }
 
     private suspend fun <T> cached(key: String, load: suspend () -> T): T {
@@ -77,8 +108,14 @@ object VodCatalog {
     }
 
     /** 站点推荐：读取一个采集源首页最新内容，映射成可展示的目录条目。 */
-    suspend fun siteRecommend(source: VodSource, limit: Int = 20): List<VodItem> =
-        cached("site:${source.key}:$limit") {
+    suspend fun siteRecommend(source: VodSource, limit: Int = 20): List<VodItem> {
+        val key = "site:${source.key}:$limit"
+        val disk = readDiskItems(key)
+        val now = System.currentTimeMillis()
+        if (cacheTtlMs > 0L && disk != null && disk.items.isNotEmpty() && now - disk.at <= cacheTtlMs) {
+            return disk.items
+        }
+        val fresh = cached(key) {
             VodCmsRepository.latest(source, limit).mapNotNull { item ->
                 if (item.name.isBlank()) null else VodItem(
                     id = "site:${item.name}",
@@ -90,6 +127,13 @@ object VodCatalog {
                 )
             }
         }
+        if (fresh.isNotEmpty()) {
+            writeDiskItems(key, DiskItems(now, fresh))
+            return fresh
+        }
+        // 采集站临时失败时继续展示上一次成功的结果，避免首页整行转圈后变空。
+        return disk?.items.orEmpty()
+    }
 
     /** 详情：番剧新 id 带 `bgm:` 前缀走 Bangumi；站点推荐 id 先回目录按标题匹配 */
     suspend fun detail(id: String, type: VodType): VodDetail = cached("detail:$type:$id") {

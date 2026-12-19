@@ -72,6 +72,7 @@ abstract class VideoPlayer(
     private val onMetadataListeners = mutableListOf<(metadata: Metadata) -> Unit>()
     private val onInterruptListeners = mutableListOf<() -> Unit>()
     private val onFirstFrameListeners = mutableListOf<() -> Unit>()
+    private val onNetworkStatsListeners = mutableListOf<(speedBps: Long, bufferedMs: Long) -> Unit>()
 
     private fun clearAllListeners() {
         onResolutionListeners.clear()
@@ -85,6 +86,7 @@ abstract class VideoPlayer(
         onMetadataListeners.clear()
         onInterruptListeners.clear()
         onFirstFrameListeners.clear()
+        onNetworkStatsListeners.clear()
     }
 
     protected fun triggerResolution(width: Int, height: Int) {
@@ -116,6 +118,10 @@ abstract class VideoPlayer(
 
     protected fun triggerBuffering(buffering: Boolean) {
         onBufferingListeners.forEach { it(buffering) }
+    }
+
+    protected fun triggerNetworkStats(speedBps: Long, bufferedMs: Long) {
+        onNetworkStatsListeners.forEach { it(speedBps, bufferedMs) }
     }
 
     protected fun triggerPrepared() {
@@ -208,6 +214,10 @@ abstract class VideoPlayer(
 
     fun onFirstFrame(listener: () -> Unit) {
         onFirstFrameListeners.add(listener)
+    }
+
+    fun onNetworkStats(listener: (speedBps: Long, bufferedMs: Long) -> Unit) {
+        onNetworkStatsListeners.add(listener)
     }
 
     data class PlaybackException(val errorCodeName: String, val errorCode: Int) :

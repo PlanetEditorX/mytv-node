@@ -14,14 +14,15 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Apps
@@ -38,6 +39,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,6 +64,7 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import coil.compose.AsyncImage
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import top.yogiczy.mytv.core.data.entities.channel.Channel
 import top.yogiczy.mytv.core.data.entities.epg.EpgList
 import top.yogiczy.mytv.core.data.entities.epg.EpgList.Companion.recentProgramme
@@ -141,113 +144,129 @@ fun HomeScreen(
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background),
     ) {
-        Column(
-            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 48.dp, end = 48.dp, top = 44.dp, bottom = 28.dp),
+        val listState = rememberLazyListState()
+        val scope = rememberCoroutineScope()
+        val backToTop: () -> Unit = {
+            scope.launch {
+                if (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0) {
+                    // 等焦点自带的 bringIntoView 先跑完，再强制回到顶部，否则会被它拉回焦点位置。
+                    delay(120)
+                    listState.scrollToItem(0)
+                }
+            }
+        }
+        val hiddenSections = Configs.uiHomeSectionHidden
+            .split(",")
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .toSet()
+        val sectionOrder = Configs.uiHomeSectionOrder
+            .split(",")
+            .map { it.trim() }
+            .filter {
+                it in setOf(
+                    "nav", "recent", "carousel", "follow", "site",
+                    "animeHot", "animeRank", "tv", "movie",
+                ) && it !in hiddenSections
+            }
+            .ifEmpty { listOf("nav") }
+        val currentYear = remember {
+            java.util.Calendar.getInstance().get(java.util.Calendar.YEAR).toString()
+        }
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 48.dp, end = 48.dp, top = 44.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            HomeTopBar(now = now)
-            val hiddenSections = Configs.uiHomeSectionHidden
-                .split(",")
-                .map { it.trim() }
-                .filter { it.isNotBlank() }
-                .toSet()
-            val sectionOrder = Configs.uiHomeSectionOrder
-                .split(",")
-                .map { it.trim() }
-                .filter {
-                    it in setOf(
-                        "nav", "recent", "carousel", "follow", "site",
-                        "animeHot", "animeRank", "tv", "movie",
-                    ) && it !in hiddenSections
-                }
-                .ifEmpty { listOf("nav") }
-            val currentYear = remember {
-                java.util.Calendar.getInstance().get(java.util.Calendar.YEAR).toString()
-            }
-
+            item(key = "top") { HomeTopBar(now = now) }
             sectionOrder.forEach { section ->
-                when (section) {
-                    "nav" -> Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(24.dp),
-                    ) {
-                        HomeHero(
-                            channel = recentChannels.firstOrNull(),
-                            epg = epg,
-                            onOpenLive = onOpenLive,
-                            modifier = Modifier.weight(HERO_WEIGHT).height(280.dp),
+                item(key = "section:$section") {
+                    when (section) {
+                        "nav" -> Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(24.dp),
+                        ) {
+                            HomeHero(
+                                channel = recentChannels.firstOrNull(),
+                                epg = epg,
+                                onOpenLive = onOpenLive,
+                                onFocused = backToTop,
+                                modifier = Modifier.weight(HERO_WEIGHT).height(280.dp),
+                            )
+                            HomeNavGrid(
+                                onSelect = { nav ->
+                                    when (nav) {
+                                        HomeNav.LIVE -> onOpenLive()
+                                        HomeNav.CHANNELS -> onOpenChannels()
+                                        HomeNav.FAVORITES -> onOpenFavorites()
+                                        HomeNav.EPG -> onOpenEpg()
+                                        HomeNav.SEARCH -> onOpenSearch()
+                                        HomeNav.SETTINGS -> onOpenSettings()
+                                        HomeNav.TV -> onOpenVod(VodType.TV)
+                                        HomeNav.MOVIE -> onOpenVod(VodType.MOVIE)
+                                        HomeNav.ANIME -> onOpenVod(VodType.ANIME)
+                                    }
+                                },
+                                onTileFocused = backToTop,
+                                modifier = Modifier.weight(NAV_WEIGHT).height(280.dp),
+                            )
+                        }
+
+                        "recent" -> if (recentChannels.isNotEmpty() || recentVod.isNotEmpty()) {
+                            RecentRow(
+                                channels = recentChannels,
+                                vod = recentVod,
+                                epg = epg,
+                                onChannelSelected = onChannelSelected,
+                                onHistorySelected = onHistorySelected,
+                            )
+                        }
+
+                        "carousel" -> HomeCarousel(
+                            onMediaSelected = onMediaSelected,
+                            onOpenVod = onOpenVod,
                         )
-                        HomeNavGrid(
-                            onSelect = { nav ->
-                                when (nav) {
-                                    HomeNav.LIVE -> onOpenLive()
-                                    HomeNav.CHANNELS -> onOpenChannels()
-                                    HomeNav.FAVORITES -> onOpenFavorites()
-                                    HomeNav.EPG -> onOpenEpg()
-                                    HomeNav.SEARCH -> onOpenSearch()
-                                    HomeNav.SETTINGS -> onOpenSettings()
-                                    HomeNav.TV -> onOpenVod(VodType.TV)
-                                    HomeNav.MOVIE -> onOpenVod(VodType.MOVIE)
-                                    HomeNav.ANIME -> onOpenVod(VodType.ANIME)
-                                }
-                            },
-                            modifier = Modifier.weight(NAV_WEIGHT).height(280.dp),
+
+                        "follow" -> HomeFollowRow(onMediaSelected = onMediaSelected)
+
+                        "site" -> HomeSiteRecommendRow(
+                            onMediaSelected = onMediaSelected,
+                            onOpenVod = onOpenVod,
+                        )
+
+                        "animeHot" -> HomeRecommendRow(
+                            title = "番剧 · 本季热播",
+                            type = VodType.ANIME,
+                            load = { VodCatalog.animeByYear(currentYear, 0, 20, "heat") },
+                            onMediaSelected = onMediaSelected,
+                            onMore = { onOpenVod(VodType.ANIME) },
+                        )
+
+                        "animeRank" -> HomeRecommendRow(
+                            title = "番剧 · 高分经典",
+                            type = VodType.ANIME,
+                            load = { VodCatalog.animeRank(0, 20) },
+                            onMediaSelected = onMediaSelected,
+                            onMore = { onOpenVod(VodType.ANIME) },
+                        )
+
+                        "tv" -> HomeRecommendRow(
+                            title = "电视剧",
+                            type = VodType.TV,
+                            load = { VodCatalog.recommend(VodType.TV, 0, 20) },
+                            onMediaSelected = onMediaSelected,
+                            onMore = { onOpenVod(VodType.TV) },
+                        )
+
+                        "movie" -> HomeRecommendRow(
+                            title = "电影",
+                            type = VodType.MOVIE,
+                            load = { VodCatalog.recommend(VodType.MOVIE, 0, 20) },
+                            onMediaSelected = onMediaSelected,
+                            onMore = { onOpenVod(VodType.MOVIE) },
                         )
                     }
-
-                    "recent" -> if (recentChannels.isNotEmpty() || recentVod.isNotEmpty()) {
-                        RecentRow(
-                            channels = recentChannels,
-                            vod = recentVod,
-                            epg = epg,
-                            onChannelSelected = onChannelSelected,
-                            onHistorySelected = onHistorySelected,
-                        )
-                    }
-
-                    "carousel" -> HomeCarousel(
-                        onMediaSelected = onMediaSelected,
-                        onOpenVod = onOpenVod,
-                    )
-
-                    "follow" -> HomeFollowRow(onMediaSelected = onMediaSelected)
-
-                    "site" -> HomeSiteRecommendRow(
-                        onMediaSelected = onMediaSelected,
-                        onOpenVod = onOpenVod,
-                    )
-
-                    "animeHot" -> HomeRecommendRow(
-                        title = "番剧 · 本季热播",
-                        type = VodType.ANIME,
-                        load = { VodCatalog.animeByYear(currentYear, 0, 20, "heat") },
-                        onMediaSelected = onMediaSelected,
-                        onMore = { onOpenVod(VodType.ANIME) },
-                    )
-
-                    "animeRank" -> HomeRecommendRow(
-                        title = "番剧 · 高分经典",
-                        type = VodType.ANIME,
-                        load = { VodCatalog.animeRank(0, 20) },
-                        onMediaSelected = onMediaSelected,
-                        onMore = { onOpenVod(VodType.ANIME) },
-                    )
-
-                    "tv" -> HomeRecommendRow(
-                        title = "电视剧",
-                        type = VodType.TV,
-                        load = { VodCatalog.recommend(VodType.TV, 0, 20) },
-                        onMediaSelected = onMediaSelected,
-                        onMore = { onOpenVod(VodType.TV) },
-                    )
-
-                    "movie" -> HomeRecommendRow(
-                        title = "电影",
-                        type = VodType.MOVIE,
-                        load = { VodCatalog.recommend(VodType.MOVIE, 0, 20) },
-                        onMediaSelected = onMediaSelected,
-                        onMore = { onOpenVod(VodType.MOVIE) },
-                    )
                 }
             }
         }
@@ -706,6 +725,7 @@ private fun HomeHero(
     channel: Channel?,
     epg: EpgList,
     onOpenLive: () -> Unit,
+    onFocused: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val recent = channel?.let { epg.recentProgramme(it) }
@@ -713,7 +733,10 @@ private fun HomeHero(
     Box(
         modifier =
             modifier
-                .onFocusChanged { focused = it.isFocused }
+                .onFocusChanged {
+                    focused = it.isFocused
+                    if (it.isFocused) onFocused()
+                }
                 .focusable()
                 .handleKeyEvents(onSelect = onOpenLive)
                 .clickable(onClick = onOpenLive)
@@ -733,34 +756,75 @@ private fun HomeHero(
                 ),
     ) {
         Column(
-            modifier = Modifier.fillMaxSize().padding(36.dp),
+            modifier = Modifier.fillMaxSize().padding(horizontal = 30.dp, vertical = 26.dp),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.Start,
         ) {
-            Box(
-                modifier =
-                    Modifier
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
-                        .padding(14.dp),
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                Text("▶", style = MaterialTheme.typography.headlineMedium)
+                Box(
+                    modifier =
+                        Modifier
+                            .size(60.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("▶", style = MaterialTheme.typography.headlineMedium)
+                }
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = if (channel != null) "继续观看" else "从直播开始",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Text(
+                        text = channel?.name ?: "电视直播",
+                        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Box(
+                    modifier =
+                        Modifier
+                            .size(64.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    // 台标加载失败时下面这行文字就是兜底，不会留下空白方块。
+                    Text(
+                        text = channel?.name?.take(4) ?: "LIVE",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                        maxLines = 1,
+                    )
+                    if (!channel?.logo.isNullOrBlank()) {
+                        AsyncImage(
+                            model = channel?.logo,
+                            contentDescription = channel?.name,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                }
             }
-            Spacer(Modifier.height(24.dp))
-            Text(
-                text = channel?.let { "继续观看 ${it.name}" } ?: "从直播开始",
-                style = MaterialTheme.typography.displaySmall,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(14.dp))
             Text(
                 text =
                     recent?.now?.title?.let { "正在播出：$it" }
-                        ?: "收藏的频道会出现在这里。",
+                        ?: if (channel != null) "正在播出：暂无节目信息" else "收藏的频道会出现在这里。",
                 style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
-            Spacer(Modifier.height(28.dp))
+            Spacer(Modifier.height(18.dp))
             Button(onClick = onOpenLive, modifier = Modifier.handleKeyEvents(onSelect = onOpenLive)) {
                 Text("进入直播")
             }
@@ -771,6 +835,7 @@ private fun HomeHero(
 @Composable
 private fun HomeNavGrid(
     onSelect: (HomeNav) -> Unit,
+    onTileFocused: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -789,6 +854,7 @@ private fun HomeNavGrid(
                     NavTile(
                         nav = item,
                         onSelect = { onSelect(item) },
+                        onFocused = onTileFocused,
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                     )
                 }
@@ -804,6 +870,7 @@ private fun HomeNavGrid(
 private fun NavTile(
     nav: HomeNav,
     onSelect: () -> Unit,
+    onFocused: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -821,7 +888,10 @@ private fun NavTile(
                     if (focused) MaterialTheme.colorScheme.primary else Color.Transparent,
                     shape,
                 )
-                .onFocusChanged { focused = it.isFocused }
+                .onFocusChanged {
+                    focused = it.isFocused
+                    if (it.isFocused) onFocused()
+                }
                 .focusable()
                 .handleKeyEvents(onSelect = onSelect)
                 .clickable(onClick = onSelect)

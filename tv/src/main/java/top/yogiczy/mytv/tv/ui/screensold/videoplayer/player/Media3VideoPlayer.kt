@@ -82,6 +82,33 @@ class Media3VideoPlayer(
         }
     }
 
+    private val networkListener = object : AnalyticsListener {
+        override fun onLoadCompleted(
+            eventTime: AnalyticsListener.EventTime,
+            loadEventInfo: androidx.media3.exoplayer.source.LoadEventInfo,
+            mediaLoadData: androidx.media3.exoplayer.source.MediaLoadData,
+        ) {
+            val duration = loadEventInfo.loadDurationMs
+            val bytes = loadEventInfo.bytesLoaded
+            val speed = if (duration > 0L && bytes > 0L) bytes * 8000L / duration else 0L
+            reportNetworkStats(speed)
+        }
+
+        override fun onBandwidthEstimate(
+            eventTime: AnalyticsListener.EventTime,
+            elapsedMs: Int,
+            totalBandwidth: Long,
+            networkBandwidth: Long,
+        ) {
+            if (networkBandwidth > 0L) reportNetworkStats(networkBandwidth)
+        }
+    }
+
+    private fun reportNetworkStats(speedBps: Long) {
+        val buffered = (videoPlayer.bufferedPosition - videoPlayer.currentPosition).coerceAtLeast(0L)
+        triggerNetworkStats(speedBps, buffered)
+    }
+
     private val onCuesListeners = mutableListOf<(ImmutableList<Cue>) -> Unit>()
 
     private fun triggerCues(cues: ImmutableList<Cue>) {
@@ -127,6 +154,8 @@ class Media3VideoPlayer(
         videoPlayer.removeListener(playerListener)
         videoPlayer.removeAnalyticsListener(metadataListener)
         videoPlayer.removeAnalyticsListener(eventLogger)
+        videoPlayer.removeAnalyticsListener(frameListener)
+        videoPlayer.removeAnalyticsListener(networkListener)
         videoPlayer.stop()
         videoPlayer.release()
 
@@ -136,6 +165,7 @@ class Media3VideoPlayer(
         videoPlayer.addAnalyticsListener(metadataListener)
         videoPlayer.addAnalyticsListener(eventLogger)
         videoPlayer.addAnalyticsListener(frameListener)
+        videoPlayer.addAnalyticsListener(networkListener)
 
         surfaceView?.let { setVideoSurfaceView(it) }
         textureView?.let { setVideoTextureView(it) }
@@ -569,6 +599,7 @@ class Media3VideoPlayer(
         videoPlayer.addAnalyticsListener(metadataListener)
         videoPlayer.addAnalyticsListener(eventLogger)
         videoPlayer.addAnalyticsListener(frameListener)
+        videoPlayer.addAnalyticsListener(networkListener)
     }
 
     override fun release() {
@@ -577,6 +608,7 @@ class Media3VideoPlayer(
         videoPlayer.removeAnalyticsListener(metadataListener)
         videoPlayer.removeAnalyticsListener(eventLogger)
         videoPlayer.removeAnalyticsListener(frameListener)
+        videoPlayer.removeAnalyticsListener(networkListener)
         AudioLoudnessEqualizer.release()
         videoPlayer.stop()
         videoPlayer.release()

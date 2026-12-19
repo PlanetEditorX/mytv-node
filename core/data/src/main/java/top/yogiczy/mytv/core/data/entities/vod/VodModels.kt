@@ -1,5 +1,7 @@
 package top.yogiczy.mytv.core.data.entities.vod
 
+import kotlinx.serialization.Serializable
+
 enum class VodType(val label: String) {
     TV("电视剧"),
     MOVIE("电影"),
@@ -12,6 +14,7 @@ enum class VodType(val label: String) {
     }
 }
 
+@Serializable
 data class VodItem(
     val id: String = "",
     val title: String = "",

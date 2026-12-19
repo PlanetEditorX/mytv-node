@@ -281,24 +281,41 @@ private fun VodDetailContent(
 
             Spacer(Modifier.height(8.dp))
 
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 if (item.year.isNotBlank()) {
-                    Text(item.year, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f))
+                    Text(
+                        text = item.year,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                        modifier = Modifier.alignByBaseline(),
+                    )
                 }
                 if (item.rating.isNotBlank()) {
                     Text(
                         text = "${detail.ratingSource} ${item.rating}",
+                        style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.Bold,
+                        modifier = Modifier.alignByBaseline(),
                     )
                 }
                 if (detail.episodesCount > 0) {
                     Text(
                         text = "共 ${detail.episodesCount} 集",
+                        style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                        modifier = Modifier.alignByBaseline(),
                     )
                 }
-                Text(item.type.label, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f))
+                Text(
+                    text = item.type.label,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                    modifier = Modifier.alignByBaseline(),
+                )
             }
 
             if (isAnime) {
