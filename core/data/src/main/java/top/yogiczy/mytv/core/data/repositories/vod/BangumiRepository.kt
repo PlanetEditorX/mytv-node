@@ -128,7 +128,8 @@ object BangumiRepository : Loggable("BangumiRepository") {
      * 每条 [VodItem.weekday] 为 1..7，[VodItem.subtitle] 带星期与原名。
      */
     suspend fun calendar(): List<VodItem> {
-        val root = runCatching { getMirror("calendar.json") }.getOrNull() as? JsonArray
+        val mirrored = runCatching { getMirror("calendar.json") }.getOrNull() as? JsonArray
+        val root = mirrored?.takeIf { it.isNotEmpty() }
             ?: runCatching { get("$BASE/calendar") }
                 .onFailure { log.e("拉取 Bangumi 新番时间表失败", it) }
                 .getOrNull() as? JsonArray
