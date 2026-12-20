@@ -412,10 +412,11 @@ fun MainScreen(
 
             composable(Screens.Search()) {
                 SearchScreen(
-                    channelGroupListProvider = filteredChannelGroupListProvider,
-                    onChannelSelected = { onChannelSelected(it) },
-                    onChannelFavoriteToggle = { onChannelFavoriteToggle(it) },
-                    epgListProvider = epgListProvider,
+                    onMediaSelected = { item ->
+                        navController.navigateSingleTop(
+                            Screens.VodDetail.withArgs(item.id, item.type.name)
+                        )
+                    },
                     onBackPressed = { navController.navigateUp() },
                 )
             }

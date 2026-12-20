@@ -1157,7 +1157,8 @@ fun VodPlayerScreen(
                             color = Color.White,
                         )
                         val details = buildList {
-                            formatSpeed(playerState.downloadBps).takeIf { it.isNotBlank() }?.let { add(it) }
+                            formatSpeed(playerState.downloadBps).takeIf { it.isNotBlank() }
+                                ?.let { add("网速 $it") }
                             if (playerState.bufferedDurationMs > 0L) {
                                 add("已缓冲 ${playerState.bufferedDurationMs / 1000}s")
                             }

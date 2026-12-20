@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -63,6 +64,23 @@ class MainContentState(
     /** 播放失败/卡住后的自动换源任务（防抖 + 退避） */
     private var autoSwitchJob: Job? = null
     private var retryStreak = 0
+
+    /**
+     * 快速重试上限：前 3 次在各线路间轮询重试；仍失败则进入离线态
+     * （黑屏 + 居中频道信息），10 分钟后再自动重试一轮。
+     */
+    private val maxQuickRetries = 3
+    private val offlineRetryDelayMs = 10 * 60 * 1000L
+    private var offlineRetryJob: Job? = null
+
+    private var _isNetworkErrorVisible by mutableStateOf(false)
+    val isNetworkErrorVisible get() = _isNetworkErrorVisible
+
+    private var _networkErrorRetryAt by mutableLongStateOf(0L)
+    val networkErrorRetryAt get() = _networkErrorRetryAt
+
+    private var _networkErrorChannel by mutableStateOf(Channel())
+    val networkErrorChannel get() = _networkErrorChannel
 
     /** 后台线路优选：稳定播放后周期性探测其它线路 */
     private var qualityJob: Job? = null
@@ -229,6 +247,9 @@ class MainContentState(
         videoPlayerState.onReady {
             autoSwitchJob?.cancel()
             retryStreak = 0
+            offlineRetryJob?.cancel()
+            _isNetworkErrorVisible = false
+            _networkErrorRetryAt = 0L
             settingsViewModel.iptvChannelLinePlayableUrlList += currentChannelLine.url
             settingsViewModel.iptvChannelLinePlayableHostList += currentChannelLine.url.urlHost()
             restartQualityJob()
@@ -429,6 +450,14 @@ class MainContentState(
 
         if (channel == _currentChannel && lineIdx == _currentChannelLineIdx && playbackEpgProgramme == _currentPlaybackEpgProgramme) return
 
+        if (channel != _currentChannel && _isNetworkErrorVisible) {
+            // 用户换台：退出离线态，按新频道重新开始快速重试。
+            offlineRetryJob?.cancel()
+            _isNetworkErrorVisible = false
+            _networkErrorRetryAt = 0L
+            retryStreak = 0
+        }
+
         if (channel != _currentChannel) {
             // 换台后重新允许后台优选，并清掉上一条线路的回退信息
             manualLineOverride = false
@@ -492,6 +521,12 @@ class MainContentState(
     private fun scheduleAutoSwitchLine() {
         if (autoSwitchJob?.isActive == true) return
 
+        // 前 3 次快速轮询所有线路；还是失败就停止空转，进入离线态（黑屏+频道信息）。
+        if (retryStreak >= maxQuickRetries) {
+            enterNetworkErrorState()
+            return
+        }
+
         retryStreak += 1
         LiveMetrics.record(
             "lineSwitch",
@@ -526,6 +561,44 @@ class MainContentState(
                 log.d("自动换源：${channel.name} 线路 ${_currentChannelLineIdx + 1} → ${next + 1}")
                 changeCurrentChannel(channel, next)
             }
+        }
+    }
+
+    /**
+     * 连续快速重试仍失败：进入离线态。
+     * 停播 → 黑屏 + 居中频道信息 → 10 分钟后自动再来一轮 3 次快速重试。
+     */
+    private fun enterNetworkErrorState() {
+        autoSwitchJob?.cancel()
+        offlineRetryJob?.cancel()
+
+        _isTempChannelScreenVisible = false
+        _isNetworkErrorVisible = true
+        _networkErrorChannel = _currentChannel
+        _networkErrorRetryAt = System.currentTimeMillis() + offlineRetryDelayMs
+
+        log.w(
+            "网络异常：${_currentChannel.name} 连续 ${retryStreak} 次失败，" +
+                "停止重试，${offlineRetryDelayMs / 60000} 分钟后自动重试",
+        )
+        LiveMetrics.record(
+            "offline",
+            _currentChannel.name,
+            currentChannelLine.url,
+            "网络异常，${offlineRetryDelayMs / 60000} 分钟后重试",
+        )
+
+        videoPlayerState.stop()
+
+        val channel = _currentChannel
+        offlineRetryJob = coroutineScope.launch {
+            delay(offlineRetryDelayMs)
+            if (channel != _currentChannel) return@launch
+            log.d("网络异常冷却结束：${channel.name} 重新开始快速重试")
+            _isNetworkErrorVisible = false
+            _networkErrorRetryAt = 0L
+            retryStreak = 0
+            scheduleAutoSwitchLine()
         }
     }
 

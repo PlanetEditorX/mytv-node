@@ -1,11 +1,27 @@
 package top.yogiczy.mytv.tv.ui.screensold.main.components
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.tv.material3.Text
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import top.yogiczy.mytv.core.data.entities.channel.Channel
 import top.yogiczy.mytv.core.data.entities.channel.ChannelGroupList
@@ -113,7 +129,9 @@ fun MainContent(
                             .put("playing", videoPlayerState.isPlaying)
                             .put("buffering", videoPlayerState.isBuffering)
                             .put("positionMs", videoPlayerState.currentPosition)
-                            .put("durationMs", videoPlayerState.duration),
+                            .put("durationMs", videoPlayerState.duration)
+                            .put("networkError", mainContentState.isNetworkErrorVisible)
+                            .put("networkRetryAtMs", mainContentState.networkErrorRetryAt),
                     ).put(
                         "video",
                         JSONObject()
@@ -254,6 +272,7 @@ fun MainContent(
 
     Visibility({
         !mainContentState.isTempChannelScreenVisible
+                && !mainContentState.isNetworkErrorVisible
                 && !mainContentState.isChannelScreenVisible
                 && !mainContentState.isQuickOpScreenVisible
                 && !mainContentState.isEpgScreenVisible
@@ -267,6 +286,7 @@ fun MainContent(
 
     Visibility({
         mainContentState.isTempChannelScreenVisible
+                && !mainContentState.isNetworkErrorVisible
                 && !mainContentState.isChannelScreenVisible
                 && !mainContentState.isQuickOpScreenVisible
                 && !mainContentState.isEpgScreenVisible
@@ -282,6 +302,14 @@ fun MainContent(
             },
             currentPlaybackEpgProgrammeProvider = { mainContentState.currentPlaybackEpgProgramme },
             playerMetadataProvider = { videoPlayerState.metadata },
+        )
+    }
+
+    Visibility({ mainContentState.isNetworkErrorVisible }) {
+        NetworkErrorScreen(
+            channelProvider = { mainContentState.networkErrorChannel },
+            lineIdxProvider = { mainContentState.currentChannelLineIdx },
+            retryAtProvider = { mainContentState.networkErrorRetryAt },
         )
     }
 
@@ -656,3 +684,53 @@ private fun bridgeAction(
 }
 
 private const val BRIDGE_MAX_CHANNELS = 200
+
+/**
+ * 离线态：连续快速重试仍失败后展示。
+ * 黑屏 + 居中频道信息 + 距下次自动重试的倒计时。
+ */
+@Composable
+private fun NetworkErrorScreen(
+    channelProvider: () -> Channel,
+    lineIdxProvider: () -> Int,
+    retryAtProvider: () -> Long,
+) {
+    val channel = channelProvider()
+    var remainSec by remember { mutableStateOf(0L) }
+
+    LaunchedEffect(retryAtProvider()) {
+        while (true) {
+            remainSec =
+                ((retryAtProvider() - System.currentTimeMillis()) / 1000).coerceAtLeast(0L)
+            delay(1000L)
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text = channel.name,
+                color = Color.White,
+                fontSize = 42.sp,
+                fontWeight = FontWeight.Bold,
+            )
+            Spacer(modifier = Modifier.height(20.dp))
+            Text(
+                text = "线路 ${lineIdxProvider() + 1}/${channel.lineList.size} · 网络异常，已停止重试",
+                color = Color(0xFFB0B0B0),
+                fontSize = 24.sp,
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = "将在 ${remainSec / 60}:${(remainSec % 60).toString().padStart(2, '0')} 后自动重试",
+                color = Color(0xFFFFB300),
+                fontSize = 24.sp,
+            )
+        }
+    }
+}
