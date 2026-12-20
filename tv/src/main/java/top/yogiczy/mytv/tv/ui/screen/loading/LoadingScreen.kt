@@ -56,6 +56,16 @@ fun LoadingScreen(
         }
     }
 
+    // 兜底：首次抓源（内置聚合源）可能要几分钟，不能让用户卡在「加载中」出不去。
+    // 超时后先放行进主界面，频道列表随后加载完成会自动刷新。
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(20_000)
+        if (!hasReady) {
+            hasReady = true
+            toDashboardScreen()
+        }
+    }
+
     AppScreen(
         modifier = modifier
             .focusable()

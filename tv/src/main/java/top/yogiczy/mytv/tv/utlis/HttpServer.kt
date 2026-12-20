@@ -1,4 +1,4 @@
-package top.yogiczy.mytv.tv.utlis
+﻿package top.yogiczy.mytv.tv.utlis
 
 import android.content.Context
 import android.content.Intent
@@ -131,6 +131,151 @@ object HttpServer : Loggable("HttpServer") {
                     }
 
                     handleAssets(response, context, contentType, request.path.removePrefix("/"))
+                }
+
+                // ---- Animeko json-api 源（本机 127.0.0.1 内部使用）----
+                server.get("/ja") { request, response ->
+                    runCatching {
+                        val src = request.query.getString("src") ?: "xifan"
+                        val ac = request.query.getString("ac") ?: "list"
+                        JsonApiStream.startOnce()
+                        val base = "http://127.0.0.1:$SERVER_PORT"
+                        val body = runBlocking {
+                            when {
+                                ac != "detail" -> JSONObject().apply {
+                                    put("code", 1)
+                                    put("msg", "数据列表")
+                                    put("page", 1)
+                                    put("pagecount", 1)
+                                    put("limit", 20)
+                                    put("total", 0)
+                                    put("class", JSONArray().put(JSONObject().put("type_id", 1).put("type_name", "动漫")))
+                                    put("list", JSONArray())
+                                }.toString()
+
+                                !request.query.getString("ids").isNullOrBlank() -> {
+                                    val ids = request.query.getString("ids")!!
+                                    val subjectId = ids.substringAfter(':', ids)
+                                    val eps = JsonApiSources.episodes(src, subjectId)
+                                    val play = eps.joinToString("#") { e ->
+                                        e.name + "$" + JsonApiStream.url(src, e.id)
+                                    }
+                                    val item = JSONObject().apply {
+                                        put("vod_id", ids)
+                                        put("vod_name", "")
+                                        put("vod_play_from", src)
+                                        put("vod_play_url", play)
+                                    }
+                                    JSONObject().apply {
+                                        put("code", 1)
+                                        put("msg", "数据列表")
+                                        put("page", 1)
+                                        put("pagecount", 1)
+                                        put("limit", 20)
+                                        put("total", 1)
+                                        put("list", JSONArray().put(item))
+                                    }.toString()
+                                }
+
+                                else -> {
+                                    val kw = request.query.getString("wd") ?: ""
+                                    val items = JsonApiSources.search(src, kw)
+                                    val arr = JSONArray()
+                                    items.forEach { it ->
+                                        arr.put(
+                                            JSONObject().apply {
+                                                put("vod_id", src + ":" + it.id)
+                                                put("vod_name", it.name)
+                                                put("vod_play_from", src)
+                                                put("vod_play_url", "")
+                                            },
+                                        )
+                                    }
+                                    JSONObject().apply {
+                                        put("code", 1)
+                                        put("msg", "数据列表")
+                                        put("page", 1)
+                                        put("pagecount", 1)
+                                        put("limit", 20)
+                                        put("total", arr.length())
+                                        put("list", arr)
+                                    }.toString()
+                                }
+                            }
+                        }
+                        wrapResponse(response).apply {
+                            setContentType("application/json; charset=utf-8")
+                            send(body)
+                        }
+                    }.onFailure { e ->
+                        wrapResponse(response).apply {
+                            setContentType("application/json; charset=utf-8")
+                            send(JSONObject().put("code", 0).put("msg", e.message ?: "").toString())
+                        }
+                    }
+                }
+
+                // 上游（AniWatch 等）校验 Referer/Cookie，302 过去会 403，这里做本机流代理
+                server.get("/ja/stream") { request, response ->
+                    val src = request.query.getString("src") ?: "xifan"
+                    val id = request.query.getString("id") ?: ""
+                    val range = request.headers.get("Range")
+                    val url = if (id.isBlank()) null else runBlocking {
+                        runCatching { JsonApiSources.play(src, id) }.getOrNull()
+                    }
+                    if (url.isNullOrBlank()) {
+                        wrapResponse(response).apply {
+                            code(502)
+                            setContentType("text/plain; charset=utf-8")
+                            send("no media")
+                        }
+                        return@get
+                    }
+                    runCatching {
+                        val builder = okhttp3.Request.Builder().url(url)
+                            .header("User-Agent", "Mozilla/5.0 (Linux; Android 9) Chrome/120 Mobile Safari/537.36")
+                            .header("Referer", "https://www.aniwatch.top/")
+                            .header("Cookie", "b=b1")
+                        if (!range.isNullOrBlank()) builder.header("Range", range)
+                        val up = okhttp3.OkHttpClient().newCall(builder.build()).execute()
+                        val body = up.body
+                        response.code(up.code)
+                        response.setContentType(up.header("Content-Type") ?: "application/octet-stream")
+                        up.header("Content-Range")?.let { response.headers.set("Content-Range", it) }
+                        response.headers.set("Accept-Ranges", "bytes")
+                        if (body == null) {
+                            response.end()
+                            return@get
+                        }
+                        // 上游不支持 Range（返回 200 全量）时，本地跳过前 start 字节再按需截断
+                        if (up.code != 206 && !range.isNullOrBlank()) {
+                            val spec = range!!.removePrefix("bytes=").split("-")
+                            val start = spec.getOrNull(0)?.toLongOrNull() ?: 0L
+                            val end = spec.getOrNull(1)?.toLongOrNull() ?: -1L
+                            val ins = body.byteStream()
+                            var skipped = 0L
+                            while (skipped < start) {
+                                val n = ins.skip(start - skipped)
+                                if (n <= 0) break
+                                skipped += n
+                            }
+                            val len = if (end >= start) end - start + 1 else -1L
+                            response.code(206)
+                            response.headers.set(
+                                "Content-Range",
+                                "bytes $start-" + (if (end >= start) end else "*") + "/*",
+                            )
+                            if (len >= 0) response.sendStream(ins, len) else response.sendStream(ins, body.contentLength() - start)
+                        } else {
+                            response.sendStream(body.byteStream(), body.contentLength())
+                        }
+                    }.onFailure {
+                        wrapResponse(response).apply {
+                            code(502)
+                            setContentType("text/plain; charset=utf-8")
+                            send("proxy fail")
+                        }
+                    }
                 }
 
                 server.getGuarded("/api/info") { _, response ->
@@ -1286,3 +1431,7 @@ private data class AppAbout(
     val deviceName: String,
     val deviceId: String,
 )
+
+
+
+

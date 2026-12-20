@@ -80,6 +80,20 @@ val BUILTIN_VOD_CMS_SOURCES: List<VodSource> = listOf(
         directApi = "https://m3u8.girigirilove.com/api.php/Vod",
         apiKind = "girigiri",
     ),
+    // 动漫向苹果 CMS（来源：animeko-subs 数据源清单，2026-12 实测 ac=list 可返回 JSON）
+    VodSource(name = "樱花动漫", directApi = "https://www.yinhuadm.xyz/api.php/provide/vod/"),
+    VodSource(name = "新优酷", directApi = "https://www.youknow.tv/api.php/provide/vod/"),
+    // Animeko json-api 源（App 内 127.0.0.1:10481/ja 适配成 CMS 结构）
+    VodSource(
+        name = "稀饭动漫Next",
+        directApi = "http://127.0.0.1:10481/ja?src=xifan",
+        userAgent = "okhttp/3.12.1",
+    ),
+    VodSource(
+        name = "AniWatch",
+        directApi = "http://127.0.0.1:10481/ja?src=aniwatch",
+        userAgent = "okhttp/3.12.1",
+    ),
 )
 
 /**

@@ -1,4 +1,4 @@
-package top.yogiczy.mytv.tv.ui.screen.settings.categories
+﻿package top.yogiczy.mytv.tv.ui.screen.settings.categories
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -17,6 +17,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.tooling.preview.Preview
@@ -30,7 +31,7 @@ import top.yogiczy.mytv.core.data.utils.Constants
 import top.yogiczy.mytv.core.util.utils.humanizeMs
 import top.yogiczy.mytv.core.data.network.AppProxy
 import top.yogiczy.mytv.tv.ui.material.Snackbar
-import top.yogiczy.mytv.tv.ui.screen.search.components.SearchKeyboard
+
 import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsCategoryScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsListItem
 import top.yogiczy.mytv.tv.ui.utils.Configs
@@ -187,6 +188,13 @@ private fun ProxyEditor(
     onSave: () -> Unit,
     onCancel: () -> Unit,
 ) {
+    val focusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    LaunchedEffect(Unit) {
+        runCatching { focusRequester.requestFocus() }
+        keyboard?.show()
+    }
+
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -203,6 +211,8 @@ private fun ProxyEditor(
             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
             modifier = Modifier
                 .fillMaxWidth()
+                .focusRequester(focusRequester)
+                .onFocusChanged { if (it.isFocused) keyboard?.show() }
                 .background(
                     MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
                     RoundedCornerShape(10.dp),
@@ -219,25 +229,26 @@ private fun ProxyEditor(
                 inner()
             },
         )
-        SearchKeyboard(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(240.dp),
-            onInput = { onValueChange(value + it) },
-            onDelete = { onValueChange(value.dropLast(1)) },
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            SettingsListItem(
-                headlineContent = "保存",
-                trailingContent = "确定",
-                onSelect = onSave,
-            )
-            SettingsListItem(
-                headlineContent = "取消",
-                trailingContent = "返回",
-                onSelect = onCancel,
-            )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            androidx.compose.foundation.layout.Box(Modifier.weight(1f)) {
+                SettingsListItem(
+                    headlineContent = "保存",
+                    trailingContent = "确定",
+                    onSelect = onSave,
+                )
+            }
+            androidx.compose.foundation.layout.Box(Modifier.weight(1f)) {
+                SettingsListItem(
+                    headlineContent = "取消",
+                    trailingContent = "返回",
+                    onSelect = onCancel,
+                )
+            }
         }
+
     }
 }
 
@@ -248,3 +259,8 @@ private fun SettingsNetworkScreenPreview() {
         SettingsNetworkScreen()
     }
 }
+
+
+
+
+
