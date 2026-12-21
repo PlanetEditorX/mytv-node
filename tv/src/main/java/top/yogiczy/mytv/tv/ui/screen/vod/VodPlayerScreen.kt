@@ -58,6 +58,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import top.yogiczy.mytv.core.data.entities.channel.ChannelLine
 import top.yogiczy.mytv.core.data.entities.vod.VodPlayHistory
+import top.yogiczy.mytv.core.data.entities.vod.VodPlayResult
+import top.yogiczy.mytv.core.data.entities.vod.VodType
+import top.yogiczy.mytv.core.data.repositories.vod.VodSourceMemory
 import top.yogiczy.mytv.core.data.entities.vod.VodSkipMarkers
 import top.yogiczy.mytv.core.data.entities.vod.VodSkipRules
 import top.yogiczy.mytv.tv.ui.material.CircularProgressIndicator
@@ -376,6 +379,23 @@ fun VodPlayerScreen(
 
     // 播放失败/卡住：先判断是不是「正常播完」，否则再换源/换线
     LaunchedEffect(Unit) {
+        // 起播就绪：把「这部片在这个源能播」记下来，下次详情页优先用它
+        playerState.onReady {
+            active?.let { req ->
+                runCatching {
+                    VodSourceMemory.recordSuccess(
+                        title = req.title,
+                        type = VodType.fromKey(req.typeKey),
+                        result = VodPlayResult(
+                            sourceName = req.sourceName,
+                            siteName = req.siteName,
+                            name = req.title,
+                        ),
+                        latencyMs = 0L,
+                    )
+                }
+            }
+        }
         playerState.onError {
             val duration = playerState.duration
             val position = maxOf(playerState.currentPosition, lastKnownPosition)

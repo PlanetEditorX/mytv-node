@@ -591,32 +591,7 @@ object VodPlaybackResolver {
             cache.remove(cacheKey)
         }
 
-        val sites = mutableListOf<SiteWithSource>()
-        onStage("读取 ${sources.size} 个点播源…")
-        val loadedBySource = coroutineScope {
-            sources.mapIndexed { sourceIndex, source ->
-                async {
-                    val loaded = runCatching {
-                        withTimeoutOrNull(SOURCE_CONFIG_TIMEOUT_MS) {
-                            TvBoxVodRepository.loadSites(source)
-                        }
-                    }.getOrNull().orEmpty()
-                    loaded.filter { it.searchable }.map {
-                        SiteWithSource(source.name, it, sourceIndex)
-                    }
-                }
-            }.awaitAll()
-        }
-        loadedBySource.forEach { sites += it }
-
-        // 用户配置里常混着与内置源相同的采集接口，按 API 去重，避免同一站搜两遍。
-        // girigiri 是自带 rule 源（长尾番剧覆盖最好）但原本排在 23 个内置站最后，
-        // 并发名额被 TLS 重置/慢站占住时经常还没轮到就被总超时掐掉，所以排到队首先发。
-        val candidates = sites
-            .distinctBy { "${it.site.apiKind}::${it.site.api}" }
-            .take(MAX_SITES)
-            .sortedBy { if (it.site.apiKind == "girigiri") 0 else 1 }
-        log.i("候选采集站 ${candidates.size}：${candidates.joinToString { it.site.name }}")
+        val candidates = buildCandidates(sources, onStage)
         if (candidates.isEmpty()) {
             log.e("没有可搜索的采集站")
             return emptyList()
@@ -704,6 +679,133 @@ object VodPlaybackResolver {
             cache[cacheKey] = CachedResults(ranked, System.currentTimeMillis())
         }
         return ranked
+    }
+
+    /** 读取源的站点清单，按 API 去重并排序（girigiri 优先），供 resolveAll / resolveStreaming 共用 */
+    private suspend fun buildCandidates(
+        sources: List<top.yogiczy.mytv.core.data.entities.vod.VodSource>,
+        onStage: (String) -> Unit,
+    ): List<SiteWithSource> {
+        onStage("读取 ${sources.size} 个点播源…")
+        val loadedBySource = coroutineScope {
+            sources.mapIndexed { sourceIndex, source ->
+                async {
+                    val loaded = runCatching {
+                        withTimeoutOrNull(SOURCE_CONFIG_TIMEOUT_MS) {
+                            TvBoxVodRepository.loadSites(source)
+                        }
+                    }.getOrNull().orEmpty()
+                    loaded.filter { it.searchable }.map {
+                        SiteWithSource(source.name, it, sourceIndex)
+                    }
+                }
+            }.awaitAll()
+        }
+        val sites = mutableListOf<SiteWithSource>()
+        loadedBySource.forEach { sites += it }
+        val candidates = sites
+            .distinctBy { "${it.site.apiKind}::${it.site.api}" }
+            .take(MAX_SITES)
+            .sortedBy { if (it.site.apiKind == "girigiri") 0 else 1 }
+        log.i("候选采集站 ${candidates.size}：${candidates.joinToString { it.site.name }}")
+        return candidates
+    }
+
+    /**
+     * 流式多源搜索：任一源命中就通过 [onResult] 立刻回调，其余源继续在后台探测。
+     *
+     * 详情页据此先出集数，用户点集时用已就绪（且记忆优先）的源播放；离开页面协程取消，
+     * 已探测到的结果仍留在 [cache] 里，短时间内再进来可直接复用。
+     */
+    suspend fun resolveStreaming(
+        sources: List<top.yogiczy.mytv.core.data.entities.vod.VodSource>,
+        title: String,
+        year: String,
+        type: top.yogiczy.mytv.core.data.entities.vod.VodType,
+        extraTitles: List<String> = emptyList(),
+        onStage: (String) -> Unit = {},
+        onProgress: (done: Int, total: Int, found: Int) -> Unit = { _, _, _ -> },
+        onResult: (VodPlayResult) -> Unit = {},
+    ): List<VodPlayResult> {
+        if (sources.isEmpty() || title.isBlank()) return emptyList()
+        val titles = (vodSearchTitleVariants(title) + extraTitles.flatMap { vodSearchTitleVariants(it) })
+            .map { it.trim() }.filter { it.isNotBlank() }.distinct().take(MAX_TITLES)
+        val cacheKey = titles.joinToString("|") + "|" + year
+        cache[cacheKey]?.let { cached ->
+            if (System.currentTimeMillis() - cached.at < CACHE_TTL_MS) {
+                val ordered = VodSourceMemory.sort(title, type, cached.results)
+                ordered.forEach(onResult)
+                return ordered
+            }
+            cache.remove(cacheKey)
+        }
+        val candidates = buildCandidates(sources, onStage)
+        if (candidates.isEmpty()) {
+            log.e("没有可搜索的采集站")
+            return emptyList()
+        }
+        onStage("搜索 ${candidates.size} 个采集站…")
+        onProgress(0, candidates.size, 0)
+        val gate = Semaphore(SEARCH_CONCURRENCY)
+        val startedAt = System.currentTimeMillis()
+        // 已命中结果：每来一个就写一次缓存，离开页面取消后下次还能直接用
+        val partial = mutableListOf<VodPlayResult>()
+        val collected = coroutineScope {
+            val tasks = candidates.map { candidate ->
+                async {
+                    try {
+                        withTimeoutOrNull(SITE_TIMEOUT_MS) {
+                            gate.withPermit { trySite(candidate, titles, year) }
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Throwable) {
+                        log.e("站点搜索异常 ${candidate.site.name}", e)
+                        null
+                    }
+                }
+            }
+            val hits = mutableListOf<Scored>()
+            val seen = mutableSetOf<String>()
+            val consumed = BooleanArray(tasks.size)
+            while (!consumed.all { it }) {
+                tasks.forEachIndexed { index, task ->
+                    if (consumed[index] || !task.isCompleted) return@forEachIndexed
+                    consumed[index] = true
+                    runCatching { task.getCompleted() }.getOrNull()?.let { scored ->
+                        if (scored.score >= MIN_SCORE &&
+                            seen.add("${scored.result.siteName}|${scored.result.vodId}")
+                        ) {
+                            hits += scored
+                            partial += scored.result
+                            cache[cacheKey] = CachedResults(
+                                VodSourceMemory.sort(title, type, partial.toList()),
+                                System.currentTimeMillis(),
+                            )
+                            // 不排序、直接追加：首源命中就让详情页出集数
+                            onResult(scored.result)
+                        }
+                    }
+                }
+                onProgress(consumed.count { it }, tasks.size, hits.size)
+                delay(100)
+            }
+            hits.sortedWith(
+                compareByDescending<Scored> { it.score }
+                    .thenByDescending { it.directRatio }
+                    .thenBy { it.sourceRank },
+            ).take(MAX_RESULTS)
+        }
+        val ordered = VodSourceMemory.sort(
+            title,
+            type,
+            collected.map { it.result },
+        )
+        log.i(
+            "流式匹配完成 用时=${System.currentTimeMillis() - startedAt}ms 候选=${ordered.size}/${candidates.size}"
+        )
+        if (ordered.isNotEmpty()) cache[cacheKey] = CachedResults(ordered, System.currentTimeMillis())
+        return ordered
     }
 
     private data class Scored(

@@ -55,6 +55,7 @@ import top.yogiczy.mytv.core.data.entities.vod.VodSourceList
 import top.yogiczy.mytv.core.data.entities.vod.VodType
 import top.yogiczy.mytv.core.data.repositories.vod.VodCatalog
 import top.yogiczy.mytv.core.data.repositories.vod.VodPlaybackResolver
+import top.yogiczy.mytv.core.data.repositories.vod.VodSourceMemory
 import top.yogiczy.mytv.tv.ui.material.CircularProgressIndicator
 import top.yogiczy.mytv.tv.ui.material.ProgressBar
 import top.yogiczy.mytv.tv.ui.screen.components.AppScreen
@@ -67,6 +68,8 @@ private sealed interface VodSourceState {
     data class Ready(
         val results: List<VodPlayResult>,
         val availability: List<Boolean> = emptyList(),
+        /** 流式探测时的提示，如「已就绪 2 源 · 后台检测中 3/10」 */
+        val hint: String? = null,
     ) : VodSourceState
     data class NotFound(val message: String) : VodSourceState
 }
@@ -109,11 +112,11 @@ fun VodDetailScreen(
         sourceState = VodSourceState.Loading("准备中…")
         val preset = detail?.playResults.orEmpty()
         if (preset.isNotEmpty()) {
-            // 有预置线路就先展示，可用性探测在后台补，不挡内容
-            sourceState = VodSourceState.Ready(preset)
-            val flags = runCatching { VodPlaybackResolver.probeResults(preset) }
-                .getOrDefault(List(preset.size) { true })
-            sourceState = VodSourceState.Ready(preset, flags)
+            // 详情接口已经带线路与选集：直接上屏，不再阻塞做可用性探测
+            sourceState = VodSourceState.Ready(
+                results = VodSourceMemory.sort(item.title, type, preset),
+                hint = "已就绪 " + preset.size + " 源",
+            )
             return@LaunchedEffect
         }
         val searchStartedAt = System.currentTimeMillis()
@@ -134,36 +137,54 @@ fun VodDetailScreen(
         }
 
         val aliases = BangumiTitleIndex.aliases(context, item.title)
-        val result = runCatching {
-            VodPlaybackResolver.resolveAll(
+
+        // 流式：任一源命中就先出集数，其余源后台继续探测；离开页面协程取消，
+        // 已探测到的结果由 resolver 缓存保留，再进来直接复用。
+        val ready = mutableListOf<VodPlayResult>()
+        val extraTitles = detail?.searchTitles.orEmpty() + aliases
+        runCatching {
+            VodPlaybackResolver.resolveStreaming(
                 sources = sources,
                 title = item.title,
                 year = item.year,
-                extraTitles = detail?.searchTitles.orEmpty() + aliases,
-                onStage = { stage -> sourceState = VodSourceState.Loading(stage) },
-                onProgress = { done, total, found ->
-                    val elapsedSec = (System.currentTimeMillis() - searchStartedAt) / 1000
-                    sourceState = VodSourceState.Loading(
-                        stage = "正在搜索 $total 个数据源… 已完成 $done · 找到 $found 个 · 已用 ${elapsedSec}s",
-                        progress = if (total > 0) done.toFloat() / total else null,
+                type = type,
+                extraTitles = extraTitles,
+                onStage = { stage ->
+                    if (ready.isEmpty()) sourceState = VodSourceState.Loading(stage)
+                },
+                onProgress = { done, total, _ ->
+                    if (ready.isEmpty()) {
+                        val elapsedSec = (System.currentTimeMillis() - searchStartedAt) / 1000
+                        sourceState = VodSourceState.Loading(
+                            stage = "正在搜索 $total 个数据源… 已完成 $done · 已用 ${elapsedSec}s",
+                            progress = if (total > 0) done.toFloat() / total else null,
+                        )
+                    } else {
+                        sourceState = VodSourceState.Ready(
+                            results = ready.toList(),
+                            hint = "已就绪 ${ready.size} 源 · 后台检测中 $done/$total",
+                        )
+                    }
+                },
+                onResult = { result ->
+                    ready += result
+                    sourceState = VodSourceState.Ready(
+                        results = ready.toList(),
+                        hint = "已就绪 ${ready.size} 源 · 后台继续检测…",
                     )
                 },
             )
-        }.getOrDefault(emptyList())
+        }.onFailure {
+            if (ready.isEmpty()) error = it.message ?: "搜索片源失败"
+        }
 
-        sourceState = if (result.isEmpty()) {
-            VodSourceState.NotFound("当前点播源里没有找到「${item.title}」")
+        if (ready.isEmpty()) {
+            sourceState = VodSourceState.NotFound("当前点播源里没有找到《${item.title}》")
         } else {
-            sourceState = VodSourceState.Loading("检测线路可用性…")
-            val flags = runCatching { VodPlaybackResolver.probeResults(result) }
-                .getOrDefault(List(result.size) { true })
-            val orderedFlags = result.zip(flags)
-                .sortedByDescending { it.second }
-                .map { it.second }
-            val ordered = result.zip(flags)
-                .sortedByDescending { it.second }
-                .map { it.first }
-            VodSourceState.Ready(ordered, orderedFlags)
+            sourceState = VodSourceState.Ready(
+                results = VodSourceMemory.sort(item.title, type, ready),
+                hint = "已就绪 ${ready.size} 源",
+            )
         }
     }
 
@@ -449,6 +470,7 @@ private fun VodDetailContent(
                 is VodSourceState.Ready -> VodEpisodes(
                     results = sourceState.results,
                     availability = sourceState.availability,
+                    hint = sourceState.hint,
                     historyKey = historyKey,
                     typeKey = typeKey,
                     title = item.title,
@@ -485,6 +507,7 @@ private fun VodSourceHint(title: String, message: String) {
 private fun VodEpisodes(
     results: List<VodPlayResult>,
     availability: List<Boolean> = emptyList(),
+    hint: String? = null,
     historyKey: String,
     typeKey: String,
     title: String,
@@ -513,6 +536,9 @@ private fun VodEpisodes(
                     append(result.sourceName)
                     availability.getOrNull(sourceIndex)?.let { ok ->
                         append(if (ok) " · 可用" else " · 未探测到画面")
+                    }
+                    hint?.takeIf { it.isNotBlank() }?.let { tag ->
+                        append(" · $tag")
                     }
                 },
                 style = MaterialTheme.typography.labelMedium,
