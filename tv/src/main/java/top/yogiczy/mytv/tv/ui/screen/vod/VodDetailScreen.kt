@@ -81,12 +81,18 @@ fun VodDetailScreen(
 ) {
     val type = VodType.fromKey(typeKey)
     val context = LocalContext.current
-    var detail by remember(id, type) { mutableStateOf<VodDetail?>(null) }
-    var loading by remember(id, type) { mutableStateOf(true) }
+    // 首帧吃缓存：进详情页先渲染上次的内容与线路，网络刷新在后台做
+    val cachedDetail = remember(id, type) { VodCatalog.peekDetail(id, type) }
+    var detail by remember(id, type) { mutableStateOf<VodDetail?>(cachedDetail) }
+    var loading by remember(id, type) { mutableStateOf(cachedDetail == null) }
     var error by remember(id, type) { mutableStateOf<String?>(null) }
     var reloadTick by remember(id, type) { mutableIntStateOf(0) }
     var sourceState by remember(id, type) {
-        mutableStateOf<VodSourceState>(VodSourceState.Loading("准备中…"))
+        mutableStateOf<VodSourceState>(
+            cachedDetail?.playResults?.takeIf { it.isNotEmpty() }
+                ?.let { VodSourceState.Ready(it) }
+                ?: VodSourceState.Loading("准备中…")
+        )
     }
 
     LaunchedEffect(id, type, reloadTick) {
@@ -103,7 +109,8 @@ fun VodDetailScreen(
         sourceState = VodSourceState.Loading("准备中…")
         val preset = detail?.playResults.orEmpty()
         if (preset.isNotEmpty()) {
-            sourceState = VodSourceState.Loading("检测线路可用性…")
+            // 有预置线路就先展示，可用性探测在后台补，不挡内容
+            sourceState = VodSourceState.Ready(preset)
             val flags = runCatching { VodPlaybackResolver.probeResults(preset) }
                 .getOrDefault(List(preset.size) { true })
             sourceState = VodSourceState.Ready(preset, flags)

@@ -58,6 +58,26 @@ object VodCatalog {
     @Serializable
     private data class DiskItems(val at: Long, val items: List<VodItem> = emptyList())
 
+    @Serializable
+    private data class DiskDetail(val at: Long, val detail: VodDetail? = null)
+
+    private suspend fun readDiskDetail(key: String): DiskDetail? = withContext(Dispatchers.IO) {
+        runCatching {
+            val file = diskFile(key)
+            if (!file.exists()) return@runCatching null
+            json.decodeFromString<DiskDetail>(file.readText())
+        }.getOrNull()
+    }
+
+    private suspend fun writeDiskDetail(key: String, value: DiskDetail) =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val file = diskFile(key)
+                file.parentFile?.mkdirs()
+                file.writeText(json.encodeToString(DiskDetail.serializer(), value))
+            }
+        }
+
     private suspend fun readDiskItems(key: String): DiskItems? = withContext(Dispatchers.IO) {
         runCatching {
             val file = diskFile(key)
@@ -67,10 +87,13 @@ object VodCatalog {
     }
 
     private suspend fun writeDiskItems(key: String, value: DiskItems) = withContext(Dispatchers.IO) {
-        runCatching {
+        val ok = runCatching {
             val file = diskFile(key)
             file.parentFile?.mkdirs()
             file.writeText(json.encodeToString(DiskItems.serializer(), value))
+        }
+        if (ok.isFailure) {
+            log.w("点播磁盘缓存写入失败：$key", ok.exceptionOrNull())
         }
     }
 
@@ -182,6 +205,7 @@ object VodCatalog {
             return disk.items
         }
 
+        log.d("recommend 开始：$key")
         val fresh = cached(key) {
             if (type == VodType.ANIME) return@cached animeList(start, count, tag, sort)
             val parts = tag.split(",").map { it.trim() }
@@ -195,6 +219,7 @@ object VodCatalog {
 
         if (fresh.isNotEmpty()) {
             writeDiskItems(key, DiskItems(now, fresh))
+            log.d("recommend 落盘：$key size=" + fresh.size)
             return fresh
         }
         return disk?.items.orEmpty()
@@ -346,6 +371,7 @@ object VodCatalog {
         }
         if (fresh.isNotEmpty()) {
             writeDiskItems(key, DiskItems(now, fresh))
+            log.d("recommend 落盘：$key size=" + fresh.size)
             return fresh
         }
         // 采集站临时失败时继续展示上一次成功的结果，避免首页整行转圈后变空。
@@ -353,7 +379,33 @@ object VodCatalog {
     }
 
     /** 详情：番剧新 id 带 `bgm:` 前缀走 Bangumi；站点推荐 id 先回目录按标题匹配 */
-    suspend fun detail(id: String, type: VodType): VodDetail = cached("detail:$type:$id") {
+    suspend fun detail(id: String, type: VodType): VodDetail {
+        val key = "detail:$type:$id"
+        val now = System.currentTimeMillis()
+        val disk = readDiskDetail(key)
+        if (cacheTtlMs > 0L && disk?.detail != null && now - disk.at <= cacheTtlMs) {
+            cache[key] = CacheEntry(disk.at, disk.detail)
+            return disk.detail
+        }
+        val fresh = cached(key) { loadDetail(id, type) }
+        if (fresh.item.id.isNotBlank()) writeDiskDetail(key, DiskDetail(now, fresh))
+        return fresh.takeIf { it.item.id.isNotBlank() } ?: disk?.detail ?: fresh
+    }
+
+    /** 同步取详情的内存快照，详情页首帧直接渲染 */
+    fun peekDetail(id: String, type: VodType): VodDetail? = runCatching {
+        (cache["detail:$type:$id"]?.value as? VodDetail)?.takeIf { it.item.id.isNotBlank() }
+    }.getOrNull()
+
+    /** 点播缓存目录占用（字节），设置页展示与清理用 */
+    fun cacheSizeBytes(): Long = runCatching {
+        File(Globals.cacheDir, "vod_catalog")
+            .walkTopDown()
+            .filter { it.isFile }
+            .sumOf { it.length() }
+    }.getOrDefault(0L)
+
+    private suspend fun loadDetail(id: String, type: VodType): VodDetail = run {
         if (id.startsWith("site:")) {
             val title = id.removePrefix("site:")
             val hit = runCatching { search(title, type) }.getOrDefault(emptyList()).firstOrNull()

@@ -1,6 +1,12 @@
 package top.yogiczy.mytv.tv.ui.screen.settings.categories
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.tooling.preview.Preview
@@ -12,7 +18,10 @@ import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsCategoryScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsListItem
 import top.yogiczy.mytv.tv.ui.screen.settings.settingsVM
 import top.yogiczy.mytv.tv.ui.theme.MyTvTheme
+import top.yogiczy.mytv.core.data.repositories.vod.VodCatalog
 import top.yogiczy.mytv.tv.ui.utils.Configs
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.text.DecimalFormat
 
 @Composable
@@ -126,7 +135,25 @@ fun SettingsUiScreen(
     }
 
     item {
+        var sizeTick by remember { mutableIntStateOf(0) }
+        var cacheBytes by remember { mutableStateOf(0L) }
+        LaunchedEffect(sizeTick) {
+            cacheBytes = withContext(Dispatchers.IO) { VodCatalog.cacheSizeBytes() }
+        }
+        SettingsListItem(
+            headlineContent = "点播缓存占用",
+            supportingContent = "目录、详情与线路结果；清理后下次打开影视页会重新拉取",
+            trailingContent = { Text(humanizeBytes(cacheBytes) + " · 清理") },
+            onSelect = {
+                VodCatalog.clearCache()
+                sizeTick += 1
+            },
+        )
+    }
+
+    item {
         val useClassicPanelScreen = settingsViewModel.uiUseClassicPanelScreen
+
 
             SettingsListItem(
                 headlineContent = "经典选台界面",
@@ -280,5 +307,16 @@ private fun HomeSectionOrderItem(
 private fun SettingsUiScreenPreview() {
     MyTvTheme {
         SettingsUiScreen()
+    }
+}
+private fun humanizeBytes(bytes: Long): String {
+    if (bytes <= 0L) return "0 B"
+    val gb = 1024.0 * 1024.0 * 1024.0
+    val mb = 1024.0 * 1024.0
+    return when {
+        bytes >= gb -> DecimalFormat("#0.0").format(bytes / gb) + " GB"
+        bytes >= mb -> DecimalFormat("#0.0").format(bytes / mb) + " MB"
+        bytes >= 1024L -> (bytes / 1024L).toString() + " KB"
+        else -> bytes.toString() + " B"
     }
 }

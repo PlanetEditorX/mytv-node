@@ -33,6 +33,7 @@ data class VodItem(
     val key: String get() = "${type.name}:$id"
 }
 
+@Serializable
 data class VodDetail(
     val item: VodItem = VodItem(),
     val intro: String = "",

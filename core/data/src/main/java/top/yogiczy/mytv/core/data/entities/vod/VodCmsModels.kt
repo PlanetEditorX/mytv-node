@@ -150,6 +150,7 @@ private val SEASON_SUFFIX_REGEX = Regex(
     "(?i)\\s*(?:第\\s*[0-9一二三四五六七八九十]+\\s*[季期]|season\\s*\\d+)$"
 )
 
+@Serializable
 /** 一条播放线路（对应 CMS 的 vod_play_from 一项） */
 data class VodPlayLine(
     val name: String = "",
@@ -157,6 +158,7 @@ data class VodPlayLine(
 )
 
 /** 一集 */
+@Serializable
 data class VodEpisode(
     val name: String = "",
     val url: String = "",
@@ -193,6 +195,7 @@ data class VodCmsCategory(
 )
 
 /** 匹配到的可播放结果 */
+@Serializable
 data class VodPlayResult(
     val sourceName: String = "",
     val siteName: String = "",
