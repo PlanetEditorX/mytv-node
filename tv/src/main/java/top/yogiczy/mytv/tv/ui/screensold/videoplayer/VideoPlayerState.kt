@@ -219,12 +219,19 @@ class VideoPlayerState(
 @Composable
 fun rememberVideoPlayerState(
     defaultDisplayModeProvider: () -> VideoPlayerDisplayMode = { VideoPlayerDisplayMode.ORIGINAL },
+    /**
+     * 固定内核（null = 跟随设置）。
+     *
+     * 点播固定 Media3：只有它会上报下载速率，遮罩里才能显示真实网速；
+     * 直播仍按设置走（默认 IJK，兼容裸标识地址）。
+     */
+    forceCore: Configs.VideoPlayerCore? = null,
 ): VideoPlayerState {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val coroutineScope = rememberCoroutineScope()
 
-    val videoPlayerCore = settingsVM.videoPlayerCore
+    val videoPlayerCore = forceCore ?: settingsVM.videoPlayerCore
     val state = remember(videoPlayerCore) {
         val player = when (videoPlayerCore) {
             Configs.VideoPlayerCore.MEDIA3 -> Media3VideoPlayer(context, coroutineScope)

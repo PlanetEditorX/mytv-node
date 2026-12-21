@@ -49,8 +49,13 @@ import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import coil.compose.AsyncImage
+import java.io.InputStream
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import top.yogiczy.mytv.core.data.entities.channel.ChannelLine
 import top.yogiczy.mytv.core.data.entities.vod.VodPlayHistory
 import top.yogiczy.mytv.core.data.entities.vod.VodSkipMarkers
@@ -91,7 +96,7 @@ fun VodPlayerScreen(
     onBackPressed: () -> Unit = {},
 ) {
     val initial = remember { VodPlaySession.request }
-    val playerState = rememberVideoPlayerState()
+    val playerState = rememberVideoPlayerState(forceCore = Configs.VideoPlayerCore.MEDIA3)
     val focusRequester = remember { FocusRequester() }
 
     // 第一条 + 详情页预先算好的同集替代线路/片源；播放失败时自动往后换
@@ -151,6 +156,9 @@ fun VodPlayerScreen(
     var trackNoticeToken by remember { mutableIntStateOf(0) }
     // 源异常后不要立刻切走：给缓冲/重连留出时间，并明确显示倒计时
     var autoSwitchAt by remember { mutableLongStateOf(0L) }
+
+    /** 起播前的轻量测速结果（字节/秒）；播放中拿到内核速率后以内核为准 */
+    var probeBps by remember { mutableLongStateOf(0L) }
     var bufferingSince by remember { mutableLongStateOf(0L) }
     // 片尾自动下一集倒计时（秒）；null = 未触发，可按返回取消
     var endCountdown by remember { mutableStateOf<Int?>(null) }
@@ -430,6 +438,23 @@ fun VodPlayerScreen(
         playerState.play()
         // 内核重建/换线路后重新下发倍速，避免设置丢失
         playerState.setSpeed(playerState.playbackSpeed)
+    }
+
+    // 起播前 Media3 还没吐统计数据，先对媒体地址做一次 1.5s / 256KB 的短测速，
+    // 让遮罩从第一帧就有「↓ x KB/s」这种可感知的反馈。
+    LaunchedEffect(active?.url) {
+        val url = active?.url ?: return@LaunchedEffect
+        probeBps = 0L
+        probeBps = probeDownloadBps(url)
+        android.util.Log.d("VodPlayer", "probe speed=" + (probeBps / 1000) + "KB/s")
+    }
+
+    // 便于回归：缓冲时打一条当前速率（内核值优先，其次测速值）
+    LaunchedEffect(playerState.isBuffering) {
+        if (!playerState.isBuffering) return@LaunchedEffect
+        kotlinx.coroutines.delay(600L)
+        val bps = playerState.downloadBps.takeIf { it > 0L } ?: probeBps
+        android.util.Log.d("VodPlayer", "buffering speed=" + (bps / 1000) + "KB/s")
     }
 
     // 起播完成后跳到指定进度；每条替代线路只跳一次
@@ -1152,19 +1177,22 @@ fun VodPlayerScreen(
                     CircularProgressIndicator(modifier = Modifier.width(26.dp).height(26.dp))
                     Column {
                         Text(
-                            text = if (autoSwitchAt > 0L) "缓冲较慢，准备自动换源…" else "正在加载…",
+                            text = if (autoSwitchAt > 0L) "缓冲较慢，准备自动换源…" else "正在加载中…",
                             style = MaterialTheme.typography.titleMedium,
                             color = Color.White,
                         )
+                        val speedBps = playerState.downloadBps.takeIf { it > 0L } ?: probeBps
+                        val speedLabel = formatSpeed(speedBps).takeIf { it.isNotBlank() }
+                            ?.let { "↓ $it" } ?: "↓ 测速中…"
                         val details = buildList {
-                            formatSpeed(playerState.downloadBps).takeIf { it.isNotBlank() }
-                                ?.let { add("网速 $it") }
+                            add(speedLabel)
                             if (playerState.bufferedDurationMs > 0L) {
                                 add("已缓冲 ${playerState.bufferedDurationMs / 1000}s")
                             }
                             if (playerState.videoHeight > 0) {
                                 add("${playerState.videoHeight}P")
                             }
+                            add("线路 ${requestIndex + 1}/${requests.size.coerceAtLeast(1)}")
                         }
                         if (details.isNotEmpty()) {
                             Text(
@@ -1740,6 +1768,53 @@ fun VodPlayerScreen(
     }
 }
 
+
+/**
+ * 起播前的轻量测速：只拉 256KB 或最多 1.5 秒，算一个近似的下载速率。
+ *
+ * 目的不是精确带宽，而是让遮罩在 Media3 吐出统计数据之前也能显示
+ * 「↓ x KB/s」；失败返回 0，UI 显示「测速中…」。
+ */
+private suspend fun probeDownloadBps(url: String): Long = withContext(Dispatchers.IO) {
+    if (url.isBlank() || url.startsWith("webview://")) return@withContext 0L
+    var connection: HttpURLConnection? = null
+    var stream: InputStream? = null
+    try {
+        val startedAt = System.currentTimeMillis()
+        connection = (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 1_500
+            readTimeout = 1_500
+            instanceFollowRedirects = true
+            requestMethod = "GET"
+            // 不少采集站会校验 UA，不带就 403/直接断连，测速会一直是 0
+            setRequestProperty("User-Agent", "MyTV/1.0 (Android)")
+            setRequestProperty("Range", "bytes=0-262143")
+        }
+        connection.connect()
+        val code = connection.responseCode
+        if (code !in 200..299) {
+            android.util.Log.d("VodPlayer", "probe http=" + code)
+            return@withContext 0L
+        }
+        stream = connection.inputStream
+        val buffer = ByteArray(16 * 1024)
+        var total = 0L
+        while (total < 256L * 1024L) {
+            val read = stream.read(buffer)
+            if (read <= 0) break
+            total += read
+            if (System.currentTimeMillis() - startedAt >= 1_500L) break
+        }
+        val elapsed = (System.currentTimeMillis() - startedAt).coerceAtLeast(1L)
+        if (total <= 0L) 0L else total * 1_000L / elapsed
+    } catch (ex: Exception) {
+        android.util.Log.d("VodPlayer", "probe failed: " + (ex.message ?: ex.javaClass.simpleName))
+        0L
+    } finally {
+        runCatching { stream?.close() }
+        runCatching { connection?.disconnect() }
+    }
+}
 @Composable
 private fun VodDockTab(
     label: String,

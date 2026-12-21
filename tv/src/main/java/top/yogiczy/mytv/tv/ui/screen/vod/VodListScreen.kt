@@ -93,7 +93,14 @@ fun VodListScreen(
     }
     var dayOffset by remember(type) { mutableIntStateOf(0) }
 
-    var items by remember(type) { mutableStateOf<List<VodItem>>(emptyList()) }
+    // 首帧吃价格目录缓存：切页/回退时不至于空白转圈
+    var items by remember(type) {
+        val initSort = if (type == VodType.ANIME) "heat" else "recommend"
+        mutableStateOf(
+            VodCatalog.peekItems(VodCatalog.recommendKey(type, 0, pageSize, "", initSort))
+                .orEmpty()
+        )
+    }
     var scheduleItems by remember(type) { mutableStateOf<List<VodItem>>(emptyList()) }
     var page by remember(type) { mutableIntStateOf(0) }
     var loading by remember(type) { mutableStateOf(true) }
@@ -283,6 +290,16 @@ fun VodListScreen(
                 selected = SORT_OPTIONS.first { it.second == sort }.first,
                 labelOf = { it },
                 onSelect = { chosen -> sort = SORT_OPTIONS.first { it.first == chosen }.second },
+            )
+        }
+
+        if (loading && currentList.isNotEmpty()) {
+            // 电视端没有 material3 的进度条，用一条 2dp 色条表示「正在刷新，旧数据仍可用」
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(2.dp)
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)),
             )
         }
 

@@ -1102,11 +1102,19 @@ private fun VodShelf(
     type: VodType,
     onMediaSelected: (VodItem) -> Unit,
 ) {
-    var items by remember(type) { mutableStateOf<List<VodItem>>(emptyList()) }
-    var loading by remember(type) { mutableStateOf(true) }
+    // 首帧直接用内存快照：有缓存就不要再转圈，后台静默刷新
+    var items by remember(type) {
+        mutableStateOf(
+            VodCatalog.peekItems(VodCatalog.recommendKey(type, count = VOD_SHELF_COUNT)).orEmpty()
+        )
+    }
+    var loading by remember(type) { mutableStateOf(items.isEmpty()) }
     LaunchedEffect(type) {
-        loading = true
-        items = runCatching { VodCatalog.recommend(type, count = VOD_SHELF_COUNT) }.getOrDefault(emptyList())
+        if (items.isEmpty()) loading = true
+        val fresh = runCatching {
+            VodCatalog.recommend(type, count = VOD_SHELF_COUNT)
+        }.getOrDefault(items)
+        if (fresh.isNotEmpty()) items = fresh
         loading = false
     }
     Row(verticalAlignment = Alignment.CenterVertically) {

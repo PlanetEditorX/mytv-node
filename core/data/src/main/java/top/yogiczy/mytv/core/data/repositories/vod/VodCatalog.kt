@@ -2,7 +2,10 @@ package top.yogiczy.mytv.core.data.repositories.vod
 
 import java.io.File
 import java.util.Calendar
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
@@ -46,6 +49,10 @@ object VodCatalog {
     private data class CacheEntry(val at: Long, val value: Any)
     private val cache = mutableMapOf<String, CacheEntry>()
 
+    /** 过期条目的后台刷新协程；同时保证同一个 key 不会并发刷新 */
+    private val refreshScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val refreshing = mutableSetOf<String>()
+
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
     @Serializable
@@ -75,23 +82,71 @@ object VodCatalog {
         runCatching { File(Globals.cacheDir, "vod_catalog").deleteRecursively() }
     }
 
+    /**
+     * 目录缓存。
+     *
+     * 过期后不再让 UI 干等：先把旧值交出去，后台静默刷新（stale-while-revalidate）。
+     * 这样回主页/切分类不会每次都转圈，最多看到上一次的内容再悄悄换新。
+     */
     private suspend fun <T> cached(key: String, load: suspend () -> T): T {
         val ttl = cacheTtlMs
         if (ttl <= 0L) return load()
         val now = System.currentTimeMillis()
+
         cache[key]?.let { hit ->
             if (now - hit.at <= ttl) {
                 @Suppress("UNCHECKED_CAST")
                 return hit.value as T
             }
-            cache.remove(key)
+            // 已过期：先回旧值，后台刷新一次
+            startRefresh(key, load)
+            @Suppress("UNCHECKED_CAST")
+            return hit.value as T
         }
+
         val value = load()
-        if (value !is Collection<*> || value.isNotEmpty()) {
-            cache[key] = CacheEntry(now, value as Any)
-        }
+        store(key, value)
         return value
     }
+
+    private fun <T> startRefresh(key: String, load: suspend () -> T) {
+        synchronized(refreshing) {
+            if (!refreshing.add(key)) return
+        }
+        refreshScope.launch {
+            try {
+                store(key, load())
+            } catch (_: Exception) {
+                // 后台刷新失败就继续用旧值，下一次访问再试
+            } finally {
+                synchronized(refreshing) { refreshing.remove(key) }
+            }
+        }
+    }
+
+    private fun <T> store(key: String, value: T) {
+        if (value !is Collection<*> || value.isNotEmpty()) {
+            cache[key] = CacheEntry(System.currentTimeMillis(), value as Any)
+        }
+    }
+
+    /**
+     * 同步取内存快照，给 UI 首帧用（不触发网络）。
+     *
+     * 返回 null 表示还没有任何缓存：这时才值得显示「首次加载中…」。
+     */
+    fun peekItems(key: String): List<VodItem>? = runCatching {
+        @Suppress("UNCHECKED_CAST")
+        (cache[key]?.value as? List<VodItem>)?.takeIf { it.isNotEmpty() }
+    }.getOrNull()
+
+    fun recommendKey(
+        type: VodType,
+        start: Int = 0,
+        count: Int = 30,
+        tag: String = "",
+        sort: String = "recommend",
+    ): String = "recommend:$type:$start:$count:$tag:$sort"
 
     /** 与番剧列表筛选条共用：全部 / 今日 / 周一 … 周日 */
     val ANIME_WEEK_FILTERS: List<String> = listOf(ANIME_TAG_ALL, ANIME_TAG_TODAY) + BangumiRepository.WEEKDAY_LABELS
@@ -114,15 +169,35 @@ object VodCatalog {
         count: Int = 30,
         tag: String = "",
         sort: String = "recommend",
-    ): List<VodItem> = cached("recommend:$type:$start:$count:$tag:$sort") {
-        if (type == VodType.ANIME) return@cached animeList(start, count, tag, sort)
-        val parts = tag.split(",").map { it.trim() }
-        val category = parts.getOrNull(0).orEmpty()
-        val year = parts.getOrNull(1).orEmpty()
-        val cms = runCatching {
-            cmsRecommend(type, category, year, sort, start, count)
-        }.onFailure { log.w("CMS 列表失败，回退豆瓣", it) }.getOrDefault(emptyList())
-        if (cms.isNotEmpty()) cms else DoubanRepository.recommend(type, start, count, tag, sort)
+    ): List<VodItem> {
+        val key = recommendKey(type, start, count, tag, sort)
+        val now = System.currentTimeMillis()
+
+        // 冷启动先从磁盘拿上次的结果，App 重开后首页不再是空白转圈
+        val disk = readDiskItems(key)
+        if (cacheTtlMs > 0L && disk != null && disk.items.isNotEmpty() &&
+            now - disk.at <= cacheTtlMs
+        ) {
+            cache[key] = CacheEntry(disk.at, disk.items)
+            return disk.items
+        }
+
+        val fresh = cached(key) {
+            if (type == VodType.ANIME) return@cached animeList(start, count, tag, sort)
+            val parts = tag.split(",").map { it.trim() }
+            val category = parts.getOrNull(0).orEmpty()
+            val year = parts.getOrNull(1).orEmpty()
+            val cms = runCatching {
+                cmsRecommend(type, category, year, sort, start, count)
+            }.onFailure { log.w("CMS 列表失败，回退豆瓣", it) }.getOrDefault(emptyList())
+            if (cms.isNotEmpty()) cms else DoubanRepository.recommend(type, start, count, tag, sort)
+        }
+
+        if (fresh.isNotEmpty()) {
+            writeDiskItems(key, DiskItems(now, fresh))
+            return fresh
+        }
+        return disk?.items.orEmpty()
     }
 
     /** 电视剧/电影分类列表；直接来自采集站，失败时返回空由 UI 回退静态分类。 */
