@@ -23,6 +23,8 @@ data class EpgSourceStatus(
     val channels: Int = 0,
     val programmes: Int = 0,
     val offsetMinutes: Int? = null,
+    /** 已实际补偿的分钟数（null/0 表示未补偿） */
+    val appliedShiftMinutes: Int? = null,
     val error: String? = null,
 )
 
@@ -38,7 +40,12 @@ data class EpgAggregateResult(
     val timezoneWarning: String?
         get() {
             val device = TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 60_000
-            val mismatched = statuses.mapNotNull { it.offsetMinutes }.filter { it != device }.distinct()
+            // 已经按设置补偿过的源不再告警
+            val mismatched = statuses
+                .filter { (it.appliedShiftMinutes ?: 0) == 0 }
+                .mapNotNull { it.offsetMinutes }
+                .filter { it != device }
+                .distinct()
             if (mismatched.isEmpty()) return null
             return "EPG 源时区 ${mismatched.joinToString("/") { formatOffset(it) }} 与设备 " +
                 "${formatOffset(device)} 不一致，节目时间可能偏移"
@@ -65,13 +72,14 @@ object EpgAggregator {
     suspend fun load(
         sources: List<EpgSource>,
         allowRefresh: Boolean,
+        shiftMode: Int = TimeShiftMode.AUTO.value,
     ): EpgAggregateResult =
         coroutineScope {
             val distinct = sources.filter { it.url.isNotBlank() }.distinctBy { it.url }
             val results =
                 distinct
                     .map { source ->
-                        async(Dispatchers.IO) { loadOne(source, allowRefresh) }
+                        async(Dispatchers.IO) { loadOne(source, allowRefresh, shiftMode) }
                     }.awaitAll()
 
             val successes = results.filter { it.epg != null }
@@ -93,10 +101,13 @@ object EpgAggregator {
     private suspend fun loadOne(
         source: EpgSource,
         allowRefresh: Boolean,
+        shiftMode: Int,
     ): Loaded =
         runCatching {
-            val list = EpgRepository(source).getEpgList(allowRefresh = allowRefresh)
             val offset = readOffsetMinutes(source)
+            val shift = shiftMinutesFor(shiftMode, offset)
+            val raw = EpgRepository(source).getEpgList(allowRefresh = allowRefresh)
+            val list = if (shift == 0) raw else shiftEpgList(raw, shift)
             Loaded(
                 status =
                     EpgSourceStatus(
@@ -106,6 +117,7 @@ object EpgAggregator {
                         channels = list.size,
                         programmes = list.sumOf { it.programmeList.size },
                         offsetMinutes = offset,
+                        appliedShiftMinutes = shift,
                     ),
                 epg = list.toList(),
             )
@@ -199,4 +211,48 @@ object EpgAggregator {
             val minutes = raw.substring(3, 5).toIntOrNull() ?: return null
             sign * (hours * 60 + minutes)
         }.getOrNull()
+
+    /** 时区补偿模式：AUTO 按源声明时区与设备的差值补，也可手动 +1h/-1h 或关闭 */
+    enum class TimeShiftMode(val value: Int, val label: String) {
+        OFF(0, "不补偿"),
+        AUTO(1, "自动（按源时区）"),
+        PLUS_ONE(2, "+1 小时"),
+        MINUS_ONE(3, "-1 小时");
+
+        companion object {
+            fun fromValue(value: Int): TimeShiftMode =
+                entries.firstOrNull { it.value == value } ?: AUTO
+        }
+    }
+
+    private fun shiftMinutesFor(mode: Int, sourceOffset: Int?): Int =
+        when (TimeShiftMode.fromValue(mode)) {
+            TimeShiftMode.OFF -> 0
+            TimeShiftMode.PLUS_ONE -> 60
+            TimeShiftMode.MINUS_ONE -> -60
+            TimeShiftMode.AUTO -> {
+                val declared = sourceOffset ?: return 0
+                val device =
+                    TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 60_000
+                val diff = device - declared
+                // 差值超过半天基本是数据异常，宁可不动也不把节目挪到别的日期
+                if (diff != 0 && kotlin.math.abs(diff) <= 12 * 60) diff else 0
+            }
+        }
+
+    private fun shiftEpgList(list: List<Epg>, shiftMinutes: Int): List<Epg> {
+        val deltaMs = shiftMinutes * 60_000L
+        return list.map { epg ->
+            epg.copy(
+                programmeList = EpgProgrammeList(
+                    epg.programmeList.map { programme ->
+                        programme.copy(
+                            startAt = programme.startAt + deltaMs,
+                            endAt = programme.endAt + deltaMs,
+                        )
+                    },
+                ),
+            )
+        }
+    }
 }

@@ -38,6 +38,10 @@ object VodCatalog {
     @Volatile
     var cacheTtlMs: Long = 60L * 60L * 1000L
 
+    /** 磁盘缓存上限与清理目标：超过上限后按最近最少使用删到目标以下 */
+    private const val CACHE_LIMIT_BYTES = 200L * 1024L * 1024L
+    private const val CACHE_TRIM_TARGET_BYTES = 150L * 1024L * 1024L
+
     /** 电视剧/电影可用的点播源；由 MainActivity 注入（用户源 + 内置源）。 */
     @Volatile
     var cmsSourcesProvider: () -> List<VodSource> = { BUILTIN_VOD_CMS_SOURCES }
@@ -47,11 +51,11 @@ object VodCatalog {
     private const val CMS_PAGE_SIZE = 20
 
     private data class CacheEntry(val at: Long, val value: Any)
-    private val cache = mutableMapOf<String, CacheEntry>()
+    private val cache = java.util.concurrent.ConcurrentHashMap<String, CacheEntry>()
 
     /** 过期条目的后台刷新协程；同时保证同一个 key 不会并发刷新 */
     private val refreshScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val refreshing = mutableSetOf<String>()
+    private val refreshing = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
@@ -65,7 +69,10 @@ object VodCatalog {
         runCatching {
             val file = diskFile(key)
             if (!file.exists()) return@runCatching null
-            json.decodeFromString<DiskDetail>(file.readText())
+            json.decodeFromString<DiskDetail>(file.readText()).also {
+                // 命中即刷新访问时间，供 LRU 淘汰使用
+                file.setLastModified(System.currentTimeMillis())
+            }
         }.getOrNull()
     }
 
@@ -76,13 +83,16 @@ object VodCatalog {
                 file.parentFile?.mkdirs()
                 file.writeText(json.encodeToString(DiskDetail.serializer(), value))
             }
+            trimDiskCache()
         }
 
     private suspend fun readDiskItems(key: String): DiskItems? = withContext(Dispatchers.IO) {
         runCatching {
             val file = diskFile(key)
             if (!file.exists()) return@runCatching null
-            json.decodeFromString<DiskItems>(file.readText())
+            json.decodeFromString<DiskItems>(file.readText()).also {
+                file.setLastModified(System.currentTimeMillis())
+            }
         }.getOrNull()
     }
 
@@ -94,9 +104,27 @@ object VodCatalog {
         }
         if (ok.isFailure) {
             log.w("点播磁盘缓存写入失败：$key", ok.exceptionOrNull())
+        } else {
+            trimDiskCache()
         }
     }
 
+
+    /** 超过上限按最近最少使用删除，避免点播缓存长期只增不减 */
+    private suspend fun trimDiskCache() = withContext(Dispatchers.IO) {
+        runCatching {
+            val dir = File(Globals.cacheDir, "vod_catalog")
+            val files = dir.listFiles()?.filter { it.isFile } ?: return@runCatching
+            var total = files.sumOf { it.length() }
+            if (total <= CACHE_LIMIT_BYTES) return@runCatching
+            files.sortedBy { it.lastModified() }.forEach { file ->
+                if (total <= CACHE_TRIM_TARGET_BYTES) return@forEach
+                val size = file.length()
+                if (file.delete()) total -= size
+            }
+            log.d("点播缓存清理完成，剩余 " + (total / 1024 / 1024) + " MB")
+        }
+    }
     private fun diskFile(key: String): File =
         File(Globals.cacheDir, "vod_catalog/${key.hashCode().toUInt().toString(16)}.json")
 
@@ -133,16 +161,15 @@ object VodCatalog {
     }
 
     private fun <T> startRefresh(key: String, load: suspend () -> T) {
-        synchronized(refreshing) {
-            if (!refreshing.add(key)) return
-        }
+        // refreshing 是 ConcurrentHashMap.newKeySet，add 原子；重复点击只刷新一次
+        if (!refreshing.add(key)) return
         refreshScope.launch {
             try {
                 store(key, load())
             } catch (_: Exception) {
                 // 后台刷新失败就继续用旧值，下一次访问再试
             } finally {
-                synchronized(refreshing) { refreshing.remove(key) }
+                refreshing.remove(key)
             }
         }
     }

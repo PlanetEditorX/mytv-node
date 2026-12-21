@@ -38,6 +38,7 @@ object EpgHealth {
                     .put("channels", status.channels)
                     .put("programmes", status.programmes)
                     .put("offsetMinutes", status.offsetMinutes ?: JSONObject.NULL)
+                    .put("appliedShiftMinutes", status.appliedShiftMinutes ?: JSONObject.NULL)
                     .put("error", status.error ?: JSONObject.NULL),
             )
         }

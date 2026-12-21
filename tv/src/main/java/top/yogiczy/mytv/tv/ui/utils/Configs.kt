@@ -246,7 +246,8 @@ object Configs {
         EPG_BUILTIN_MIGRATED,
 
         /** 节目单时区告警展示模式：OFF / ALWAYS / DEBUG */
-        EPG_TIMEZONE_WARNING_MODE,
+    EPG_TIMEZONE_WARNING_MODE,
+    EPG_TIME_SHIFT_MODE,
 
         /** ==================== 界面 ==================== */
         /** 显示节目进度 */
@@ -1011,6 +1012,16 @@ object Configs {
         get() = SP.getString(KEY.EPG_TIMEZONE_WARNING_MODE.name, "OFF")
             .takeIf { it in EPG_TIMEZONE_WARNING_MODES } ?: "OFF"
         set(value) = SP.putString(KEY.EPG_TIMEZONE_WARNING_MODE.name, value)
+
+    /**
+     * EPG 时区补偿模式：0 不补偿 / 1 自动（按源声明时区与设备差值）/ 2 +1h / 3 -1h。
+     *
+     * 默认自动：像央视这种声明 +09:00 的源，节目时间会整体挪回 +08:00，
+     * 避免「正在播出」与实际差一小时。
+     */
+    var epgTimeShiftMode: Int
+        get() = SP.getInt(KEY.EPG_TIME_SHIFT_MODE.name, 1).coerceIn(0, 3)
+        set(value) = SP.putInt(KEY.EPG_TIME_SHIFT_MODE.name, value.coerceIn(0, 3))
 
     /** 当前节目单来源 */
     var epgSourceCurrent: EpgSource

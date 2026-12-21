@@ -96,6 +96,29 @@ fun SettingsEpgScreen(
                 },
             )
         }
+
+        item {
+            val shiftMode = settingsViewModel.epgTimeShiftMode
+            val shiftLabel = when (shiftMode) {
+                0 -> "不补偿"
+                2 -> "+1 小时"
+                3 -> "-1 小时"
+                else -> "自动（按源时区）"
+            }
+            SettingsListItem(
+                headlineContent = "时区补偿",
+                trailingContent = { Text(shiftLabel) },
+                supportingContent = "源声明时区与设备不一致时，把节目时间挪回本地时间；央视等 +09:00 源建议自动",
+                onSelect = {
+                    settingsViewModel.epgTimeShiftMode = when (shiftMode) {
+                        1 -> 2
+                        2 -> 3
+                        3 -> 0
+                        else -> 1
+                    }
+                },
+            )
+        }
     }
 }
 

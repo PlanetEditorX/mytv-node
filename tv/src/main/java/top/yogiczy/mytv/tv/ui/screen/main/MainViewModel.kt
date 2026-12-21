@@ -470,7 +470,11 @@ class MainViewModel : ViewModel() {
                     (listOf(epgSource) + Configs.epgSourceList)
                         .filter { it.url.isNotBlank() }
                         .distinctBy { it.url }
-                val result = EpgAggregator.load(sources, allowRefresh = !beforeThreshold)
+                val result = EpgAggregator.load(
+                    sources = sources,
+                    allowRefresh = !beforeThreshold,
+                    shiftMode = Configs.epgTimeShiftMode,
+                )
                 EpgHealth.update(result)
                 emit(result.epgList)
             }
