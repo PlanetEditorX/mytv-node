@@ -1,0 +1,41 @@
+package top.yogiczy.mytv.mobile.data
+
+import top.yogiczy.mytv.core.data.entities.vod.VodDetail
+import top.yogiczy.mytv.core.data.entities.vod.VodItem
+import top.yogiczy.mytv.core.data.entities.vod.VodPlayResult
+
+/**
+ * 手机版影视的页面间传递（单 Activity + 对象持有，避免把整棵详情塞进路由参数）。
+ */
+object VodSession {
+    @Volatile
+    var item: VodItem? = null
+
+    @Volatile
+    var detail: VodDetail? = null
+
+    @Volatile
+    var typeKey: String = "TV"
+
+    /** 详情页流式探测到的片源（已按源记忆排序） */
+    @Volatile
+    var results: List<VodPlayResult> = emptyList()
+
+    @Volatile
+    var sourceIndex: Int = 0
+
+    @Volatile
+    var lineIndex: Int = 0
+
+    @Volatile
+    var episodeIndex: Int = 0
+
+    fun clear() {
+        item = null
+        detail = null
+        results = emptyList()
+        sourceIndex = 0
+        lineIndex = 0
+        episodeIndex = 0
+    }
+}

@@ -81,6 +81,7 @@ dependencies {
     implementation(libs.kotlinx.serialization)
     implementation(libs.kotlinx.collections.immutable)
     implementation(libs.androidx.material.icons.extended)
+    implementation(libs.coil.compose)
 
     // 内嵌 Node 聚合服务（与 TV 版同一份）
     implementation(project(":node-service"))

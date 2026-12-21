@@ -32,6 +32,10 @@ import top.yogiczy.mytv.mobile.ui.screens.FavoritesScreen
 import top.yogiczy.mytv.mobile.ui.screens.PlayerScreen
 import top.yogiczy.mytv.mobile.ui.screens.Screens
 import top.yogiczy.mytv.mobile.ui.screens.SettingsScreen
+import top.yogiczy.mytv.mobile.ui.screens.VodDetailScreen
+import top.yogiczy.mytv.mobile.ui.screens.VodPlayerScreen
+import top.yogiczy.mytv.mobile.ui.screens.VodScreen
+import top.yogiczy.mytv.mobile.data.VodSession
 import top.yogiczy.mytv.mobile.ui.theme.MyTVTheme
 
 class MainActivity : ComponentActivity() {
@@ -109,6 +113,29 @@ class MainActivity : ComponentActivity() {
 
                         composable(Screens.Settings()) {
                             SettingsScreen()
+                        }
+
+                        composable(Screens.Vod()) {
+                            VodScreen(
+                                onOpenItem = { item, type ->
+                                    VodSession.item = item
+                                    VodSession.typeKey = type.name
+                                    VodSession.detail = null
+                                    VodSession.results = emptyList()
+                                    navController.navigate(Screens.VodDetail())
+                                },
+                            )
+                        }
+
+                        composable(Screens.VodDetail()) {
+                            VodDetailScreen(
+                                onPlay = { navController.navigate(Screens.VodPlayer()) },
+                                onBack = { navController.popBackStack() },
+                            )
+                        }
+
+                        composable(Screens.VodPlayer()) {
+                            VodPlayerScreen(onBack = { navController.popBackStack() })
                         }
 
                         composable(Screens.Player()) {
