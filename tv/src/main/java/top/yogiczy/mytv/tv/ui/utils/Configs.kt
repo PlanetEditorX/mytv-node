@@ -292,6 +292,9 @@ object Configs {
         /** 焦点优化 */
         UI_FOCUS_OPTIMIZE,
 
+        /** 启动预取影视目录（首页三档 shelf 后台预取） */
+        UI_STARTUP_PREFETCH_VOD,
+
         /** 自动关闭界面延时 */
         UI_SCREEN_AUTO_CLOSE_DELAY,
 
@@ -1158,6 +1161,14 @@ object Configs {
         get() = SP.getBoolean(KEY.UI_FOCUS_OPTIMIZE.name, true)
         set(value) = SP.putBoolean(KEY.UI_FOCUS_OPTIMIZE.name, value)
 
+    /**
+     * 启动预取影视目录：冷启动时后台把电视剧/电影/番剧首页 shelf 的默认 key 拉好。
+     * 默认开启；关闭后回到「shelf 进入可视区才请求」的旧行为。
+     */
+    var uiStartupPrefetchVod: Boolean
+        get() = SP.getBoolean(KEY.UI_STARTUP_PREFETCH_VOD.name, true)
+        set(value) = SP.putBoolean(KEY.UI_STARTUP_PREFETCH_VOD.name, value)
+
     /** 自动关闭界面延时 */
     var uiScreenAutoCloseDelay: Long
         get() =
@@ -1785,6 +1796,7 @@ object Configs {
             uiFontScaleRatio = uiFontScaleRatio,
             uiTimeShowMode = uiTimeShowMode,
             uiFocusOptimize = uiFocusOptimize,
+            uiStartupPrefetchVod = uiStartupPrefetchVod,
             uiScreenAutoCloseDelay = uiScreenAutoCloseDelay,
             uiTempChannelScreenShowSec = uiTempChannelScreenShowSec,
             updateAuto = updateAuto,
@@ -1887,6 +1899,7 @@ object Configs {
         configs.uiFontScaleRatio?.let { uiFontScaleRatio = it }
         configs.uiTimeShowMode?.let { uiTimeShowMode = it }
         configs.uiFocusOptimize?.let { uiFocusOptimize = it }
+        configs.uiStartupPrefetchVod?.let { uiStartupPrefetchVod = it }
         configs.uiScreenAutoCloseDelay?.let { uiScreenAutoCloseDelay = it }
         configs.uiTempChannelScreenShowSec?.let { uiTempChannelScreenShowSec = it }
         configs.updateAuto?.let { updateAuto = it }
@@ -1986,6 +1999,7 @@ object Configs {
         val uiFontScaleRatio: Float? = null,
         val uiTimeShowMode: UiTimeShowMode? = null,
         val uiFocusOptimize: Boolean? = null,
+        val uiStartupPrefetchVod: Boolean? = null,
         val uiScreenAutoCloseDelay: Long? = null,
         val uiTempChannelScreenShowSec: Int? = null,
         val updateAuto: Boolean? = null,

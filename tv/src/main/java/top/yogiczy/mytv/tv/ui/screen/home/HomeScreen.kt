@@ -254,7 +254,12 @@ fun HomeScreen(
                         "tv" -> HomeRecommendRow(
                             title = "电视剧",
                             type = VodType.TV,
-                            load = { VodCatalog.recommend(VodType.TV, 0, 20) },
+                            load = { VodCatalog.recommend(VodType.TV, count = VOD_SHELF_COUNT) },
+                            initialItems = {
+                                VodCatalog.peekItems(
+                                    VodCatalog.recommendKey(VodType.TV, count = VOD_SHELF_COUNT)
+                                ).orEmpty()
+                            },
                             onMediaSelected = onMediaSelected,
                             onMore = { onOpenVod(VodType.TV) },
                         )
@@ -262,7 +267,12 @@ fun HomeScreen(
                         "movie" -> HomeRecommendRow(
                             title = "电影",
                             type = VodType.MOVIE,
-                            load = { VodCatalog.recommend(VodType.MOVIE, 0, 20) },
+                            load = { VodCatalog.recommend(VodType.MOVIE, count = VOD_SHELF_COUNT) },
+                            initialItems = {
+                                VodCatalog.peekItems(
+                                    VodCatalog.recommendKey(VodType.MOVIE, count = VOD_SHELF_COUNT)
+                                ).orEmpty()
+                            },
                             onMediaSelected = onMediaSelected,
                             onMore = { onOpenVod(VodType.MOVIE) },
                         )
@@ -608,15 +618,18 @@ private fun HomeRecommendRow(
     title: String,
     type: VodType,
     load: suspend () -> List<VodItem>,
+    initialItems: () -> List<VodItem> = { emptyList() },
     onMediaSelected: (VodItem) -> Unit,
     onMore: () -> Unit,
     allowMore: Boolean = true,
 ) {
-    var items by remember(title) { mutableStateOf<List<VodItem>>(emptyList()) }
-    var loading by remember(title) { mutableStateOf(true) }
+    // 预取/磁盘快照先渲染，后台再刷新；只有完全没有快照时才显示整行加载
+    var items by remember(title) { mutableStateOf(initialItems()) }
+    var loading by remember(title) { mutableStateOf(items.isEmpty()) }
     LaunchedEffect(title) {
-        loading = true
-        items = runCatching { load() }.getOrDefault(emptyList())
+        if (items.isEmpty()) loading = true
+        val fresh = runCatching { load() }.getOrDefault(items)
+        if (fresh.isNotEmpty()) items = fresh
         loading = false
     }
     Row(verticalAlignment = Alignment.CenterVertically) {

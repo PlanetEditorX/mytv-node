@@ -134,8 +134,23 @@ fun SettingsUiScreen(
         )
     }
 
-    item {
-        var sizeTick by remember { mutableIntStateOf(0) }
+        item {
+            val prefetch = settingsViewModel.uiStartupPrefetchVod
+
+            SettingsListItem(
+                headlineContent = "启动预取影视目录",
+                supportingContent = "冷启动后台预取电视剧/电影/番剧首页三行；关闭后滚动到可视区才请求",
+                trailingContent = {
+                    Switch(prefetch, null)
+                },
+                onSelect = {
+                    settingsViewModel.uiStartupPrefetchVod = !prefetch
+                },
+            )
+        }
+
+        item {
+            var sizeTick by remember { mutableIntStateOf(0) }
         var cacheBytes by remember { mutableStateOf(0L) }
         LaunchedEffect(sizeTick) {
             cacheBytes = withContext(Dispatchers.IO) { VodCatalog.cacheSizeBytes() }

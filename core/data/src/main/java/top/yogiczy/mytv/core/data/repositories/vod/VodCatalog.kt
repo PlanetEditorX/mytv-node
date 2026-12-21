@@ -2,6 +2,8 @@ package top.yogiczy.mytv.core.data.repositories.vod
 
 import java.io.File
 import java.util.Calendar
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -56,6 +58,9 @@ object VodCatalog {
     /** 过期条目的后台刷新协程；同时保证同一个 key 不会并发刷新 */
     private val refreshScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val refreshing = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    /** 冷缓存首次加载的并发合并：预取与首页同时请求同一个 key 时只发一次网络 */
+    private val loading = java.util.concurrent.ConcurrentHashMap<String, CompletableDeferred<Any?>>()
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
@@ -155,9 +160,36 @@ object VodCatalog {
             return hit.value as T
         }
 
-        val value = load()
+        val value = loadOnce(key, load)
         store(key, value)
         return value
+    }
+
+    /**
+     * 同一个 key 的首次加载合并为一次；其它等待方复用结果。
+     * 避免启动预取与首页 shelf 同时 miss 时重复请求采集站。
+     */
+    private suspend fun <T> loadOnce(key: String, load: suspend () -> T): T {
+        while (true) {
+            val existing = loading[key]
+            if (existing != null) {
+                @Suppress("UNCHECKED_CAST")
+                return existing.await() as T
+            }
+            val deferred = CompletableDeferred<Any?>()
+            if (loading.putIfAbsent(key, deferred) == null) {
+                try {
+                    val value = load()
+                    deferred.complete(value)
+                    return value
+                } catch (t: Throwable) {
+                    deferred.completeExceptionally(t)
+                    throw t
+                } finally {
+                    loading.remove(key, deferred)
+                }
+            }
+        }
     }
 
     private fun <T> startRefresh(key: String, load: suspend () -> T) {
@@ -250,6 +282,24 @@ object VodCatalog {
             return fresh
         }
         return disk?.items.orEmpty()
+    }
+
+    /**
+     * 启动预取：后台补齐某档目录（默认走 [recommend] 的磁盘缓存 + [refreshing] 去重）。
+     *
+     * 失败只打日志不抛出，预取只是加速首屏，不能影响任何 UI 流程。
+     */
+    suspend fun prefetch(type: VodType, count: Int = 30) {
+        val key = recommendKey(type, count = count)
+        val startedAt = System.currentTimeMillis()
+        try {
+            val items = recommend(type, count = count)
+            log.d("预取 ${type.label}/${count} -> ${items.size} 条，${System.currentTimeMillis() - startedAt}ms（$key）")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            log.w("预取 ${type.label}/${count} 失败：${t.message}（$key）", t)
+        }
     }
 
     /** 电视剧/电影分类列表；直接来自采集站，失败时返回空由 UI 回退静态分类。 */

@@ -573,6 +573,15 @@ class SettingsViewModel : ViewModel() {
             afterSetWhenCloudSyncAutoPull()
         }
 
+    private var _uiStartupPrefetchVod by mutableStateOf(true)
+    var uiStartupPrefetchVod: Boolean
+        get() = _uiStartupPrefetchVod
+        set(value) {
+            _uiStartupPrefetchVod = value
+            Configs.uiStartupPrefetchVod = value
+            afterSetWhenCloudSyncAutoPull()
+        }
+
     private var _uiScreenAutoCloseDelay by mutableLongStateOf(0)
     var uiScreenAutoCloseDelay: Long
         get() = _uiScreenAutoCloseDelay
@@ -1055,6 +1064,7 @@ class SettingsViewModel : ViewModel() {
         _uiFontScaleRatio = Configs.uiFontScaleRatio
         _uiTimeShowMode = Configs.uiTimeShowMode
         _uiFocusOptimize = Configs.uiFocusOptimize
+        _uiStartupPrefetchVod = Configs.uiStartupPrefetchVod
         _uiScreenAutoCloseDelay = Configs.uiScreenAutoCloseDelay
         _uiTempChannelScreenShowSec = Configs.uiTempChannelScreenShowSec
         _httpTokenRequired = Configs.httpTokenRequired

@@ -19,10 +19,17 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.consumeAsFlow
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.launch
+import top.yogiczy.mytv.core.data.entities.vod.VodType
+import top.yogiczy.mytv.core.data.repositories.vod.VodCatalog
+import top.yogiczy.mytv.tv.ui.utils.Configs
 import top.yogiczy.mytv.allinone.AllInOne
 import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSource.Companion.needExternalStoragePermission
 import top.yogiczy.mytv.tv.ui.material.Padding
@@ -42,6 +49,27 @@ import top.yogiczy.mytv.tv.ui.tooling.PreviewWithLayoutGrids
 import top.yogiczy.mytv.tv.ui.utils.rememberReadExternalStoragePermission
 import java.io.File
 
+/** 与首页三档 shelf 的条数保持一致，预取命中后首页直接拿内存快照 */
+private const val VOD_PREFETCH_COUNT = 12
+
+/** 应用级后台预取作用域：不随某个页面销毁，也不占用主线程 */
+private val vodPrefetchScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+private val vodPrefetchStarted = java.util.concurrent.atomic.AtomicBoolean(false)
+
+/**
+ * 启动后台预取首页三档影视目录（电视剧 / 电影 / 番剧）。
+ * 只触发一次；失败在 [VodCatalog.prefetch] 内吞掉并记日志，不阻塞首帧。
+ */
+private fun startVodPrefetchIfNeeded() {
+    if (!Configs.uiStartupPrefetchVod) return
+    if (!vodPrefetchStarted.compareAndSet(false, true)) return
+    listOf(VodType.TV, VodType.MOVIE, VodType.ANIME).forEach { type ->
+        vodPrefetchScope.launch {
+            VodCatalog.prefetch(type, count = VOD_PREFETCH_COUNT)
+        }
+    }
+}
+
 @Composable
 fun App(
     modifier: Modifier = Modifier,
@@ -51,6 +79,8 @@ fun App(
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
     val doubleBackPressedExitState = rememberDoubleBackPressedExitState()
+
+    LaunchedEffect(Unit) { startVodPrefetchIfNeeded() }
 
     CompositionLocalProvider(
         LocalDensity provides Density(
