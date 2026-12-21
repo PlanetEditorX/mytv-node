@@ -323,6 +323,12 @@ object DlnaRenderer {
                         if (message.startsWith("M-SEARCH", true)) {
                             respondSearch(socket, packet, message)
                         }
+                    } catch (oom: OutOfMemoryError) {
+                        // 堆碎片到连 2KB 包都分配不出来时，停掉 SSDP 降级运行，
+                        // 不要让它继续在失败路径里反复分配把进程带走
+                        running = false
+                        runCatching { socket.close() }
+                        break
                     } catch (_: Throwable) {
                         // socket 关闭或超时，循环退出
                         if (!running) break

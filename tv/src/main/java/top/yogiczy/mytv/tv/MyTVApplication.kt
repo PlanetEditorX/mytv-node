@@ -24,6 +24,7 @@ import top.yogiczy.mytv.tv.ui.utils.WebViewUpgradeManager
 import kotlin.system.exitProcess
 
 class MyTVApplication : Application(), ImageLoaderFactory {
+    private var coilLoader: ImageLoader? = null
     override fun onCreate() {
         super.onCreate()
 
@@ -86,7 +87,7 @@ class MyTVApplication : Application(), ImageLoaderFactory {
             }
             .build()
 
-        return ImageLoader(this).newBuilder()
+        val loader = ImageLoader(this).newBuilder()
             .okHttpClient(imageClient)
             .logger(DebugLogger())
             .components {
@@ -96,17 +97,28 @@ class MyTVApplication : Application(), ImageLoaderFactory {
             .memoryCachePolicy(CachePolicy.ENABLED)
             .memoryCache {
                 MemoryCache.Builder(this)
-                    // .maxSizePercent(0.25)
+                    // 内存缓存压到 12%：长时播放/切台场景下 Java 堆本来就紧
+                    .maxSizePercent(0.12)
                     .build()
             }
             .diskCachePolicy(CachePolicy.ENABLED)
             .diskCache {
                 DiskCache.Builder()
                     .directory(cacheDir.resolve("image_cache"))
-                    // .maxSizeBytes(1024 * 1024 * 100)
+                    .maxSizeBytes(150L * 1024 * 1024)
                     .build()
             }
             .build()
+        coilLoader = loader
+        return loader
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            // 图片缓存是最大一块可回收内存，低内存时优先释放
+            runCatching { coilLoader?.memoryCache?.clear() }
+        }
     }
 
     private fun initSentry() {

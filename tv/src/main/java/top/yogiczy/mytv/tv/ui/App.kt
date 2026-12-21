@@ -27,7 +27,9 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.consumeAsFlow
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.launch
+import top.yogiczy.mytv.core.data.entities.vod.BUILTIN_VOD_CMS_SOURCES
 import top.yogiczy.mytv.core.data.entities.vod.VodType
+import java.util.Calendar
 import top.yogiczy.mytv.core.data.repositories.vod.VodCatalog
 import top.yogiczy.mytv.tv.ui.utils.Configs
 import top.yogiczy.mytv.allinone.AllInOne
@@ -66,6 +68,25 @@ private fun startVodPrefetchIfNeeded() {
     listOf(VodType.TV, VodType.MOVIE, VodType.ANIME).forEach { type ->
         vodPrefetchScope.launch {
             VodCatalog.prefetch(type, count = VOD_PREFETCH_COUNT)
+        }
+    }
+
+    // 首页下半段的番剧榜单/年份榜与站点推荐不是 recommend 的 key，单独预热，避免首次滚到才加载
+    val year = Calendar.getInstance().get(Calendar.YEAR).toString()
+    vodPrefetchScope.launch {
+        runCatching { VodCatalog.animeRank(0, 20) }
+        runCatching { VodCatalog.animeSchedule() }
+        runCatching { VodCatalog.animeByYear(year, 0, 20, "heat") }
+    }
+
+    val siteSources = (
+        Configs.vodSourceList.toList() +
+            listOfNotNull(Configs.vodSourceCurrent.takeIf { it.url.isNotBlank() }) +
+            BUILTIN_VOD_CMS_SOURCES.filter { it.name !in Configs.vodBuiltinDisabled }
+        ).distinctBy { it.key }.take(4)
+    siteSources.forEach { source ->
+        vodPrefetchScope.launch {
+            runCatching { VodCatalog.siteRecommend(source, 20) }
         }
     }
 }

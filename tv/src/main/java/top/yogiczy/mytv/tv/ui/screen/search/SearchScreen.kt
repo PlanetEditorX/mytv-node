@@ -106,7 +106,7 @@ fun SearchScreen(
         val type = typeOfLabel(typeLabel)
         runCatching { VodCatalog.search(trimmed, type) }
             .onSuccess { raw ->
-                val ranked = rankSearchResults(trimmed, raw)
+                val ranked = SearchRelevance.rank(trimmed, raw)
                 results = ranked.items
                 matchedCount = ranked.matchedCount
                 relevanceFallback = ranked.fallback
@@ -204,81 +204,6 @@ fun SearchScreen(
             }
         }
     }
-}
-
-private const val SEARCH_UNMATCHED = Int.MAX_VALUE
-
-private data class RankedSearchResult(
-    val items: List<VodItem>,
-    val matchedCount: Int,
-    val fallback: Boolean,
-)
-
-/**
- * 本地相关性排序 / 过滤：采集站忽略关键词时会原样返回最新列表，
- * 这里只调整展示顺序与可见项，不改 [VodCatalog.search] 的返回契约。
- */
-private fun rankSearchResults(keyword: String, items: List<VodItem>): RankedSearchResult {
-    if (items.isEmpty()) return RankedSearchResult(emptyList(), 0, false)
-    val query = normalizeSearchText(keyword)
-    if (query.isEmpty()) return RankedSearchResult(items, 0, false)
-    val scored = items.map { item ->
-        val title = normalizeSearchText(item.title)
-        val score = when {
-            title.isEmpty() -> SEARCH_UNMATCHED
-            title == query -> 0
-            title.startsWith(query) -> 1
-            title.contains(query) -> 2
-            matchesPinyin(item.title, query) -> 3
-            else -> SEARCH_UNMATCHED
-        }
-        item to score
-    }
-    val matched = scored.count { it.second != SEARCH_UNMATCHED }
-    val sorted = scored.sortedBy { it.second }
-    val visible = when {
-        matched == 0 -> items
-        matched >= 3 -> sorted.filter { it.second != SEARCH_UNMATCHED }.map { it.first }
-        else -> sorted.map { it.first }
-    }
-    return RankedSearchResult(visible, matched, matched == 0)
-}
-
-private fun normalizeSearchText(text: String): String = buildString(text.length) {
-    for (raw in text) {
-        val ch = when {
-            raw == '\u3000' -> ' '
-            raw in '\uFF01'..'\uFF5E' -> (raw.code - 0xFEE0).toChar()
-            else -> raw
-        }
-        if (!ch.isWhitespace()) append(ch.lowercaseChar())
-    }
-}
-
-private fun matchesPinyin(rawTitle: String, normalizedQuery: String): Boolean {
-    if (normalizedQuery.length < 2) return false
-    // 中文关键词已由标题包含判断覆盖，这里只处理拼音/首字母输入
-    if (normalizedQuery.any { it.code in 0x4E00..0x9FFF }) return false
-    val full = StringBuilder(rawTitle.length * 2)
-    val initials = StringBuilder(rawTitle.length)
-    for (ch in rawTitle) {
-        when {
-            Pinyin.isChinese(ch) -> {
-                val pinyin = Pinyin.toPinyin(ch).lowercase()
-                full.append(pinyin)
-                pinyin.firstOrNull()?.let { initials.append(it) }
-            }
-            ch.isLetterOrDigit() -> {
-                val lower = ch.lowercaseChar()
-                full.append(lower)
-                initials.append(lower)
-            }
-        }
-    }
-    if (full.isEmpty()) return false
-    return full.contains(normalizedQuery) ||
-        initials.startsWith(normalizedQuery) ||
-        (normalizedQuery.length >= 2 && initials.contains(normalizedQuery))
 }
 
 @Composable

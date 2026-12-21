@@ -544,9 +544,41 @@ object VodCatalog {
         cached("search:$type:$keyword") {
             when (type) {
                 VodType.ANIME -> BangumiRepository.search(keyword)
-                else -> cmsSearch(keyword, type).ifEmpty { DoubanRepository.search(keyword) }
+                else -> {
+                    val cms = cmsSearch(keyword, type)
+                    val hasRelevant = cms.any { relevanceRank(it.title, keyword) < RANK_UNMATCHED }
+                    when {
+                        // 采集站命中关键词：按相关度排一下即可
+                        hasRelevant -> cms.sortedBy { relevanceRank(it.title, keyword) }
+                        // 采集站忽略关键词、原样回最新列表：换豆瓣的搜索接口
+                        else -> DoubanRepository.search(keyword).ifEmpty { cms }
+                    }
+                }
             }
         }
+
+    private const val RANK_UNMATCHED = 9
+
+    /** 采集站返回里是否有标题/拼音层面能对上关键词的条目（回退豆瓣的判定依据） */
+    fun hasRelevantHits(titles: List<String>, keyword: String): Boolean =
+        titles.any { relevanceRank(it, keyword) < RANK_UNMATCHED }
+
+    /** 0 完全一致 / 1 前缀 / 2 包含 / 9 不相关（去空格与标点后比较） */
+    private fun relevanceRank(title: String, keyword: String): Int {
+        val key = normalizeForSearch(keyword)
+        if (key.isEmpty()) return RANK_UNMATCHED
+        val name = normalizeForSearch(title)
+        if (name.isEmpty()) return RANK_UNMATCHED
+        return when {
+            name == key -> 0
+            name.startsWith(key) -> 1
+            name.contains(key) -> 2
+            else -> RANK_UNMATCHED
+        }
+    }
+
+    private fun normalizeForSearch(text: String): String =
+        text.lowercase().replace(Regex("[\\s\\p{Punct}，。、·：；（）()【】《》]+"), "")
 
     private suspend fun cmsSearch(keyword: String, type: VodType): List<VodItem> {
         for (source in cmsSourcesProvider().distinctBy { it.key }) {
