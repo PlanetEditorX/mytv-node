@@ -45,7 +45,23 @@ object VodSourceMemory {
     private var loaded = false
     private val entries = LinkedHashMap<String, Entry>()
 
-    private fun file(): File = File(Globals.fileDir, "vod_source_memory.json")
+    /** 测试钩子：允许替换存储目录与时钟（生产默认走 Globals.fileDir / 系统时间） */
+    @Volatile
+    internal var storageDirOverride: File? = null
+
+    @Volatile
+    internal var clock: () -> Long = { System.currentTimeMillis() }
+
+    internal fun resetForTest(dir: File?) {
+        synchronized(mutex) {
+            storageDirOverride = dir
+            entries.clear()
+            loaded = true
+            if (dir != null) save()
+        }
+    }
+
+    private fun file(): File = File(storageDirOverride ?: Globals.fileDir, "vod_source_memory.json")
 
     private fun ensureLoaded() {
         if (loaded) return
@@ -71,7 +87,7 @@ object VodSourceMemory {
     /** 数字越小越优先：0 近期成功 / 1 久远成功 / 2 未知 / 3 冷却中 */
     fun rank(title: String, type: VodType, result: VodPlayResult): Int {
         synchronized(mutex) { ensureLoaded() }
-        val now = System.currentTimeMillis()
+        val now = clock()
         val entry = synchronized(mutex) { entries[entryKey(title, type, result)] } ?: return 2
         val cooling = entry.lastFailAt > entry.lastSuccessAt &&
             now - entry.lastFailAt < cooldownMs(entry.failCount)
@@ -94,7 +110,7 @@ object VodSourceMemory {
                 type = type.name,
                 sourceName = result.sourceName,
                 siteName = result.siteName,
-                lastSuccessAt = System.currentTimeMillis(),
+                lastSuccessAt = clock(),
                 lastFailAt = old?.lastFailAt ?: 0L,
                 failCount = 0,
                 episodeCount = result.lines.maxOfOrNull { it.episodes.size } ?: 0,
@@ -117,7 +133,7 @@ object VodSourceMemory {
                 sourceName = result.sourceName,
                 siteName = result.siteName,
                 lastSuccessAt = old?.lastSuccessAt ?: 0L,
-                lastFailAt = System.currentTimeMillis(),
+                lastFailAt = clock(),
                 failCount = (old?.failCount ?: 0) + 1,
                 episodeCount = old?.episodeCount ?: 0,
                 latencyMs = old?.latencyMs ?: 0L,
@@ -148,7 +164,7 @@ object VodSourceMemory {
         (FAIL_COOLDOWN_BASE_MS * failCount.coerceAtLeast(1)).coerceAtMost(FAIL_COOLDOWN_MAX_MS)
 
     private fun prune() {
-        val now = System.currentTimeMillis()
+        val now = clock()
         entries.entries.removeAll { (_, e) ->
             val last = maxOf(e.lastSuccessAt, e.lastFailAt)
             last > 0 && now - last > ENTRY_TTL_MS

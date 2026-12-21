@@ -31,6 +31,11 @@ android {
         targetCompatibility = JavaVersion.VERSION_11
     }
 
+    testOptions {
+        // 单测跑在 JVM 上：android.util.Log 未实现，默认返回 0 而不是抛异常
+        unitTests.isReturnDefaultValues = true
+    }
+
     kotlinOptions {
         jvmTarget = "11"
     }
