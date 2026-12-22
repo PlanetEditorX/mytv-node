@@ -31,9 +31,19 @@
 {"action":"switchLine","args":{"index":1}}
 {"action":"pause"} / {"action":"resume"} / {"action":"togglePause"}
 {"action":"channels","args":{"open":true}}
+{"action":"x5Status"}
+{"action":"x5InstallLocal","args":{"path":"/sdcard/Android/data/com.mytvnode.app/files/x5core.apk","version":46270}}
+{"action":"x5Download","args":{"url":"http://<host>/x5core.apk"}}
+{"action":"x5Clear"}
 ```
 
 返回 `{"ok":true,"action":"next"}`；失败返回 `{"ok":false,"error":"..."}`。
+
+`x5Status` 返回 `{installedVersion, ready, phase, message, lastSource, candidates}`；
+`x5Download` 不填 `url` 时按候选链自动下载（构建注入直链 → 管理台 `webviewCoreUrls` 多条 →
+仓库内置地址 → 腾讯 TBS 下发），`lastSource` 记录实际成功的那条。
+`/v1/state.playback.playing/positionMs` 由页面 `<video>` 轮询回传（每 1s），
+所以网页线路现在也能被看门狗与冒烟脚本断言。
 
 ## 实现位置
 

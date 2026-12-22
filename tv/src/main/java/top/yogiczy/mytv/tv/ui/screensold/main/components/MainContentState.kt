@@ -82,6 +82,12 @@ class MainContentState(
     private var _networkErrorChannel by mutableStateOf(Channel())
     val networkErrorChannel get() = _networkErrorChannel
 
+    /** 进入离线态后，等待一次起播成功来提示「网络已恢复」 */
+    private var offlineRecoveredPending = false
+
+    private var _networkRecoveredNoticeSeq by mutableStateOf(0)
+    val networkRecoveredNoticeSeq get() = _networkRecoveredNoticeSeq
+
     /** 后台线路优选：稳定播放后周期性探测其它线路 */
     private var qualityJob: Job? = null
     private var qualityProbeCursor = 0
@@ -248,8 +254,14 @@ class MainContentState(
             autoSwitchJob?.cancel()
             retryStreak = 0
             offlineRetryJob?.cancel()
+            val recoveredFromOffline = offlineRecoveredPending
+            offlineRecoveredPending = false
             _isNetworkErrorVisible = false
             _networkErrorRetryAt = 0L
+            if (recoveredFromOffline) {
+                _networkRecoveredNoticeSeq += 1
+                LiveMetrics.record("recovered", currentChannel.name, currentChannelLine.url, "网络已恢复")
+            }
             settingsViewModel.iptvChannelLinePlayableUrlList += currentChannelLine.url
             settingsViewModel.iptvChannelLinePlayableHostList += currentChannelLine.url.urlHost()
             restartQualityJob()
@@ -453,6 +465,7 @@ class MainContentState(
         if (channel != _currentChannel && _isNetworkErrorVisible) {
             // 用户换台：退出离线态，按新频道重新开始快速重试。
             offlineRetryJob?.cancel()
+            offlineRecoveredPending = false
             _isNetworkErrorVisible = false
             _networkErrorRetryAt = 0L
             retryStreak = 0
@@ -534,10 +547,21 @@ class MainContentState(
             currentChannelLine.url,
             "自动换线第 ${retryStreak} 次",
         )
-        val delayMs = when {
-            retryStreak <= 1 -> 1_200L
-            retryStreak <= 3 -> 3_000L
-            else -> 6_000L
+        // 网页线路天然比直连流慢：页面脚本 + 拉流 + 起播动辄 20~40 秒，
+        // 用直连流那套 1.2s/3s 的退避会把「还在加载」的网页线路提前切走。
+        val isWebviewLine = currentChannelLine.url.startsWith("webview://")
+        val delayMs = if (isWebviewLine) {
+            when {
+                retryStreak <= 1 -> 20_000L
+                retryStreak <= 3 -> 35_000L
+                else -> 60_000L
+            }
+        } else {
+            when {
+                retryStreak <= 1 -> 1_200L
+                retryStreak <= 3 -> 3_000L
+                else -> 6_000L
+            }
         }
         val channel = _currentChannel
 
@@ -574,6 +598,7 @@ class MainContentState(
 
         _isTempChannelScreenVisible = false
         _isNetworkErrorVisible = true
+        offlineRecoveredPending = true
         _networkErrorChannel = _currentChannel
         _networkErrorRetryAt = System.currentTimeMillis() + offlineRetryDelayMs
 

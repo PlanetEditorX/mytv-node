@@ -34,8 +34,9 @@ object Configs {
     /** 开机自启延迟默认值（秒）：需大于桌面抢占前台的窗口（实测在 boot 后 4s 内），留足余量 */
     const val DEFAULT_BOOT_LAUNCH_DELAY_SEC = 20
 
-    /** 网页加载超时默认 10 秒 */
-    const val DEFAULT_WEBVIEW_LOAD_TIMEOUT_SEC = 10
+    /** 网页加载超时默认 45 秒：网页播放器起播天然比直连 HLS 慢（实测 CCTV 网页线路 20~40s），
+     *  10 秒会让「还在加载」的线路被当成失败、提前切下一条 */
+    const val DEFAULT_WEBVIEW_LOAD_TIMEOUT_SEC = 45
 
     /** 网页 UA 预设表。桌面版 UA 能绕开一部分只给手机/桌面出播放器的页面 */
     const val WEBVIEW_UA_WINDOWS =
@@ -367,6 +368,9 @@ object Configs {
         WEBVIEW_CORE,
         /** 网页内核 替换系统 WebView */
         WEBVIEW_REPLACE_SYSTEM,
+
+        /** X5 内核下载地址（多条，换行分隔） */
+        WEBVIEW_CORE_URLS,
 
         /** 网页加载超时（秒） */
         WEBVIEW_LOAD_TIMEOUT_SEC,
@@ -1385,7 +1389,9 @@ object Configs {
 
     /** 网页内核：系统 WebView 还是腾讯 X5（X5 需先在设置里下载） */
     var webviewCore: WebviewCore
-        get() = WebviewCore.fromValue(SP.getInt(KEY.WEBVIEW_CORE.name, WebviewCore.SYSTEM.value))
+        // 默认 X5：全新设备上网页源必须能开箱可用（内核由内置包/直链自动装好，
+        // 真装不上时 WebViewScreen 会自己退回系统 WebView）。用户主动选过则尊重用户选择。
+        get() = WebviewCore.fromValue(SP.getInt(KEY.WEBVIEW_CORE.name, WebviewCore.X5.value))
         set(value) = SP.putInt(KEY.WEBVIEW_CORE.name, value.value)
 
     /**
@@ -1401,7 +1407,17 @@ object Configs {
     /** 网页加载超时（秒）：超过这个时间还没起来就按播不了处理 */
     var webviewLoadTimeoutSec: Int
         get() = SP.getInt(KEY.WEBVIEW_LOAD_TIMEOUT_SEC.name, DEFAULT_WEBVIEW_LOAD_TIMEOUT_SEC)
-        set(value) = SP.putInt(KEY.WEBVIEW_LOAD_TIMEOUT_SEC.name, value.coerceIn(5, 60))
+        set(value) = SP.putInt(KEY.WEBVIEW_LOAD_TIMEOUT_SEC.name, value.coerceIn(10, 180))
+
+    /**
+     * X5 内核下载地址（可多条，换行分隔）。
+     *
+     * 「智能路径」：构建注入的直链 → 这里配置的仓库地址（按顺序试）→ 腾讯官方 TBS 下发。
+     * 哪条先能下到有效内核就用哪条；地址由部署方/管理台提供，代码里不写死任何站点。
+     */
+    var webviewCoreUrls: String
+        get() = SP.getString(KEY.WEBVIEW_CORE_URLS.name, "")
+        set(value) = SP.putString(KEY.WEBVIEW_CORE_URLS.name, value.trim())
 
     /** 网页加载风格：默认网页 / 只显示百分比 / 只显示黑屏 */
     var webviewLoadingStyle: WebviewLoadingStyle
@@ -1817,6 +1833,7 @@ object Configs {
             webviewCore = webviewCore,
             webviewReplaceSystem = webviewReplaceSystem,
             webviewLoadTimeoutSec = webviewLoadTimeoutSec,
+            webviewCoreUrls = webviewCoreUrls,
             webviewLoadingStyle = webviewLoadingStyle,
             webviewResolution = webviewResolution,
             webviewScale = webviewScale,
@@ -1920,6 +1937,7 @@ object Configs {
         configs.webviewCore?.let { webviewCore = it }
         configs.webviewReplaceSystem?.let { webviewReplaceSystem = it }
         configs.webviewLoadTimeoutSec?.let { webviewLoadTimeoutSec = it }
+        configs.webviewCoreUrls?.let { webviewCoreUrls = it }
         configs.webviewLoadingStyle?.let { webviewLoadingStyle = it }
         configs.webviewResolution?.let { webviewResolution = it }
         configs.webviewScale?.let { webviewScale = it }
@@ -2020,6 +2038,7 @@ object Configs {
         val webviewCore: WebviewCore? = null,
         val webviewReplaceSystem: Boolean? = null,
         val webviewLoadTimeoutSec: Int? = null,
+        val webviewCoreUrls: String? = null,
         val webviewLoadingStyle: WebviewLoadingStyle? = null,
         val webviewResolution: WebviewResolution? = null,
         val webviewScale: Int? = null,

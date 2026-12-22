@@ -89,6 +89,7 @@ class VideoPlayerState(
         metadata = VideoPlayer.Metadata()
         downloadBps = 0L
         bufferedDurationMs = 0L
+        webViewPlaybackNotified = false
 
         // 先盖黑，等首帧到了再撤；兜底 1.5s，防止内核不报首帧导致一直黑着
         isSwitching = true
@@ -101,6 +102,30 @@ class VideoPlayerState(
     private fun markFirstFrame() {
         mainHandler.removeCallbacks(unblackRunnable)
         isSwitching = false
+    }
+
+    /** 网页线路（WebView）已经上报过一次「真实在播」，避免每次轮询都重放 onReady */
+    private var webViewPlaybackNotified = false
+
+    /**
+     * 网页线路把 <video> 的实际播放状态回传上来。
+     *
+     * WebView 线路不走 ExoPlayer，isPlaying/currentPosition 原本一直是 0，
+     * 结果 AI 看不到「是否在播」，直播看门狗也永远跳过网页线路。
+     * 这里用页面轮询上报的值补齐，并且只在首次确认在播时触发 onReady。
+     */
+    fun applyWebViewPlayback(playing: Boolean, positionMs: Long, durationMs: Long) {
+        isPlaying = playing
+        currentPosition = positionMs.coerceAtLeast(0L)
+        if (durationMs > 0L) duration = durationMs
+        if (playing) {
+            isBuffering = false
+            markFirstFrame()
+            if (!webViewPlaybackNotified) {
+                webViewPlaybackNotified = true
+                onReadyListeners.toList().forEach { it() }
+            }
+        }
     }
 
     fun play() {
@@ -125,6 +150,8 @@ class VideoPlayerState(
     }
 
     fun stop() {
+        webViewPlaybackNotified = false
+        isPlaying = false
         instance.stop()
     }
 

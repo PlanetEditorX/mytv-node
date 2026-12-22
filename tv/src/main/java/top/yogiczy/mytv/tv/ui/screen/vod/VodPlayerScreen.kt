@@ -63,6 +63,7 @@ import top.yogiczy.mytv.core.data.entities.vod.VodType
 import top.yogiczy.mytv.core.data.repositories.vod.VodSourceMemory
 import top.yogiczy.mytv.core.data.entities.vod.VodSkipMarkers
 import top.yogiczy.mytv.core.data.entities.vod.VodSkipRules
+import top.yogiczy.mytv.core.util.utils.toHeaders
 import top.yogiczy.mytv.tv.ui.material.CircularProgressIndicator
 import top.yogiczy.mytv.tv.ui.material.ProgressBar
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.VideoPlayerDisplayMode
@@ -1793,7 +1794,8 @@ fun VodPlayerScreen(
  * 起播前的轻量测速：只拉 256KB 或最多 1.5 秒，算一个近似的下载速率。
  *
  * 目的不是精确带宽，而是让遮罩在 Media3 吐出统计数据之前也能显示
- * 「↓ x KB/s」；失败返回 0，UI 显示「测速中…」。
+ * 「↓ x KB/s」；和播放内核用同一套请求头（设置里的播放器 Headers），
+ * 否则防盗链源会 403、测速永远为 0。失败返回 0，UI 不显示速率。
  */
 private suspend fun probeDownloadBps(url: String): Long = withContext(Dispatchers.IO) {
     if (url.isBlank() || url.startsWith("webview://")) return@withContext 0L
@@ -1801,13 +1803,17 @@ private suspend fun probeDownloadBps(url: String): Long = withContext(Dispatcher
     var stream: InputStream? = null
     try {
         val startedAt = System.currentTimeMillis()
+        val headers = runCatching { Configs.videoPlayerHeaders.toHeaders() }.getOrDefault(emptyMap())
         connection = (URL(url).openConnection() as HttpURLConnection).apply {
             connectTimeout = 1_500
             readTimeout = 1_500
             instanceFollowRedirects = true
             requestMethod = "GET"
-            // 不少采集站会校验 UA，不带就 403/直接断连，测速会一直是 0
-            setRequestProperty("User-Agent", "MyTV/1.0 (Android)")
+            // 与 Media3/IJK 内核一致的请求头：不少采集站会校验 UA/Referer，不带就 403，测速一直是 0
+            headers.forEach { (key, value) -> setRequestProperty(key, value) }
+            if (headers.keys.none { it.equals("User-Agent", ignoreCase = true) }) {
+                setRequestProperty("User-Agent", "MyTV/1.0 (Android)")
+            }
             setRequestProperty("Range", "bytes=0-262143")
         }
         connection.connect()

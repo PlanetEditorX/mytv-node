@@ -9,9 +9,13 @@ import androidx.compose.runtime.setValue
 import com.tencent.smtt.sdk.QbSdk
 import com.tencent.smtt.sdk.TbsDownloader
 import com.tencent.smtt.sdk.TbsListener
+import top.yogiczy.mytv.tv.BuildConfig
 import top.yogiczy.mytv.core.data.utils.Globals
 import top.yogiczy.mytv.core.data.utils.Logger
 import java.io.File
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
 
 /**
  * X5（TBS）网页内核的手动管理。
@@ -29,6 +33,24 @@ import java.io.File
  * 如果设备连不上腾讯的下载服务器，这里会把具体错误码抛到界面上，不会静默失败。
  */
 object X5CoreManager {
+
+    /** 默认内核版本：仓库里/内置资源里的 x5core.apk 就是这一版 */
+    const val DEFAULT_CORE_VERSION = 46270
+
+    /** 内核文件名（assets 里同名，外部私有目录 / 私有 filesDir 里也同名） */
+    const val CORE_FILE_NAME = "x5core.apk"
+
+    /**
+     * 仓库内置内核的默认下载地址（对应本仓库 third_party/x5core/x5core.apk）。
+     *
+     * 「智能路径」顺序：构建注入直链 → 管理台配置的地址 → 这里的内置仓库地址 → 腾讯官方 TBS。
+     * 任一地址下到有效内核（PK 头 + 体积合理）就装，失败自动换下一个。
+     */
+    const val DEFAULT_CORE_URL =
+        "https://raw.githubusercontent.com/PlanetEditorX/mytv-node/main/third_party/x5core/x5core.apk"
+
+    /** 一次下载至少要这么大才算有效内核（真实内核 ~40MB，防止把 404 页当内核） */
+    private const val CORE_MIN_BYTES = 8L * 1024 * 1024
 
     private val log = Logger.create("X5CoreManager")
     private val main = Handler(Looper.getMainLooper())
@@ -56,6 +78,14 @@ object X5CoreManager {
     private var _progress by mutableStateOf(0)
     private var _message by mutableStateOf("")
     private var _installedVersion by mutableStateOf(0)
+
+    /** 最近一次成功下载的来源地址（排障/验收用） */
+    private var _lastSource by mutableStateOf("")
+    var lastSource: String
+        get() = _lastSource
+        private set(value) {
+            _lastSource = value
+        }
 
     /** 手动管理流程所处的阶段 */
     var phase: Phase
@@ -87,6 +117,9 @@ object X5CoreManager {
 
     private var listenerBound = false
 
+    /** 最近一次本地安装是否已收到 TBS 的「安装结束 200」（部分 ROM 版本号刷新晚于它） */
+    private var installFinished = false
+
     /** 系统 WebView 版本，用来和 X5 对比着展示 */
     fun systemWebViewVersion(): String {
         // getCurrentWebViewPackage 是 API 26 才有的，低版本只能给个大致说法
@@ -110,6 +143,77 @@ object X5CoreManager {
     fun isReady(context: Context): Boolean {
         if (hasBundledCore()) return true
         return runCatching { QbSdk.canLoadX5(context) }.getOrDefault(false)
+    }
+
+    /** 本地内核包位置：优先应用外部私有目录，其次私有 filesDir */
+    fun coreFile(context: Context): File =
+        context.getExternalFilesDir(null)?.let { File(it, CORE_FILE_NAME) }
+            ?: File(context.filesDir, CORE_FILE_NAME)
+
+    /** APK 的 assets 里是否带了内核（发布包内置） */
+    fun hasBundledAsset(context: Context): Boolean = runCatching {
+        context.assets.list("")?.contains(CORE_FILE_NAME) == true
+    }.getOrDefault(false)
+
+    /**
+     * 进网页线路前确保内核可用：已装 → 直接加载；内置资源 → 自动释放并安装；
+     * 本地已有 x5core.apk → 直接安装；都没有 → 回调 false（调用方退回系统 WebView）。
+     *
+     * 全新设备开箱可用靠的就是「发布包内置 + 这里自动安装」，不依赖腾讯服务端下发。
+     */
+    fun ensureReady(context: Context, onDone: (Boolean) -> Unit) {
+        val app = context.applicationContext
+        main.post {
+            if (isReady(app)) {
+                markReady(app)
+                onDone(true)
+                return@post
+            }
+            val installed = runCatching { QbSdk.getTbsVersion(app) }.getOrDefault(0)
+            if (installed > 0) {
+                prepare(app, onDone)
+                return@post
+            }
+            val bundled = hasBundledAsset(app)
+            val local = coreFile(app)
+            when {
+                bundled -> {
+                    message = "正在安装内置 X5 内核…"
+                    log.i("发现内置内核资源，开始释放安装")
+                    releaseAssetAndInstall(app, onDone)
+                }
+                local.exists() -> {
+                    log.i("发现本地内核包：${local.absolutePath}")
+                    installLocal(app, local.absolutePath, DEFAULT_CORE_VERSION, onDone)
+                }
+                else -> {
+                    phase = Phase.FAILED
+                    message = "这台设备没有可用的 X5 内核（内置包未带、本地也没有），请用「下载 X5 内核」"
+                    onDone(false)
+                }
+            }
+        }
+    }
+
+    private fun releaseAssetAndInstall(app: Context, onDone: ((Boolean) -> Unit)?) {
+        val target = File(app.filesDir, CORE_FILE_NAME)
+        val ok = runCatching {
+            app.assets.open(CORE_FILE_NAME).use { input ->
+                target.outputStream().use { output -> input.copyTo(output) }
+            }
+            log.i("内置内核已释放：${target.absolutePath} (${target.length()} bytes)")
+            true
+        }.getOrElse {
+            log.e("释放内置内核失败", it)
+            false
+        }
+        if (!ok) {
+            phase = Phase.FAILED
+            message = "释放内置内核失败：存储空间不足或资源损坏"
+            onDone?.invoke(false)
+            return
+        }
+        installLocal(app, target.absolutePath, DEFAULT_CORE_VERSION, onDone)
     }
 
     /** 刷新已装版本，进入设置页时调用 */
@@ -178,38 +282,64 @@ object X5CoreManager {
      * installLocalTbsCore 是这类离线安装验证过可用的 API（installLocalQbApk 新版参数未知）。
      * 安装前必须 reset，否则可能不生效。
      */
-    fun installLocal(context: Context, path: String, version: Int = 46298) {
-        if (phase == Phase.DOWNLOADING || phase == Phase.INSTALLING) return
+    fun installLocal(
+        context: Context,
+        path: String,
+        version: Int = DEFAULT_CORE_VERSION,
+        onDone: ((Boolean) -> Unit)? = null,
+    ) {
+        if (phase == Phase.DOWNLOADING || phase == Phase.INSTALLING) {
+            onDone?.invoke(false)
+            return
+        }
+        installLocalInternal(context, path, version, onDone)
+    }
+
+    private fun installLocalInternal(
+        context: Context,
+        path: String,
+        version: Int,
+        onDone: ((Boolean) -> Unit)?,
+    ) {
         val app = context.applicationContext
         main.post {
             phase = Phase.INSTALLING
             progress = 0
+            installFinished = false
             message = "正在从本地文件安装内核…"
             log.i("本地安装 X5：$path version=$version")
 
             // TBS 用 AssetManager.addAssetPath 打开内核包，sdcard 公共目录会报
             // "Failed to open APK ... I/O error"，必须先复制进应用私有目录。
-            val privateFile = File(app.filesDir, "x5core.apk")
+            val privateFile = File(app.filesDir, CORE_FILE_NAME)
             runCatching {
-                File(path).copyTo(privateFile, overwrite = true)
-                log.i("内核已复制到私有目录：${privateFile.absolutePath} (${privateFile.length()} bytes)")
+                val source = File(path)
+                if (source.absolutePath != privateFile.absolutePath) {
+                    source.copyTo(privateFile, overwrite = true)
+                }
+                log.i("内核位于私有目录：${privateFile.absolutePath} (${privateFile.length()} bytes)")
                 QbSdk.reset(app)
                 QbSdk.installLocalTbsCore(app, version, privateFile.absolutePath)
             }.onFailure {
                 log.e("本地安装调用失败", it)
                 phase = Phase.FAILED
                 message = "本地安装失败：${it.message ?: it.javaClass.simpleName}"
+                onDone?.invoke(false)
                 return@post
             }
 
-            // 安装是异步的，轮询版本直到出来或超时（低配盒子写入慢，给 40 秒）
+            // 安装是异步的，轮询版本直到出来或超时（低配盒子写入慢，给 45 秒）。
+            // 注意：有的 ROM 上 onInstallFinish(200) 先到、getTbsVersion 要等 init 之后才刷新，
+            // 所以「安装结束」也算完成信号，不能只盯版本号。
             var tick = 0
             val poll = object : Runnable {
                 override fun run() {
                     val v = runCatching { QbSdk.getTbsVersion(app) }.getOrDefault(0)
-                    progress = (tick * 100 / 40).coerceIn(0, 95)
-                    if (v > 0) {
-                        log.i("本地安装完成，版本 $v，开始加载")
+                    progress = (tick * 100 / 45).coerceIn(0, 95)
+                    val finished = v > 0 || installFinished
+                    if (finished) {
+                        val hint = if (v > 0) v else version
+                        log.i("本地安装完成，版本 $v（上报 $hint），开始加载")
                         bindListener()
                         runCatching {
                             QbSdk.initX5Environment(app, object : QbSdk.PreInitCallback {
@@ -217,20 +347,25 @@ object X5CoreManager {
                                 override fun onViewInitFinished(loaded: Boolean) {
                                     log.d("本地内核加载结果 loaded=$loaded version=$v")
                                     main.post {
-                                        if (loaded) markReady(app) else {
+                                        if (loaded) markReady(app, hint) else {
                                             phase = Phase.FAILED
-                                            message = "内核已装到版本 $v，但加载未成功"
+                                            message = "内核已装到版本 $hint，但加载未成功"
                                         }
+                                        onDone?.invoke(loaded)
                                     }
                                 }
                             })
+                        }.onFailure {
+                            log.e("加载本地内核失败", it)
+                            main.post { onDone?.invoke(false) }
                         }
                         return
                     }
-                    if (tick++ >= 40) {
+                    if (tick++ >= 45) {
                         phase = Phase.FAILED
-                        message = "本地安装 40 秒未完成，请检查文件路径和可读性"
+                        message = "本地安装 45 秒未完成，请检查文件路径和可读性"
                         log.e("本地安装超时")
+                        onDone?.invoke(false)
                         return
                     }
                     main.postDelayed(this, 1_000L)
@@ -261,12 +396,152 @@ object X5CoreManager {
     }
 
     /**
-     * 下载并安装 X5 内核。
+     * 智能下载：按候选地址依次尝试，哪个先下到有效内核就用哪个。
+     *
+     * 顺序：构建注入直链（`-Px5.coreUrl` / CI secret）→ 管理台配置的地址
+     * （`Configs.webviewCoreUrls`，多条换行）→ 仓库内置地址 [DEFAULT_CORE_URL]
+     * → 腾讯官方 TBS 下发（最后兜底）。
+     */
+    fun download(context: Context) {
+        downloadFromCandidates(context.applicationContext, coreUrlCandidates(), 0)
+    }
+
+    /** 当前可用的候选地址（去重、去空行） */
+    fun coreUrlCandidates(): List<String> {
+        val list = LinkedHashSet<String>()
+        runCatching { BuildConfig.X5_CORE_URL }.getOrDefault("")
+            .trim().takeIf { it.isNotBlank() }?.let { list += it }
+        runCatching { Configs.webviewCoreUrls }.getOrDefault("")
+            .lineSequence().map { it.trim() }.filter { it.isNotBlank() }.forEach { list += it }
+        list += DEFAULT_CORE_URL
+        return list.toList()
+    }
+
+    private fun downloadFromCandidates(app: Context, candidates: List<String>, index: Int) {
+        if (phase == Phase.DOWNLOADING || phase == Phase.INSTALLING) return
+        if (index >= candidates.size) {
+            log.w("全部内核地址不可用，改用腾讯官方 TBS 下发")
+            message = "配置的内核地址都不可用，改用腾讯官方下发…"
+            downloadFromTencent(app)
+            return
+        }
+        val url = candidates[index]
+        log.i("尝试内核地址[$index/${candidates.size}]：$url")
+        downloadFromUrl(app, url) { ok ->
+            if (!ok) {
+                log.w("内核地址不可用，换下一个：$url")
+                main.post { downloadFromCandidates(app, candidates, index + 1) }
+            }
+        }
+    }
+
+    /**
+     * 单地址下载：拉到应用外部私有目录后本地安装。
+     *
+     * 下完先校验（PK 头 + 体积阈值），无效就当这条地址失败，交给调用方换下一个地址。
+     */
+    fun downloadFromUrl(context: Context, url: String, onDone: ((Boolean) -> Unit)? = null) {
+        if (phase == Phase.DOWNLOADING || phase == Phase.INSTALLING) {
+            onDone?.invoke(false)
+            return
+        }
+
+        val app = context.applicationContext
+        main.post {
+            phase = Phase.DOWNLOADING
+            progress = 0
+            message = "正在下载内核…"
+            log.i("开始下载 X5 内核（直链）")
+
+            Thread {
+                var connection: HttpURLConnection? = null
+                val target = coreFile(app)
+                val tmp = File(target.parentFile ?: app.filesDir, "$CORE_FILE_NAME.tmp")
+                try {
+                    target.parentFile?.mkdirs()
+                    connection = (URL(url).openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 15_000
+                        readTimeout = 30_000
+                        instanceFollowRedirects = true
+                        setRequestProperty("User-Agent", "MyTV/1.0 (Android)")
+                    }
+                    val code = connection.responseCode
+                    if (code !in 200..299) throw IOException("HTTP $code")
+                    val total = connection.contentLengthLong
+
+                    connection.inputStream.use { input ->
+                        tmp.outputStream().use { output ->
+                            val buffer = ByteArray(64 * 1024)
+                            var done = 0L
+                            var lastPercent = -1
+                            while (true) {
+                                val read = input.read(buffer)
+                                if (read <= 0) break
+                                output.write(buffer, 0, read)
+                                done += read
+                                if (total > 0) {
+                                    val percent = (done * 100 / total).toInt()
+                                    if (percent != lastPercent) {
+                                        lastPercent = percent
+                                        main.post { progress = percent.coerceIn(0, 100) }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (total > 0 && tmp.length() != total) {
+                        throw IOException("下载不完整 ${tmp.length()}/$total")
+                    }
+                    // 有效性校验：内核是 APK（PK 头），且体积不能小到像 404 页面
+                    if (tmp.length() < CORE_MIN_BYTES) {
+                        throw IOException("文件太小（${tmp.length()} 字节），不是内核包")
+                    }
+                    tmp.inputStream().use { stream ->
+                        val head = ByteArray(2)
+                        if (stream.read(head) != 2 || head[0] != 'P'.code.toByte() || head[1] != 'K'.code.toByte()) {
+                            throw IOException("不是有效的内核包（缺少 ZIP 头）")
+                        }
+                    }
+                    if (!tmp.renameTo(target)) {
+                        tmp.copyTo(target, overwrite = true)
+                        tmp.delete()
+                    }
+                    log.i("内核下载完成：${target.absolutePath} (${target.length()} bytes) 来源=$url")
+                    main.post {
+                        progress = 100
+                        lastSource = url
+                        installLocalInternal(app, target.absolutePath, DEFAULT_CORE_VERSION) { loaded ->
+                            if (!loaded) {
+                                phase = Phase.FAILED
+                                message = "内核下载完成但安装/加载失败"
+                            }
+                            onDone?.invoke(loaded)
+                        }
+                    }
+                } catch (ex: Exception) {
+                    runCatching { tmp.delete() }
+                    log.e("下载 X5 内核失败（$url）", ex)
+                    main.post {
+                        phase = Phase.FAILED
+                        progress = 0
+                        message = "下载失败：${ex.message ?: ex.javaClass.simpleName}"
+                        onDone?.invoke(false)
+                    }
+                } finally {
+                    runCatching { connection?.disconnect() }
+                }
+            }.start()
+        }
+    }
+
+    /**
+     * 腾讯 TBS 下发（备用通道）。
      *
      * 调用点必须在主线程（TBS 要求），这里统一 post 到主线程执行，
      * 回调也回主线程再改状态，避免快照状态被后台线程写。
      */
-    fun download(context: Context) {
+    fun downloadFromTencent(context: Context) {
         if (phase == Phase.DOWNLOADING || phase == Phase.INSTALLING) return
 
         val app = context.applicationContext
@@ -374,18 +649,22 @@ object X5CoreManager {
         }
 
         installedVersion = 0
+        installFinished = false
         phase = Phase.IDLE
         progress = 0
         message = "内核已清除"
         log.i("已清除 X5 内核")
     }
 
-    private fun markReady(context: Context) {
-        installedVersion = runCatching { QbSdk.getTbsVersion(context) }.getOrDefault(0)
+    private fun markReady(context: Context, versionHint: Int = 0) {
+        val reported = runCatching { QbSdk.getTbsVersion(context) }.getOrDefault(0)
+        // 有些 ROM 上版本号要等下次启动才刷新；内核确实加载成功时用安装时上报的版本兜底，
+        // 否则界面会显示「已就绪但版本 0」。
+        installedVersion = if (reported > 0) reported else versionHint
         phase = Phase.READY
         progress = 100
         message = ""
-        log.i("X5 内核可用，版本 $installedVersion")
+        log.i("X5 内核可用，版本 $installedVersion（上报 $reported）")
     }
 
     private fun bindListener() {
@@ -412,6 +691,7 @@ object X5CoreManager {
                     log.d("安装结束 code=$errorCode")
                     main.post {
                         if (errorCode == 200) {
+                            installFinished = true
                             phase = Phase.INSTALLING
                             message = "安装完成，正在加载内核…"
                         } else {

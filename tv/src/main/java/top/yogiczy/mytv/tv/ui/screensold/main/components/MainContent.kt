@@ -17,6 +17,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -70,6 +71,8 @@ import top.yogiczy.mytv.tv.ui.screensold.videoplayercontroller.VideoPlayerContro
 import top.yogiczy.mytv.tv.ui.screensold.videoplayerdiaplaymode.VideoPlayerDisplayModeScreen
 import top.yogiczy.mytv.tv.ui.screensold.videotracks.VideoTracksScreen
 import top.yogiczy.mytv.tv.ui.screensold.webview.WebViewScreen
+import top.yogiczy.mytv.tv.ui.utils.X5CoreManager
+
 import top.yogiczy.mytv.tv.ui.utils.backHandler
 import top.yogiczy.mytv.tv.ui.utils.handleDragGestures
 import top.yogiczy.mytv.tv.ui.utils.handleKeyEvents
@@ -102,7 +105,10 @@ fun MainContent(
         }
     }
 
+    val appContext = LocalContext.current.applicationContext
+
     LaunchedEffect(mainContentState, videoPlayerState) {
+
         AiBridge.register(
             state = {
                 val channel = mainContentState.currentChannel
@@ -131,7 +137,9 @@ fun MainContent(
                             .put("positionMs", videoPlayerState.currentPosition)
                             .put("durationMs", videoPlayerState.duration)
                             .put("networkError", mainContentState.isNetworkErrorVisible)
-                            .put("networkRetryAtMs", mainContentState.networkErrorRetryAt),
+                            .put("networkRetryAtMs", mainContentState.networkErrorRetryAt)
+                            .put("networkRecoveredSeq", mainContentState.networkRecoveredNoticeSeq),
+
                     ).put(
                         "video",
                         JSONObject()
@@ -144,6 +152,16 @@ fun MainContent(
                             .put("next", recent?.next?.title.orEmpty()),
                     ).put("supervisor", LiveMetrics.snapshot())
                     .put("epgHealth", EpgHealth.json())
+                    .put(
+                        "x5",
+                        JSONObject()
+                            .put("installedVersion", X5CoreManager.installedVersion)
+                            .put("ready", X5CoreManager.isReady(appContext))
+                            .put("phase", X5CoreManager.phase.name)
+                            .put("message", X5CoreManager.message)
+                            .put("lastSource", X5CoreManager.lastSource),
+                    )
+
             },
             ui = {
                 bridgeUiTree(
@@ -152,13 +170,27 @@ fun MainContent(
                 )
             },
             actions = { action, args ->
-                bridgeAction(action, args, mainContentState, videoPlayerState, filteredChannelGroupListProvider)
+                bridgeAction(
+                    action,
+                    args,
+                    mainContentState,
+                    videoPlayerState,
+                    filteredChannelGroupListProvider,
+                    appContext,
+                )
+
             },
         )
     }
     DisposableEffect(Unit) {
         onDispose { AiBridge.unregister() }
     }
+
+    val networkRecoveredSeq = mainContentState.networkRecoveredNoticeSeq
+    LaunchedEffect(networkRecoveredSeq) {
+        if (networkRecoveredSeq > 0) Snackbar.show("网络已恢复，继续播放")
+    }
+
 
     Box(
         modifier = modifier
@@ -255,6 +287,10 @@ fun MainContent(
                     // 现在统一由 scheduleHideTempChannelScreen() 按时长设置收起。
                 },
                 onPlaybackFailed = { mainContentState.onCurrentLineFailed() },
+                onPlaybackState = { playing, positionMs, durationMs ->
+                    videoPlayerState.applyWebViewPlayback(playing, positionMs, durationMs)
+                },
+
             )
         }
     }
@@ -644,7 +680,9 @@ private fun bridgeAction(
     state: MainContentState,
     player: VideoPlayerState,
     groupsProvider: () -> ChannelGroupList,
+    context: android.content.Context,
 ): JSONObject {
+
     val channels = groupsProvider().channelList
     fun findChannel(): Channel? {
         val key = args.optString("channel").ifBlank { args.optString("id") }
@@ -678,7 +716,44 @@ private fun bridgeAction(
         "resume" -> player.play()
         "togglePause" -> if (player.isPlaying) player.pause() else player.play()
         "channels" -> state.isChannelScreenVisible = args.optBoolean("open", true)
+        // 网页内核（X5）离线安装：腾讯服务端不给电视盒子下发内核，只能用本地 .tbs 安装。
+        // 路径默认取应用外部私有目录下的 x5core.apk（adb push 进去即可），供 AI/脚本一键装机。
+        "x5InstallLocal" -> {
+            val version = args.optInt("version", 0).takeIf { it > 0 } ?: 46270
+            val path = args.optString("path").ifBlank {
+                val external = context.getExternalFilesDir(null)
+                val candidate = listOfNotNull(
+                    external?.let { java.io.File(it, "x5core.apk") },
+                    java.io.File(context.filesDir, "x5core.apk"),
+                ).firstOrNull { it.exists() }
+                candidate?.absolutePath.orEmpty()
+            }
+            if (path.isBlank() || !java.io.File(path).exists()) {
+                return JSONObject().put("ok", false).put("error", "x5 core file not found")
+            }
+            X5CoreManager.installLocal(context, path, version)
+            return JSONObject().put("ok", true).put("action", action)
+                .put("path", path).put("version", version)
+        }
+        "x5Status" -> return JSONObject().put("ok", true).put("action", action)
+            .put("installedVersion", X5CoreManager.installedVersion)
+            .put("ready", X5CoreManager.isReady(context))
+            .put("phase", X5CoreManager.phase.name)
+            .put("message", X5CoreManager.message)
+            .put("lastSource", X5CoreManager.lastSource)
+            .put("candidates", org.json.JSONArray(X5CoreManager.coreUrlCandidates()))
+        // 走自己的直链下载（args.url 可覆盖 BuildConfig，便于本地起 HTTP 服务验证）
+        "x5Download" -> {
+            val url = args.optString("url")
+            if (url.isNotBlank()) X5CoreManager.downloadFromUrl(context, url) else X5CoreManager.download(context)
+            return JSONObject().put("ok", true).put("action", action).put("url", url)
+        }
+        "x5Clear" -> {
+            X5CoreManager.clear(context)
+            return JSONObject().put("ok", true).put("action", action)
+        }
         else -> return JSONObject().put("ok", false).put("error", "unknown action: $action")
+
     }
     return JSONObject().put("ok", true).put("action", action)
 }

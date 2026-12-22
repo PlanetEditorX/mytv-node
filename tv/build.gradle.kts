@@ -39,6 +39,8 @@ android {
         }
 
         buildConfigField("String", "SENTRY_DSN", "\"${getProperty("sentry.dsn") ?: ""}\"")
+        // X5 内核直链：构建时 -Px5.coreUrl=... 或 CI secret 注入；空则退回腾讯 TBS 下发
+        buildConfigField("String", "X5_CORE_URL", "\"${getProperty("x5.coreUrl") ?: ""}\"")
     }
 
     buildTypes {
@@ -66,6 +68,11 @@ android {
     sourceSets {
         getByName("main") {
             jniLibs.srcDirs("jniLibs")
+        }
+        // 发布包内置 X5 内核（third_party/x5core/x5core.apk）：全新设备开箱即用，
+        // 不依赖腾讯服务端给盒子下发。debug 包不内置，省一次 42MB 装机传输。
+        getByName("release") {
+            assets.srcDir("$rootDir/third_party/x5core")
         }
     }
 

@@ -2,7 +2,6 @@ package top.yogiczy.mytv.tv.ui.screen.settings.subcategories
 
 import android.content.Context
 import android.content.Intent
-import java.io.File
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -144,7 +143,7 @@ fun SettingsWebViewCoreScreen(
                     X5CoreManager.Phase.FAILED -> "重试下载 X5 内核"
                 },
                 supportingContent = when (phase) {
-                    X5CoreManager.Phase.IDLE -> "从腾讯服务器下载，装到应用私有目录，不写系统分区"
+                    X5CoreManager.Phase.IDLE -> "优先从项目内核直链下载（未配置直链则走腾讯下发），装到应用私有目录，不写系统分区"
                     // 卡在 0% 时把诊断信息显示出来，别让用户对着 0% 干等
                     X5CoreManager.Phase.DOWNLOADING ->
                         if (progressValue == 0 && message.isNotBlank()) message
@@ -193,13 +192,15 @@ fun SettingsWebViewCoreScreen(
         item {
             SettingsListItem(
                 headlineContent = "从本地文件安装 X5 内核",
-                supportingContent = "读取应用私有目录里的 x5core.apk 离线安装，不需要腾讯服务端下发。用于验证内置内核方案",
+                supportingContent = "读取应用外部私有目录里的 x5core.apk 离线安装，不需要腾讯服务端下发；发布包会自动使用内置内核",
                 onSelect = if (phase == X5CoreManager.Phase.DOWNLOADING ||
                     phase == X5CoreManager.Phase.INSTALLING
                 ) null else ({
-                    val path = context.getExternalFilesDir(null)?.let { File(it, "x5core.apk").absolutePath }
-                        ?: "/sdcard/Android/data/com.mytvnode.app/files/x5core.apk"
-                    X5CoreManager.installLocal(context, path, 46270)
+                    X5CoreManager.installLocal(
+                        context,
+                        X5CoreManager.coreFile(context).absolutePath,
+                        X5CoreManager.DEFAULT_CORE_VERSION,
+                    )
                 }),
             )
         }
@@ -318,7 +319,7 @@ fun SettingsWebViewCoreScreen(
         }
 
         item {
-            val options = listOf(5, 10, 15, 20, 30)
+            val options = listOf(10, 15, 20, 30, 45, 60, 90, 120)
             val current = settingsViewModel.webviewLoadTimeoutSec
 
             SettingsListItem(

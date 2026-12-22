@@ -47,6 +47,8 @@ fun WebViewScreen(
     channelLineIdxProvider: () -> Int = { 0 },
     onVideoResolutionChanged: (width: Int, height: Int) -> Unit = { _, _ -> },
     onPlaybackFailed: () -> Unit = {},
+    onPlaybackState: (playing: Boolean, positionMs: Long, durationMs: Long) -> Unit =
+        { _, _, _ -> },
 ) {
     // 央视 / 央视频的网页播放器认 URL 上的 resolution 参数，拼上去让页面默认选到这个清晰度，
     // 不然盒子会落到站点默认（往往是低码率），画面看起来糊。
@@ -66,7 +68,9 @@ fun WebViewScreen(
     var loadProgress by remember { mutableStateOf(0) }
     LaunchedEffect(Unit) {
         if (Configs.webviewCore == Configs.WebviewCore.X5) {
-            X5CoreManager.prepare(context) { ready ->
+            // ensureReady：已装就直接加载；发布包内置内核则自动释放安装；
+            // 本地有 x5core.apk 也能装。返回 false 才退回系统 WebView。
+            X5CoreManager.ensureReady(context) { ready ->
                 useX5 = ready
                 coreChecked = true
             }
@@ -144,6 +148,7 @@ fun WebViewScreen(
                                 onVideoResolutionChanged = onVideoResolutionChanged,
                                 onPlaybackFailed = onPlaybackFailed,
                                 onVideoReady = { videoReady = true },
+                                onPlaybackState = onPlaybackState,
                             ), "Android"
                         )
 
@@ -226,6 +231,7 @@ fun WebViewScreen(
                                 onVideoResolutionChanged = onVideoResolutionChanged,
                                 onPlaybackFailed = onPlaybackFailed,
                                 onVideoReady = { videoReady = true },
+                                onPlaybackState = onPlaybackState,
                             ), "Android"
                         )
 
@@ -364,10 +370,23 @@ private class WebViewInterface(
     private val onVideoResolutionChanged: (width: Int, height: Int) -> Unit = { _, _ -> },
     private val onPlaybackFailed: () -> Unit = {},
     private val onVideoReady: () -> Unit = {},
+    private val onPlaybackState: (playing: Boolean, positionMs: Long, durationMs: Long) -> Unit =
+        { _, _, _ -> },
 ) {
     @JavascriptInterface
     fun changeVideoResolution(width: Int, height: Int) {
         onVideoResolutionChanged(width, height)
+    }
+
+    /**
+     * 页面轮询上报 <video> 的真实播放状态。
+     *
+     * 没有这条，网页线路在原生侧永远是「未播放、进度 0」：
+     * AI Bridge 看不到是否在播，直播看门狗也会直接跳过网页线路。
+     */
+    @JavascriptInterface
+    fun playbackState(playing: Boolean, positionMs: Long, durationMs: Long) {
+        onPlaybackState(playing, positionMs, durationMs)
     }
 
     /**
@@ -966,6 +985,20 @@ var mytvVideoReadyTimer = setInterval(function () {
     clearInterval(mytvVideoReadyTimer)
     if (window.Android && window.Android.videoReady) window.Android.videoReady()
     mytvLog('videoReady sent ' + w + 'x' + h + ' state=' + v.readyState)
+    // 出画面后持续把 <video> 的真实状态回报原生侧：
+    // AI Bridge 的 playing/position、直播看门狗都依赖它。
+    setInterval(function () {
+      try {
+        var pv = mytvFindVideo()
+        if (!pv) return
+        var dur = isFinite(pv.duration) ? Math.round(pv.duration * 1000) : 0
+        var pos = Math.round((pv.currentTime || 0) * 1000)
+        var playingNow = !pv.paused && !pv.ended && (pv.readyState >= 2)
+        if (window.Android && window.Android.playbackState) {
+          window.Android.playbackState(playingNow, pos, dur)
+        }
+      } catch (e) {}
+    }, 1000)
   }
 }, 200)
 
