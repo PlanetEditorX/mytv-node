@@ -48,6 +48,7 @@ import top.yogiczy.mytv.core.data.entities.channel.Channel
 import top.yogiczy.mytv.mobile.data.MobileChannels
 import top.yogiczy.mytv.mobile.data.MobileEpg
 import top.yogiczy.mytv.mobile.data.MobileConfigs
+import top.yogiczy.mytv.mobile.data.MobileLinePicker
 import kotlinx.coroutines.launch
 
 /** 频道页：分组筛选 + 搜索 + 列表；点台直接进播放页。 */
@@ -190,11 +191,10 @@ fun ChannelsScreen(
                         ChannelRow(
                             channel = channel,
                             onClick = {
-                                val idx = channel.lineList.indexOfFirst {
-                                    !it.url.startsWith("webview://")
-                                }
-                                onPlay(channel, idx.coerceAtLeast(0))
+                                // 与 TV 同口径：按「线路排序策略」挑默认线路（手机版排除网页线路）
+                                onPlay(channel, MobileLinePicker.defaultIndex(channel))
                             },
+
                         )
                         HorizontalDivider(
                             modifier = Modifier.padding(start = 16.dp),

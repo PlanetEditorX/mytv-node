@@ -53,6 +53,7 @@ import top.yogiczy.mytv.core.data.entities.channel.Channel
 import top.yogiczy.mytv.mobile.data.MobileChannels
 import top.yogiczy.mytv.mobile.data.MobileEpg
 import top.yogiczy.mytv.mobile.data.MobileConfigs
+import top.yogiczy.mytv.mobile.data.MobileLineQuality
 import top.yogiczy.mytv.mobile.data.PlayRequest
 
 /**
@@ -117,10 +118,12 @@ fun PlayerScreen(onBack: () -> Unit) {
                     else -> "准备中…"
                 }
                 if (playbackState == Player.STATE_READY) {
-                    // 起播成功：清零重试计数并退出离线态
+                    // 起播成功：清零重试计数并退出离线态；从离线态恢复给一句明确反馈
+                    val recovered = offline
                     failStreak = 0
                     offline = false
                     retryAt = 0L
+                    if (recovered) status = "网络已恢复，正在播放"
                 }
             }
 
@@ -157,11 +160,18 @@ fun PlayerScreen(onBack: () -> Unit) {
         }
 
         status = "正在连接线路 ${lineIdx + 1}/${channel.lineList.size}…"
+        // 与 TV 版一致：不强制自定义 UA（不少回源站只认播放内核默认 UA/浏览器 UA，
+        // 写死 MyTVMobile/1.0 会被 403）；源自带 UA 才覆盖，另支持设置里的播放请求头。
+        val headers = MobileConfigs.playerHeaderMap()
         val dataSource = DefaultHttpDataSource.Factory()
-            .setUserAgent(line.httpUserAgent ?: "MyTVMobile/1.0")
+            .apply {
+                if (headers.isNotEmpty()) setDefaultRequestProperties(headers)
+                line.httpUserAgent?.takeIf { it.isNotBlank() }?.let { setUserAgent(it) }
+            }
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(15_000)
             .setReadTimeoutMs(20_000)
+
         val mediaSource = DefaultMediaSourceFactory(dataSource)
             .createMediaSource(MediaItem.fromUri(line.playableUrl))
 
@@ -171,7 +181,19 @@ fun PlayerScreen(onBack: () -> Unit) {
         exoPlayer.playWhenReady = true
     }
 
+    // 后台补几条候选线路的实测数据（2.5s 短探测，最多 3 条），
+    // 下次进同一频道时「线路排序策略」就能按实测延迟/清晰度排，而不是只靠名称启发式。
+    LaunchedEffect(channel) {
+        val initialIdx = lineIdx
+        val others = channel.lineList.toList()
+            .filterIndexed { index, line ->
+                index != initialIdx && !line.url.startsWith("webview://")
+            }
+        MobileLineQuality.probeAll(others, limit = 3)
+    }
+
     // 离线态：每秒刷新倒计时，到点重新走一轮 3 次快速重试
+
     LaunchedEffect(offline, retryAt) {
         if (!offline) {
             countdownSec = 0L

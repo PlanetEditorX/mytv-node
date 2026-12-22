@@ -33,6 +33,7 @@ import com.mytvnode.node.NodeRuntime
 import com.mytvnode.node.NodeServerService
 import com.mytvnode.node.NodeStatus
 import kotlinx.coroutines.launch
+import top.yogiczy.mytv.core.data.utils.LineSortPolicy
 import top.yogiczy.mytv.mobile.data.MobileChannels
 import top.yogiczy.mytv.mobile.data.MobileConfigs
 import androidx.compose.ui.platform.LocalContext
@@ -105,7 +106,33 @@ fun SettingsScreen() {
 
         HorizontalDivider()
 
+        Text("播放", style = MaterialTheme.typography.titleMedium)
+        var policy by remember { mutableStateOf(MobileConfigs.lineSortPolicy) }
+        InfoRow("线路排序", policy.label)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = {
+                policy = LineSortPolicy.QUALITY
+                MobileConfigs.lineSortPolicy = policy
+            }) { Text("画质优先") }
+            TextButton(onClick = {
+                policy = LineSortPolicy.LATENCY
+                MobileConfigs.lineSortPolicy = policy
+            }) { Text("延迟优先") }
+        }
+        Text(
+            if (policy == LineSortPolicy.QUALITY) {
+                "画质优先：清晰度高在前，同档低延迟在前；下次点台按这个顺序选线"
+            } else {
+                "延迟优先：不看画质，按实测延迟从低到高；网络差、追赛事时用"
+            },
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
+        HorizontalDivider()
+
         Text("收藏与缓存", style = MaterialTheme.typography.titleMedium)
+
         InfoRow("收藏频道", "${MobileConfigs.favorites.size} 个")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(onClick = { MobileConfigs.clearFavorites(); refresh += 1 }) {

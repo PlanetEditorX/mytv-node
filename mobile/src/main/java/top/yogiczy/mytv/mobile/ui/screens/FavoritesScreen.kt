@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import top.yogiczy.mytv.core.data.entities.channel.Channel
 import top.yogiczy.mytv.mobile.data.MobileChannels
 import top.yogiczy.mytv.mobile.data.MobileConfigs
+import top.yogiczy.mytv.mobile.data.MobileLinePicker
 
 /** 收藏页：按收藏集合过滤频道，取消收藏即时从列表移除。 */
 @Composable
@@ -92,10 +93,8 @@ fun FavoritesScreen(onPlay: (Channel, Int) -> Unit) {
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable {
-                            val idx = channel.lineList.indexOfFirst {
-                                !it.url.startsWith("webview://")
-                            }
-                            onPlay(channel, idx.coerceAtLeast(0))
+                            // 与 TV 同口径：按「线路排序策略」挑默认线路（手机版排除网页线路）
+                            onPlay(channel, MobileLinePicker.defaultIndex(channel))
                         }
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
