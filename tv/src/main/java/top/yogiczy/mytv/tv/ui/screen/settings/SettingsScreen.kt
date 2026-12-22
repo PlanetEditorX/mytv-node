@@ -17,8 +17,6 @@ import top.yogiczy.mytv.core.data.entities.channel.Channel
 import top.yogiczy.mytv.core.data.entities.channel.ChannelGroupList
 import top.yogiczy.mytv.core.data.entities.epgsource.EpgSourceList
 import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSourceList
-import top.yogiczy.mytv.core.data.entities.vod.VodSource
-import top.yogiczy.mytv.core.data.entities.vod.VodSourceList
 import top.yogiczy.mytv.core.data.repositories.epg.EpgRepository
 import top.yogiczy.mytv.core.data.repositories.iptv.IptvRepository
 import top.yogiczy.mytv.tv.NodeIntegration
@@ -26,7 +24,6 @@ import top.yogiczy.mytv.tv.ui.material.Snackbar
 import top.yogiczy.mytv.tv.ui.screen.components.AppScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.categories.SettingsAppScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.categories.SettingsCloudSyncScreen
-import top.yogiczy.mytv.tv.ui.screen.settings.categories.SettingsControlScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.categories.SettingsDebugScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.categories.SettingsEpgScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.categories.SettingsIptvScreen
@@ -45,6 +42,7 @@ import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsChannelHidde
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsCloudSyncProviderScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsEpgRefreshTimeThresholdScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsEpgSourceScreen
+import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsHomeLayoutScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsIptvHybridModeScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsIptvSourceCacheTimeScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsIptvSourceScreen
@@ -64,7 +62,6 @@ import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsVideoPlayerS
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsVodSourceScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsWebViewCoreScreen
 import top.yogiczy.mytv.tv.ui.screen.vod.VodHistoryScreen
-import top.yogiczy.mytv.tv.ui.utils.Configs
 import top.yogiczy.mytv.tv.ui.utils.navigateSingleTop
 
 object SettingsScreen {
@@ -134,9 +131,12 @@ fun SettingsScreen(
         toAiBridgeScreen = {
             navController.navigateSingleTop(SettingsSubCategories.AI_BRIDGE.name)
         },
-        toRemotePushScreen = {
-            navController.navigateSingleTop(SettingsSubCategories.REMOTE_PUSH.name)
-        },
+                        toRemotePushScreen = {
+                            navController.navigateSingleTop(SettingsSubCategories.REMOTE_PUSH.name)
+                        },
+                        toPermissionsScreen = {
+                            navController.navigateSingleTop(SettingsSubCategories.PERMISSIONS.name)
+                        },
                         toSubscriptionCompatScreen = {
                             navController.navigateSingleTop(
                                 SettingsSubCategories.SUBSCRIPTION_COMPAT_MODE.name
@@ -197,21 +197,9 @@ fun SettingsScreen(
 
                 composable(SettingsSubCategories.VOD_SOURCE.name) {
                     SettingsVodSourceScreen(
-                        currentProvider = { settingsViewModel.vodSourceCurrent },
-                        listProvider = { settingsViewModel.vodSourceList },
-                        onSetCurrent = { settingsViewModel.vodSourceCurrent = it },
-                        onDelete = { source ->
-                            settingsViewModel.vodSourceList =
-                                VodSourceList(settingsViewModel.vodSourceList - source)
-                            if (settingsViewModel.vodSourceCurrent.url == source.url) {
-                                settingsViewModel.vodSourceCurrent =
-                                    settingsViewModel.vodSourceList.firstOrNull() ?: VodSource()
-                            }
-                        },
                         toBuiltinSourcesScreen = {
                             navController.navigateSingleTop(SettingsSubCategories.VOD_BUILTIN.name)
                         },
-                        vodProxyProvider = { Configs.vodProxyUrl },
                         onBackPressed = { navController.navigateUp() },
                     )
                 }
@@ -266,6 +254,12 @@ fun SettingsScreen(
 
                 composable(SettingsCategories.UI.name) {
                     SettingsUiScreen(
+                        toThemeScreen = {
+                            navController.navigateSingleTop(SettingsSubCategories.THEME.name)
+                        },
+                        toHomeLayoutScreen = {
+                            navController.navigateSingleTop(SettingsSubCategories.HOME_LAYOUT.name)
+                        },
                         toUiTimeShowModeScreen = {
                             navController.navigateSingleTop(SettingsSubCategories.UI_TIME_SHOW_MODE.name)
                         },
@@ -282,8 +276,14 @@ fun SettingsScreen(
                     )
                 }
 
-                composable(SettingsCategories.CONTROL.name) {
-                    SettingsControlScreen(
+                composable(SettingsSubCategories.THEME.name) {
+                    SettingsThemeScreen(
+                        onBackPressed = { navController.navigateUp() },
+                    )
+                }
+
+                composable(SettingsSubCategories.HOME_LAYOUT.name) {
+                    SettingsHomeLayoutScreen(
                         onBackPressed = { navController.navigateUp() },
                     )
                 }
@@ -325,12 +325,6 @@ fun SettingsScreen(
                     )
                 }
 
-                composable(SettingsCategories.THEME.name) {
-                    SettingsThemeScreen(
-                        onBackPressed = { navController.navigateUp() },
-                    )
-                }
-
                 composable(SettingsCategories.CLOUD_SYNC.name) {
                     SettingsCloudSyncScreen(
                         toCloudSyncProviderScreen = {
@@ -343,17 +337,20 @@ fun SettingsScreen(
 
                 composable(SettingsCategories.DEBUG.name) {
                     SettingsDebugScreen(
+                        toLogScreen = {
+                            navController.navigateSingleTop(SettingsSubCategories.LOG.name)
+                        },
                         onBackPressed = { navController.navigateUp() },
                     )
                 }
 
-                composable(SettingsCategories.LOG.name) {
+                composable(SettingsSubCategories.LOG.name) {
                     SettingsLogScreen(
                         onBackPressed = { navController.navigateUp() },
                     )
                 }
 
-                composable(SettingsCategories.PERMISSIONS.name) {
+                composable(SettingsSubCategories.PERMISSIONS.name) {
                     SettingsPermissionsScreen(
                         onBackPressed = { navController.navigateUp() },
                     )

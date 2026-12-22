@@ -23,7 +23,7 @@ fun SettingsPermissionsScreen(
 ) {
     SettingsCategoryScreen(
         modifier = modifier,
-        header = { Text("设置 / 权限") },
+        header = { Text("设置 / 应用 / 权限") },
         onBackPressed = onBackPressed,
     ) { firstItemFocusRequester ->
         item {

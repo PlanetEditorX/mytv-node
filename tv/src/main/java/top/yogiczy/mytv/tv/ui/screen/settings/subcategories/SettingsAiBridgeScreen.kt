@@ -4,17 +4,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.tv.material3.Switch
 import androidx.tv.material3.Text
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import top.yogiczy.mytv.tv.ai.Diagnostics
 import top.yogiczy.mytv.tv.ui.material.Snackbar
 import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsCategoryScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsListItem
@@ -22,7 +16,6 @@ import top.yogiczy.mytv.tv.ui.theme.MyTvTheme
 import top.yogiczy.mytv.tv.ui.utils.Configs
 import top.yogiczy.mytv.tv.utlis.AccessToken
 import top.yogiczy.mytv.tv.utlis.HttpServer
-import java.io.File
 import java.net.Inet4Address
 import java.net.NetworkInterface
 
@@ -37,9 +30,6 @@ fun SettingsAiBridgeScreen(
     modifier: Modifier = Modifier,
     onBackPressed: () -> Unit = {},
 ) {
-    val context = LocalContext.current
-    val coroutineScope = rememberCoroutineScope()
-
     var token by remember { mutableStateOf(runCatching { AccessToken.value }.getOrDefault("-")) }
     var tokenRequired by remember { mutableStateOf(Configs.httpTokenRequired) }
     var serverAlive by remember { mutableStateOf(HttpServer.isServing) }
@@ -100,26 +90,6 @@ fun SettingsAiBridgeScreen(
                 onSelect = {
                     tokenRequired = !tokenRequired
                     Configs.httpTokenRequired = tokenRequired
-                },
-            )
-        }
-
-        item {
-            SettingsListItem(
-                headlineContent = "导出诊断包",
-                supportingContent = "状态/事件/EPG 健康度/聚合服务运行信息 zip",
-                onSelect = {
-                    coroutineScope.launch(Dispatchers.IO) {
-                        val bytes = Diagnostics.build()
-                        val file = File(
-                            context.getExternalFilesDir(null),
-                            "mytv-diagnostics.zip",
-                        )
-                        file.writeBytes(bytes)
-                        withContext(Dispatchers.Main) {
-                            Snackbar.show("诊断包已导出：${file.absolutePath}")
-                        }
-                    }
                 },
             )
         }

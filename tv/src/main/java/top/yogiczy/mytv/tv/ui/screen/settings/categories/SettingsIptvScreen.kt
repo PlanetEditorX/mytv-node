@@ -19,6 +19,7 @@ import top.yogiczy.mytv.tv.ui.material.TagDefaults
 import top.yogiczy.mytv.tv.ui.screen.settings.SettingsViewModel
 import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsCategoryScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsListItem
+import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsSectionHeader
 import top.yogiczy.mytv.tv.ui.screen.settings.settingsVM
 import top.yogiczy.mytv.tv.ui.theme.MyTvTheme
 
@@ -41,6 +42,8 @@ fun SettingsIptvScreen(
         header = { Text("设置 / 直播源") },
         onBackPressed = onBackPressed,
     ) { firstItemFocusRequester ->
+        item { SettingsSectionHeader("直播源") }
+
         item {
             val currentIptvSource = settingsViewModel.iptvSourceCurrent
 
@@ -82,6 +85,35 @@ fun SettingsIptvScreen(
         }
 
         item {
+            val aggregateOn = settingsViewModel.iptvAggregateMode
+            val aggregateChannels = settingsViewModel.iptvAggregateChannels.size
+
+            SettingsListItem(
+                headlineContent = "聚合模式",
+                supportingContent = "所有源一起抓，分组与显示频道由 App 控制（当前 ${aggregateChannels} 个台）",
+                trailingContent = { Text(if (aggregateOn) "已开启" else "关闭") },
+                onSelect = toAggregateScreen,
+                link = true,
+            )
+        }
+
+        item {
+            val hybridMode = settingsViewModel.iptvHybridMode
+
+            SettingsListItem(
+                // 原名「混合模式」看不出功能是什么。这里按实际行为命名：
+                // 直播源线路全都播不了时，自动从频道对应的网页里提取视频链接补进该频道。
+                headlineContent = "自动添加网页源",
+                supportingContent = "直播源播不了时，自动从网页提取链接补充线路",
+                trailingContent = { Text(hybridMode.label) },
+                onSelect = toIptvHybridModeScreen,
+                link = true,
+            )
+        }
+
+        item { SettingsSectionHeader("频道") }
+
+        item {
             val allCount = channelGroupListProvider().size
             val hiddenCount = settingsViewModel.iptvChannelGroupHiddenList.size
 
@@ -119,18 +151,6 @@ fun SettingsIptvScreen(
         }
 
         item {
-            val alias = ChannelAlias.aliasMap
-
-            SettingsListItem(
-                headlineContent = "频道别名",
-                trailingContent = {
-                    Text("共${alias.size}个频道，${alias.values.sumOf { it.size }}个别名")
-                },
-                remoteConfig = true,
-            )
-        }
-
-        item {
             SettingsListItem(
                 headlineContent = "相似频道合并",
                 supportingContent = "相同频道别名将进行合并",
@@ -148,14 +168,6 @@ fun SettingsIptvScreen(
 
         item {
             SettingsListItem(
-                headlineContent = "频道图标提供",
-                trailingContent = settingsViewModel.iptvChannelLogoProvider,
-                remoteConfig = true,
-            )
-        }
-
-        item {
-            SettingsListItem(
                 headlineContent = "频道图标覆盖",
                 supportingContent = "使用频道图标提供覆盖直播源中定义的频道图标",
                 trailingContent = {
@@ -168,30 +180,25 @@ fun SettingsIptvScreen(
             )
         }
 
+        item { SettingsSectionHeader("远程配置（手机管理台修改，此处只读）") }
+
         item {
-            val aggregateOn = settingsViewModel.iptvAggregateMode
-            val aggregateChannels = settingsViewModel.iptvAggregateChannels.size
+            val alias = ChannelAlias.aliasMap
 
             SettingsListItem(
-                headlineContent = "聚合模式",
-                supportingContent = "所有源一起抓，分组与显示频道由 App 控制（当前 ${aggregateChannels} 个台）",
-                trailingContent = { Text(if (aggregateOn) "已开启" else "关闭") },
-                onSelect = toAggregateScreen,
-                link = true,
+                headlineContent = "频道别名",
+                trailingContent = {
+                    Text("共${alias.size}个频道，${alias.values.sumOf { it.size }}个别名")
+                },
+                remoteConfig = true,
             )
         }
 
         item {
-            val hybridMode = settingsViewModel.iptvHybridMode
-
             SettingsListItem(
-                // 原名「混合模式」看不出功能是什么。这里按实际行为命名：
-                // 直播源线路全都播不了时，自动从频道对应的网页里提取视频链接补进该频道。
-                headlineContent = "自动添加网页源",
-                supportingContent = "直播源播不了时，自动从网页提取链接补充线路",
-                trailingContent = { Text(hybridMode.label) },
-                onSelect = toIptvHybridModeScreen,
-                link = true,
+                headlineContent = "频道图标提供",
+                trailingContent = settingsViewModel.iptvChannelLogoProvider,
+                remoteConfig = true,
             )
         }
     }

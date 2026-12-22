@@ -5,140 +5,176 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Icon
 import androidx.tv.material3.ListItem
 import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Switch
 import androidx.tv.material3.Text
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import top.yogiczy.mytv.core.data.entities.vod.BUILTIN_VOD_CMS_SOURCES
 import top.yogiczy.mytv.core.data.entities.vod.VodSource
 import top.yogiczy.mytv.core.data.entities.vod.VodSourceList
-import top.yogiczy.mytv.tv.ui.rememberChildPadding
-import top.yogiczy.mytv.tv.ui.screen.components.AppScreen
+import top.yogiczy.mytv.core.data.repositories.vod.VodCatalog
+import top.yogiczy.mytv.core.util.utils.humanizeBytes
+import top.yogiczy.mytv.tv.ui.screen.settings.SettingsViewModel
+import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsCategoryScreen
+import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsListItem
+import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsSectionHeader
+import top.yogiczy.mytv.tv.ui.screen.settings.settingsVM
+import top.yogiczy.mytv.tv.ui.theme.MyTvTheme
+import top.yogiczy.mytv.tv.ui.utils.Configs
 import top.yogiczy.mytv.tv.ui.utils.handleKeyEvents
 
 /**
- * 点播源（TVBox 配置）列表。
+ * 点播源分类页。
  *
- * 添加/删除/切换主要在手机管理台「点播源」里做；电视端只提供当前选择与删除，
- * 避免在遥控器上输入长 URL。
+ * 点播相关的设置原来散在「内容导航（点播源）」「界面（点播缓存/预取）」「播放器（片头片尾）」，
+ * 现在把「源 / 采集站 / 代理 / 缓存」收在同一页，和直播源、节目单并排。
+ * 添加/删除 TVBox 配置主要在手机管理台里做，电视端只保留当前选择、长按删除。
  */
 @Composable
 fun SettingsVodSourceScreen(
     modifier: Modifier = Modifier,
-    currentProvider: () -> VodSource = { VodSource() },
-    listProvider: () -> VodSourceList = { VodSourceList() },
-    onSetCurrent: (VodSource) -> Unit = {},
-    onDelete: (VodSource) -> Unit = {},
+    settingsViewModel: SettingsViewModel = settingsVM,
     toBuiltinSourcesScreen: () -> Unit = {},
-    vodProxyProvider: () -> String = { "" },
     onBackPressed: () -> Unit = {},
 ) {
-    var refreshTick by mutableIntStateOf(0)
-    val list = remember(refreshTick) { listProvider() }
-    val current = remember(refreshTick) { currentProvider() }
-    val childPadding = rememberChildPadding()
+    val list = settingsViewModel.vodSourceList
+    val current = settingsViewModel.vodSourceCurrent
+    val proxy = Configs.vodProxyUrl
 
-    AppScreen(
+    SettingsCategoryScreen(
         modifier = modifier,
         header = { Text("设置 / 点播源") },
-        canBack = true,
         onBackPressed = onBackPressed,
-    ) {
-        LazyColumn(
-            modifier = Modifier.padding(top = 10.dp),
-            contentPadding = childPadding.copy(top = 10.dp).paddingValues,
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
+    ) { firstItemFocusRequester ->
+        item {
+            ListItem(
+                modifier = Modifier
+                    .focusRequester(firstItemFocusRequester)
+                    .handleKeyEvents(onSelect = toBuiltinSourcesScreen),
+                headlineContent = { Text("内置采集源") },
+                supportingContent = {
+                    Text(
+                        "${BUILTIN_VOD_CMS_SOURCES.size} 个苹果 CMS 采集站，可开关并按需检测可用性",
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                    )
+                },
+                trailingContent = { Text("管理") },
+                selected = false,
+                onClick = {},
+            )
+        }
+
+        item {
+            SettingsListItem(
+                headlineContent = "点播出站代理",
+                supportingContent = buildString {
+                    append(if (proxy.isBlank()) "未配置 · 直连采集源" else proxy)
+                    append("；仅作用于 girigiri 爱动漫，其余内置采集源始终直连")
+                    append("；在手机管理台 /configs → 点播出站代理 修改")
+                },
+                trailingContent = "手机设置",
+                link = true,
+            )
+        }
+
+        item { SettingsSectionHeader("已添加的点播源") }
+
+        if (list.isEmpty()) {
             item {
                 Text(
-                    "在手机浏览器打开管理台 →「点播源」，推送一份 TVBox 配置链接即可。\n" +
-                        "电视端选中某一项为当前源，长按可删除。详情页会用这些采集站匹配片源。",
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                    "还没有点播源。在手机浏览器打开管理台 →「点播源」，推送一份 TVBox 配置链接即可。",
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+                    color = MaterialTheme.colorScheme.error,
                 )
             }
+        }
 
-            item {
-                ListItem(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .handleKeyEvents(onSelect = toBuiltinSourcesScreen),
-                    headlineContent = { Text("内置采集源") },
-                    supportingContent = {
-                        Text(
-                            "${BUILTIN_VOD_CMS_SOURCES.size} 个苹果 CMS 采集站，可开关并按需检测可用性",
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
-                        )
-                    },
-                    selected = false,
-                    onClick = toBuiltinSourcesScreen,
-                )
-            }
+        items(list, key = { it.key }) { source ->
+            VodSourceItem(
+                sourceProvider = { source },
+                isCurrent = source.url == current.url && source.url.isNotBlank(),
+                onSetCurrent = { settingsViewModel.vodSourceCurrent = source },
+                onDelete = {
+                    settingsViewModel.vodSourceList =
+                        VodSourceList(settingsViewModel.vodSourceList - source)
+                    if (settingsViewModel.vodSourceCurrent.url == source.url) {
+                        settingsViewModel.vodSourceCurrent =
+                            settingsViewModel.vodSourceList.firstOrNull() ?: VodSource()
+                    }
+                },
+            )
+        }
 
-            item {
-                val proxy = vodProxyProvider()
-                ListItem(
-                    modifier = Modifier.fillMaxWidth(),
-                    headlineContent = { Text("点播出站代理") },
-                    supportingContent = {
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                proxy.ifBlank { "未配置（管理页 /configs → 点播出站代理）" } +
-                                    if (proxy.isNotBlank()) "" else " · 直连采集源",
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
-                            )
-                            Text(
-                                "仅作用于 girigiri 爱动漫，其余 22 个内置采集源始终直连不受影响；推荐 http://host:port，girigiri 异常时清空本项即可恢复",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
-                            )
-                        }
-                    },
-                    selected = false,
-                    onClick = {},
-                )
-            }
+        item { SettingsSectionHeader("缓存与加载") }
 
-            if (list.isEmpty()) {
-                item {
-                    Text(
-                        "还没有点播源。",
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
-            }
+        item {
+            val hours = settingsViewModel.vodCacheTtlHours
+            SettingsListItem(
+                headlineContent = "点播数据缓存",
+                supportingContent = "番剧/影视列表与详情缓存，减少来回切换时重复请求",
+                trailingContent = { Text(if (hours == 0) "不缓存" else "${hours} 小时") },
+                onSelect = {
+                    settingsViewModel.vodCacheTtlHours = when (hours) {
+                        0 -> 1
+                        1 -> 3
+                        3 -> 6
+                        6 -> 12
+                        12 -> 24
+                        else -> 0
+                    }
+                },
+            )
+        }
 
-            items(list, key = { it.key }) { source ->
-                VodSourceItem(
-                    sourceProvider = { source },
-                    isCurrent = source.url == current.url && source.url.isNotBlank(),
-                    onSetCurrent = {
-                        onSetCurrent(source)
-                        refreshTick++
-                    },
-                    onDelete = {
-                        onDelete(source)
-                        refreshTick++
-                    },
-                )
+        item {
+            val prefetch = settingsViewModel.uiStartupPrefetchVod
+
+            SettingsListItem(
+                headlineContent = "启动预取影视目录",
+                supportingContent = "冷启动后台预取电视剧/电影/番剧首页三行；关闭后滚动到可视区才请求",
+                trailingContent = {
+                    Switch(prefetch, null)
+                },
+                onSelect = {
+                    settingsViewModel.uiStartupPrefetchVod = !prefetch
+                },
+            )
+        }
+
+        item {
+            var sizeTick by remember { mutableIntStateOf(0) }
+            var cacheBytes by remember { mutableStateOf(0L) }
+            LaunchedEffect(sizeTick) {
+                cacheBytes = withContext(Dispatchers.IO) { VodCatalog.cacheSizeBytes() }
             }
+            SettingsListItem(
+                headlineContent = "点播缓存占用",
+                supportingContent = "目录、详情与线路结果；清理后下次打开影视页会重新拉取",
+                trailingContent = { Text(cacheBytes.humanizeBytes() + " · 清理") },
+                onSelect = {
+                    VodCatalog.clearCache()
+                    sizeTick += 1
+                },
+            )
         }
     }
 }
@@ -177,7 +213,7 @@ private fun VodSourceItem(
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
                 )
                 Text(
-                    text = if (source.isLocal) "本地配置" else "远程配置",
+                    text = (if (source.isLocal) "本地配置" else "远程配置") + " · 长按删除",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
                 )
@@ -186,4 +222,12 @@ private fun VodSourceItem(
         selected = false,
         onClick = {},
     )
+}
+
+@Preview(device = "id:Android TV (720p)")
+@Composable
+private fun SettingsVodSourceScreenPreview() {
+    MyTvTheme {
+        SettingsVodSourceScreen()
+    }
 }

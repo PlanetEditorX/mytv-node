@@ -19,13 +19,10 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
 import androidx.compose.material.icons.automirrored.outlined.LibraryBooks
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.CloudSync
 import androidx.compose.material.icons.outlined.CloudUpload
-import androidx.compose.material.icons.outlined.ColorLens
-import androidx.compose.material.icons.outlined.ControlCamera
 import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.DisplaySettings
 import androidx.compose.material.icons.outlined.FavoriteBorder
@@ -34,7 +31,6 @@ import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LiveTv
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.SmartDisplay
 import androidx.compose.material.icons.outlined.Tv
 import androidx.compose.material.icons.outlined.Update
@@ -114,45 +110,44 @@ fun SettingsCategoriesScreen(
 
     val groups = listOf(
         HubGroup(
-            title = "内容与导航",
+            title = "内容导航",
             tiles = listOf(
                 HubTile("直播", Icons.Outlined.Tv, toLiveScreen),
                 HubTile("全部频道", Icons.Outlined.GridView, toChannelsScreen),
                 HubTile("收藏", Icons.Outlined.FavoriteBorder, toFavoritesScreen),
                 HubTile("搜索", Icons.Outlined.Search, toSearchScreen),
-                HubTile("推送", Icons.Outlined.CloudUpload, toPushScreen),
                 HubTile("观看历史", Icons.Outlined.History, toVodHistoryScreen),
-                HubTile("点播源", Icons.Outlined.VideoLibrary, toVodSourceScreen),
             ),
         ),
         HubGroup(
-            title = "直播源与节目单",
-            tiles = listOf(catTile(SettingsCategories.IPTV), catTile(SettingsCategories.EPG)),
+            title = "内容源",
+            tiles = listOf(
+                catTile(SettingsCategories.IPTV),
+                HubTile("点播源", Icons.Outlined.VideoLibrary, toVodSourceScreen),
+                catTile(SettingsCategories.EPG),
+            ),
         ),
         HubGroup(
-            title = "播放与显示",
+            title = "播放与外观",
             tiles = listOf(
                 catTile(SettingsCategories.VIDEO_PLAYER),
                 catTile(SettingsCategories.UI),
-                catTile(SettingsCategories.THEME),
-                catTile(SettingsCategories.CONTROL),
             ),
         ),
         HubGroup(
             title = "应用与系统",
             tiles = listOf(
                 catTile(SettingsCategories.APP),
-                catTile(SettingsCategories.UPDATE),
                 catTile(SettingsCategories.NETWORK),
                 catTile(SettingsCategories.CLOUD_SYNC),
+                HubTile("数据推送", Icons.Outlined.CloudUpload, toPushScreen),
+                catTile(SettingsCategories.UPDATE),
             ),
         ),
         HubGroup(
-            title = "高级与关于",
+            title = "高级",
             tiles = listOf(
-                catTile(SettingsCategories.PERMISSIONS),
                 catTile(SettingsCategories.DEBUG),
-                catTile(SettingsCategories.LOG),
                 HubTile("关于", Icons.Outlined.Info, toAboutScreen),
             ),
         ),
@@ -162,7 +157,7 @@ fun SettingsCategoriesScreen(
         modifier = modifier
             .padding(top = 10.dp)
             .focusOnLaunched(),
-        header = { Text("主页") },
+        header = { Text("设置") },
         canBack = true,
         onBackPressed = onBackPressed,
     ) {
@@ -234,7 +229,7 @@ private fun SettingsCategoryItem(
         ),
         onClick = {},
     ) {
-        if (title == SettingsCategories.THEME.title && isFocused) {
+        if (title == SettingsCategories.UI.title && isFocused) {
             SettingsCategoryItemThemeBackground()
         }
 
@@ -303,18 +298,14 @@ enum class SettingsCategories(
     IPTV(Icons.Outlined.LiveTv, "直播源"),
     EPG(Icons.AutoMirrored.Outlined.LibraryBooks, "节目单"),
     UI(Icons.Outlined.DisplaySettings, "界面"),
-    CONTROL(Icons.Outlined.ControlCamera, "控制"),
     VIDEO_PLAYER(Icons.Outlined.SmartDisplay, "播放器"),
     UPDATE(Icons.Outlined.Update, "更新"),
 
     // FAVORITE(Icons.Outlined.FavoriteBorder, "收藏"),
     // EPG_RESERVE(Icons.Default.BookmarkBorder, "预约"),
     NETWORK(Icons.Outlined.Wifi, "网络"),
-    THEME(Icons.Outlined.ColorLens, "主题"),
     CLOUD_SYNC(Icons.Outlined.CloudSync, "云同步"),
-    DEBUG(Icons.Outlined.BugReport, "调试"),
-    LOG(Icons.AutoMirrored.Outlined.FormatListBulleted, "日志"),
-    PERMISSIONS(Icons.Outlined.Shield, "权限"),
+    DEBUG(Icons.Outlined.BugReport, "调试与日志"),
 }
 
 enum class SettingsSubCategories {
@@ -345,6 +336,10 @@ enum class SettingsSubCategories {
     CLOUD_SYNC_PROVIDER,
     VOD_SOURCE,
     VOD_HISTORY,
+    HOME_LAYOUT,
+    THEME,
+    LOG,
+    PERMISSIONS,
 }
 
 @Preview(device = "id:Android TV (720p)")
@@ -364,8 +359,8 @@ private fun SettingsCategoryItemThemePreview() {
             modifier = Modifier
                 .focusOnLaunched()
                 .padding(20.dp),
-            title = SettingsCategories.THEME.title,
-            imageVector = SettingsCategories.THEME.icon,
+            title = SettingsCategories.UI.title,
+            imageVector = SettingsCategories.UI.icon,
         )
     }
 }

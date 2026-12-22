@@ -1,11 +1,22 @@
 package top.yogiczy.mytv.core.data.utils
 
+import top.yogiczy.mytv.core.data.R
 import top.yogiczy.mytv.core.data.entities.channel.ChannelLine
 import top.yogiczy.mytv.core.data.entities.channel.ChannelLineList
 
 
 object ChannelUtil {
-    private val hybridWebViewUrl by lazy {
+    /** 随包内置的 WebViewTV 网页源（归一化键 → 网页 URL），合并后默认挂到对应频道 */
+    private val builtinWebViewSources by lazy {
+        runCatching {
+            Globals.json.decodeFromString<Map<String, List<String>>>(
+                Globals.resources.openRawResource(R.raw.webviewtv_hybrid_sources)
+                    .bufferedReader().use { it.readText() }
+            )
+        }.getOrElse { emptyMap() }
+    }
+
+    private val defaultHybridWebViewUrl by lazy {
         mapOf(
             ChannelAlias.standardChannelName("cctv-1") to listOf(
                 "https://tv.cctv.com/live/cctv1/",
@@ -171,6 +182,54 @@ object ChannelUtil {
         )
     }
 
+    /** 原有央视频/央视网线路优先，再追加内置网页源，按 URL 去重 */
+    private val hybridWebViewUrl by lazy {
+        val keys = defaultHybridWebViewUrl.keys + builtinWebViewSources.keys
+        keys.associateWith { key ->
+            (defaultHybridWebViewUrl[key].orEmpty() + builtinWebViewSources[key].orEmpty()).distinct()
+        }
+    }
+
+    /** 网页源信息条标签：识别台方域名，未知域名回退显示主机名 */
+    private val webViewProviders by lazy {
+        listOf(
+            "tv.cctv.com" to "央视网",
+            "yangshipin.cn" to "央视频",
+            "cctvnews.cctv.com" to "央视新闻",
+            "1905.com" to "1905电影网",
+            "m.gdtv.cn" to "广东台",
+            "static.hntv.tv" to "河南台",
+            "hndyjyfw.gov.cn" to "河南广电",
+            "sztv.com.cn" to "深圳台",
+            "live.fjtv.net" to "福建台",
+            "live.kankanews.com" to "看看新闻",
+            "yntv.cn" to "云南台",
+            "btzx.com.cn" to "兵团电视台",
+            "nmtv.cn" to "内蒙古台",
+            "btime.com" to "北京时间",
+            "jlntv.cn" to "吉林台",
+            "sctv.com" to "四川台",
+            "ahtv.cn" to "安徽台",
+            "v.iqilu.com" to "齐鲁网",
+            "sxrtv.com" to "山西台",
+            "gxtv.cn" to "广西台",
+            "xjtvs.com.cn" to "新疆台",
+            "live.jstv.com" to "江苏台",
+            "jxntv.cn" to "江西台",
+            "hebtv.com" to "河北台",
+            "cztv.com" to "浙江台",
+            "tc.hnntv.cn" to "海南台",
+            "news.hbtv.com.cn" to "湖北台",
+            "iptv345.com" to "IPTV345",
+            "gstv.com.cn" to "甘肃台",
+            "gzstv.com" to "贵州台",
+            "xuexi.cn" to "学习强国",
+            "sxtvs.com" to "陕西台",
+            "qhbtv.com" to "青海台",
+            "dbw.cn" to "东北网",
+        )
+    }
+
     fun getHybridWebViewLines(channelName: String): ChannelLineList {
         return ChannelLineList(hybridWebViewUrl[ChannelAlias.standardChannelName(channelName)]
             ?.map { ChannelLine(url = "webview://$it") }
@@ -178,9 +237,12 @@ object ChannelUtil {
     }
 
     fun getHybridWebViewUrlProvider(url: String): String {
-        return if (url.contains("https://tv.cctv.com")) "央视网"
-        else if (url.contains("https://yangshipin.cn")) "央视频"
-        else "未知"
+        val host = runCatching {
+            java.net.URI(url.removePrefix("webview://").substringBefore('$')).host.orEmpty()
+        }.getOrElse { "" }.removePrefix("www.")
+        return webViewProviders.firstOrNull { (domain, _) ->
+            host == domain || host.endsWith(".$domain")
+        }?.second ?: host.ifBlank { "未知" }
     }
 
     fun urlSupportPlayback(url: String): Boolean {

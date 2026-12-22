@@ -24,11 +24,9 @@ import kotlinx.coroutines.withContext
 import top.yogiczy.mytv.tv.ui.material.Snackbar
 import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsCategoryScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsListItem
-import top.yogiczy.mytv.tv.ai.Diagnostics
 import top.yogiczy.mytv.tv.ai.NodeProjectUpdater
 import top.yogiczy.mytv.core.data.utils.SP
 import org.json.JSONObject
-import java.io.File
 import top.yogiczy.mytv.tv.ui.theme.MyTvTheme
 import java.net.InetSocketAddress
 import java.net.NetworkInterface
@@ -189,23 +187,6 @@ fun SettingsNodeServiceScreen(
                     }
                 },
                 link = true,
-            )
-        }
-
-        item {
-            SettingsListItem(
-                headlineContent = "导出诊断包",
-                supportingContent = "状态/事件/EPG 健康度/聚合服务运行信息 zip",
-                onSelect = {
-                    coroutineScope.launch(Dispatchers.IO) {
-                        val bytes = Diagnostics.build()
-                        val file = File(context.getExternalFilesDir(null), "mytv-diagnostics.zip")
-                        file.writeBytes(bytes)
-                        withContext(Dispatchers.Main) {
-                            Snackbar.show("诊断包已导出：${file.absolutePath}")
-                        }
-                    }
-                },
             )
         }
 

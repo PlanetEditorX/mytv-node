@@ -1,0 +1,217 @@
+{
+  "CCTV1": [
+    "https://tv.cctv.com/live/cctv1/",
+    "https://www.yangshipin.cn/tv/home?pid=600001859",
+    "https://m-live.cctvnews.cctv.com/live/landscape.html?liveRoomNumber=11200132825562653886"
+  ],
+  "CCTV10": [
+    "https://tv.cctv.com/live/cctv10/",
+    "https://www.yangshipin.cn/tv/home?pid=600001805",
+    "https://m-live.cctvnews.cctv.com/live/landscape.html?liveRoomNumber=14589146016461298119"
+  ],
+  "CCTV11": [
+    "https://tv.cctv.com/live/cctv11/",
+    "https://www.yangshipin.cn/tv/home?pid=600001806"
+  ],
+  "CCTV12": [
+    "https://tv.cctv.com/live/cctv12/",
+    "https://www.yangshipin.cn/tv/home?pid=600001807"
+  ],
+  "CCTV13": [
+    "https://tv.cctv.com/live/cctv13/",
+    "https://www.yangshipin.cn/tv/home?pid=600001811",
+    "https://m-live.cctvnews.cctv.com/live/landscape.html?liveRoomNumber=16265686808730585228"
+  ],
+  "CCTV14": [
+    "https://tv.cctv.com/live/cctvchild/",
+    "https://tv.cctv.com/live/cctv14/",
+    "https://www.yangshipin.cn/tv/home?pid=600001809"
+  ],
+  "CCTV15": [
+    "https://tv.cctv.com/live/cctv15/",
+    "https://www.yangshipin.cn/tv/home?pid=600001815"
+  ],
+  "CCTV16": [
+    "https://tv.cctv.com/live/cctv16/",
+    "https://www.yangshipin.cn/tv/home?pid=600098637",
+    "https://www.yangshipin.cn/tv/home?pid=600099502"
+  ],
+  "CCTV17": [
+    "https://tv.cctv.com/live/cctv17/",
+    "https://www.yangshipin.cn/tv/home?pid=600001810"
+  ],
+  "CCTV2": [
+    "https://tv.cctv.com/live/cctv2/",
+    "https://www.yangshipin.cn/tv/home?pid=600001800",
+    "https://m-live.cctvnews.cctv.com/live/landscape.html?liveRoomNumber=12030532124776958103"
+  ],
+  "CCTV3": [
+    "https://tv.cctv.com/live/cctv3/",
+    "https://www.yangshipin.cn/tv/home?pid=600001801"
+  ],
+  "CCTV4": [
+    "https://tv.cctv.com/live/cctv4/",
+    "https://www.yangshipin.cn/tv/home?pid=600001814",
+    "https://m-live.cctvnews.cctv.com/live/landscape.html?liveRoomNumber=10620168294224708952",
+    "https://tv.cctv.com/live/cctveurope/",
+    "https://tv.cctv.com/live/cctvamerica/"
+  ],
+  "CCTV5": [
+    "https://tv.cctv.com/live/cctv5/",
+    "https://www.yangshipin.cn/tv/home?pid=600001818"
+  ],
+  "CCTV5+": [
+    "https://tv.cctv.com/live/cctv5plus/",
+    "https://www.yangshipin.cn/tv/home?pid=600001817"
+  ],
+  "CCTV6": [
+    "https://tv.cctv.com/live/cctv6/",
+    "https://www.yangshipin.cn/tv/home?pid=600108442",
+    "https://www.1905.com/cctv6/live/?index3"
+  ],
+  "CCTV7": [
+    "https://tv.cctv.com/live/cctv7/",
+    "https://www.yangshipin.cn/tv/home?pid=600004092",
+    "https://m-live.cctvnews.cctv.com/live/landscape.html?liveRoomNumber=8516529981177953694"
+  ],
+  "CCTV8": [
+    "https://tv.cctv.com/live/cctv8/",
+    "https://www.yangshipin.cn/tv/home?pid=600001803"
+  ],
+  "CCTV9": [
+    "https://tv.cctv.com/live/cctvjilu/",
+    "https://www.yangshipin.cn/tv/home?pid=600004078",
+    "https://m-live.cctvnews.cctv.com/live/landscape.html?liveRoomNumber=7252237247689203957"
+  ],
+  "东南卫视": [
+    "https://live.fjtv.net/setv/",
+    "https://www.yangshipin.cn/tv/home?pid=600002484"
+  ],
+  "东方卫视": [
+    "https://www.yangshipin.cn/tv/home?pid=600002483",
+    "https://live.kankanews.com/huikan?id=1"
+  ],
+  "云南卫视": [
+    "https://www.yntv.cn/live.html",
+    "https://www.yangshipin.cn/tv/home?pid=600190402"
+  ],
+  "兵团卫视": [
+    "https://www.btzx.com.cn/2024new/new_zhibo/index.shtml",
+    "https://www.yangshipin.cn/tv/home?pid=600193252"
+  ],
+  "内蒙古卫视": [
+    "https://www.nmtv.cn/liveTv",
+    "https://www.yangshipin.cn/tv/home?pid=600190401"
+  ],
+  "北京卫视": [
+    "https://www.btime.com/btv/btvsy_index",
+    "https://www.yangshipin.cn/tv/home?pid=600002309"
+  ],
+  "吉林卫视": [
+    "https://www.jlntv.cn/tv",
+    "https://www.yangshipin.cn/tv/home?pid=600190405"
+  ],
+  "四川卫视": [
+    "https://www.sctv.com/channelLive/1016553",
+    "https://www.yangshipin.cn/tv/home?pid=600002516"
+  ],
+  "天津卫视": [
+    "https://www.yangshipin.cn/tv/home?pid=600152137"
+  ],
+  "宁夏卫视": [
+    "https://www.yangshipin.cn/tv/home?pid=600190737"
+  ],
+  "安徽卫视": [
+    "https://www.ahtv.cn/folder9000/folder20193?channelIndex=0",
+    "https://www.yangshipin.cn/tv/home?pid=600002532"
+  ],
+  "山东卫视": [
+    "https://v.iqilu.com/live/sdtv/",
+    "https://www.yangshipin.cn/tv/home?pid=600002513"
+  ],
+  "山西卫视": [
+    "https://www.sxrtv.com/tv/index.shtml",
+    "https://apphhplushttps.sxrtv.com//television/live_wap_650.html",
+    "https://www.yangshipin.cn/tv/home?pid=600190407"
+  ],
+  "广东卫视": [
+    "https://m.gdtv.cn/tvChannelDetail/43",
+    "https://www.yangshipin.cn/tv/home?pid=600002485",
+    "https://m.gdtv.cn/tvChannelDetail/110"
+  ],
+  "广西卫视": [
+    "https://tv.gxtv.cn/channel/channelivePlay_e7a7ab7df9fe11e88bcfe41f13b60c62.html",
+    "https://www.yangshipin.cn/tv/home?pid=600002509"
+  ],
+  "新疆卫视": [
+    "https://www.xjtvs.com.cn/column/tv/434?channelId=1",
+    "https://www.yangshipin.cn/tv/home?pid=600152138"
+  ],
+  "江苏卫视": [
+    "https://live.jstv.com",
+    "https://www.yangshipin.cn/tv/home?pid=600002521"
+  ],
+  "江西卫视": [
+    "https://www.jxntv.cn/live/#/",
+    "https://www.yangshipin.cn/tv/home?pid=600002503"
+  ],
+  "河北卫视": [
+    "https://www.hebtv.com/19/19js/st/xdszb/index.shtml?index=0",
+    "https://www.yangshipin.cn/tv/home?pid=600002493"
+  ],
+  "河南卫视": [
+    "https://static.hntv.tv/kds/",
+    "https://static.hntv.tv/total/television/?id=145",
+    "https://www.hndyjyfw.gov.cn/livePlay.html?u=1",
+    "https://www.yangshipin.cn/tv/home?pid=600002525"
+  ],
+  "浙江卫视": [
+    "https://www.cztv.com/liveTV/101",
+    "https://www.yangshipin.cn/tv/home?pid=600002520"
+  ],
+  "海南卫视": [
+    "http://tc.hnntv.cn/",
+    "https://www.yangshipin.cn/tv/home?pid=600002506"
+  ],
+  "深圳卫视": [
+    "https://www.sztv.com.cn/pindao/index.html?liveId=AxeFRth",
+    "https://www.sztv.com.cn/pindao/index.html?liveId=R77mK1v"
+  ],
+  "湖北卫视": [
+    "https://news.hbtv.com.cn/app/tv/431",
+    "https://www.yangshipin.cn/tv/home?pid=600002508"
+  ],
+  "湖南卫视": [
+    "https://www.yangshipin.cn/tv/home?pid=600002475",
+    "https://iptv345.com/?act=play&token=d5e1910809435ae887767956dc9aff0f&tid=itv&id=37"
+  ],
+  "甘肃卫视": [
+    "https://www.gstv.com.cn/#tv"
+  ],
+  "西藏卫视": [
+    "https://www.yangshipin.cn/tv/home?pid=600190403"
+  ],
+  "贵州卫视": [
+    "https://www.gzstv.com/tv/ch01",
+    "https://www.yangshipin.cn/tv/home?pid=600002490"
+  ],
+  "辽宁卫视": [
+    "https://www.yangshipin.cn/tv/home?pid=600002505",
+    "https://www.xuexi.cn/xxqg.html?id=196d1fb7186845c8ab06945beb60f428"
+  ],
+  "重庆卫视": [
+    "https://www.yangshipin.cn/tv/home?pid=600002531"
+  ],
+  "陕西卫视": [
+    "http://www.sxtvs.com/sxtvs_sxws/index.html",
+    "https://www.yangshipin.cn/tv/home?pid=600190400"
+  ],
+  "青海卫视": [
+    "http://www.qhbtv.com/new_index/live/folder2646/",
+    "https://www.yangshipin.cn/tv/home?pid=600190406"
+  ],
+  "黑龙江卫视": [
+    "https://www.dbw.cn/zhibodan/zhibo_dan/hljws/",
+    "https://www.yangshipin.cn/tv/home?pid=600002498"
+  ]
+}

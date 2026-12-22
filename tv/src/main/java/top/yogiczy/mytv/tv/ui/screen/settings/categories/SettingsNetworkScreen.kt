@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -27,13 +26,11 @@ import androidx.tv.material3.Text
 import com.mytvnode.node.NodeConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import top.yogiczy.mytv.core.data.utils.Constants
-import top.yogiczy.mytv.core.util.utils.humanizeMs
 import top.yogiczy.mytv.core.data.network.AppProxy
 import top.yogiczy.mytv.tv.ui.material.Snackbar
-
 import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsCategoryScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsListItem
+import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsSectionHeader
 import top.yogiczy.mytv.tv.ui.utils.Configs
 import top.yogiczy.mytv.tv.ui.theme.MyTvTheme
 import top.yogiczy.mytv.tv.utlis.HttpServer
@@ -50,6 +47,8 @@ fun SettingsNetworkScreen(
         header = { Text("设置 / 网络") },
         onBackPressed = onBackPressed,
     ) { firstItemFocusRequester ->
+        item { SettingsSectionHeader("全局代理") }
+
         item {
             var globalProxy by remember { mutableStateOf(Configs.globalProxyUrl) }
             var globalRules by remember { mutableStateOf(Configs.globalProxyRules) }
@@ -92,7 +91,7 @@ fun SettingsNetworkScreen(
                     modifier = Modifier.focusRequester(firstItemFocusRequester),
                     headlineContent = "全局代理服务器",
                     supportingContent = globalProxy.ifBlank {
-                        "未设置 · 支持 http:// 和 socks5://，只影响 App 出站请求"
+                        "未设置 · 支持 http:// 和 socks5://，只影响 App 出站请求；HTTPS 走同一代理"
                     },
                     trailingContent = "修改",
                     onSelect = {
@@ -111,13 +110,10 @@ fun SettingsNetworkScreen(
                         editingRules = true
                     },
                 )
-                SettingsListItem(
-                    headlineContent = "HTTPS 加密请求",
-                    supportingContent = "走同一个代理；socks5 建议使用 socks5h 让域名也走代理",
-                    trailingContent = if (globalProxy.isBlank()) "直连" else "已启用",
-                )
             }
         }
+
+        item { SettingsSectionHeader("聚合服务") }
 
         item {
             var proxy by remember { mutableStateOf("") }
@@ -129,11 +125,11 @@ fun SettingsNetworkScreen(
             }
 
             SettingsListItem(
-                modifier = Modifier.focusRequester(firstItemFocusRequester),
-                headlineContent = "出站代理（聚合服务）",
+                headlineContent = "聚合服务设置",
                 supportingContent = buildString {
+                    append("出站代理：")
                     append(if (proxy.isBlank()) "未设置" else proxy)
-                    append("　只影响内嵌聚合服务抓源，不改电视系统网络")
+                    append("；流类型规则也在同一页。只影响内嵌聚合服务抓源，不改电视系统网络")
                     append(
                         if (nodeUrl.isBlank()) "　先打开一次「数据推送」页再进这里"
                         else "　用手机打开进阶设置修改"
@@ -156,24 +152,6 @@ fun SettingsNetworkScreen(
                     }.isSuccess
                     if (!opened) Snackbar.show("这台设备没有浏览器，请在手机/电脑输入：$nodeUrl")
                 },
-            )
-        }
-
-        item {
-            SettingsListItem(
-                headlineContent = "HTTP请求重试次数",
-                supportingContent = "影响直播源、节目单数据获取；固定值，避免调得过密被源站限流",
-                trailingContent = Constants.NETWORK_RETRY_COUNT.toString(),
-                locK = true,
-            )
-        }
-
-        item {
-            SettingsListItem(
-                headlineContent = "HTTP请求重试间隔时间",
-                supportingContent = "影响直播源、节目单数据获取；固定值",
-                trailingContent = Constants.NETWORK_RETRY_INTERVAL.humanizeMs(),
-                locK = true,
             )
         }
     }
@@ -259,8 +237,3 @@ private fun SettingsNetworkScreenPreview() {
         SettingsNetworkScreen()
     }
 }
-
-
-
-
-

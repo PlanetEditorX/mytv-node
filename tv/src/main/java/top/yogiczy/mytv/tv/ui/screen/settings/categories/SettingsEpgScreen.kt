@@ -10,6 +10,7 @@ import top.yogiczy.mytv.tv.ai.EpgHealth
 import top.yogiczy.mytv.tv.ui.screen.settings.SettingsViewModel
 import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsCategoryScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsListItem
+import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsSectionHeader
 import top.yogiczy.mytv.tv.ui.screen.settings.settingsVM
 import top.yogiczy.mytv.tv.ui.theme.MyTvTheme
 
@@ -26,6 +27,8 @@ fun SettingsEpgScreen(
         header = { Text("设置 / 节目单") },
         onBackPressed = onBackPressed,
     ) { firstItemFocusRequester ->
+        item { SettingsSectionHeader("源") }
+
         item {
             SettingsListItem(
                 modifier = Modifier.focusRequester(firstItemFocusRequester),
@@ -57,6 +60,8 @@ fun SettingsEpgScreen(
                 link = true,
             )
         }
+
+        item { SettingsSectionHeader("刷新与时间") }
 
         item {
             val epgRefreshTimeThreshold = settingsViewModel.epgRefreshTimeThreshold

@@ -24,7 +24,7 @@ fun SettingsLogScreen(
 
     SettingsCategoryScreen(
         modifier = modifier,
-        header = { Text("设置 / 日志") },
+        header = { Text("设置 / 调试与日志 / 运行日志") },
         onBackPressed = onBackPressed,
     ) { firstItemFocusRequester ->
         itemsIndexed(historyItemList.reversed()) { index, log ->

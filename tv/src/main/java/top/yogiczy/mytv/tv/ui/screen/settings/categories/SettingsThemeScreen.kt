@@ -69,7 +69,7 @@ fun SettingsThemeScreen(
 
     AppScreen(
         modifier = modifier.padding(top = 10.dp),
-        header = { Text("设置 / 主题") },
+        header = { Text("设置 / 界面 / 主题") },
         headerExtra = {
             AppScaffoldHeaderBtn(
                 title = "恢复默认",

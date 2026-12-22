@@ -3,22 +3,16 @@ package top.yogiczy.mytv.tv.ui.screen.settings.categories
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.tv.material3.Switch
 import androidx.tv.material3.Text
 import kotlinx.coroutines.launch
-import com.mytvnode.node.NodeConfig
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import top.yogiczy.mytv.core.data.repositories.epg.EpgRepository
 import top.yogiczy.mytv.core.data.repositories.iptv.IptvRepository
 import top.yogiczy.mytv.core.data.utils.Globals
@@ -26,12 +20,11 @@ import top.yogiczy.mytv.core.data.utils.SP
 import top.yogiczy.mytv.core.util.utils.FsUtil
 import top.yogiczy.mytv.core.util.utils.humanizeBytes
 import top.yogiczy.mytv.tv.ui.material.Snackbar
-import top.yogiczy.mytv.tv.ui.screen.settings.SettingsViewModel
 import top.yogiczy.mytv.tv.ui.screen.Screens
-import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.MediaStreamRules
-import top.yogiczy.mytv.tv.utlis.HttpServer
+import top.yogiczy.mytv.tv.ui.screen.settings.SettingsViewModel
 import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsCategoryScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsListItem
+import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsSectionHeader
 import top.yogiczy.mytv.tv.ui.screen.settings.settingsVM
 import top.yogiczy.mytv.tv.ui.theme.MyTvTheme
 
@@ -43,6 +36,7 @@ fun SettingsAppScreen(
     toNodeServiceScreen: () -> Unit = {},
     toAiBridgeScreen: () -> Unit = {},
     toRemotePushScreen: () -> Unit = {},
+    toPermissionsScreen: () -> Unit = {},
     toSubscriptionCompatScreen: () -> Unit = {},
     toBootLaunchDelayScreen: () -> Unit = {},
     onBackPressed: () -> Unit = {},
@@ -54,6 +48,8 @@ fun SettingsAppScreen(
         header = { Text("设置 / 应用") },
         onBackPressed = onBackPressed,
     ) { firstItemFocusRequester ->
+        item { SettingsSectionHeader("启动") }
+
         item {
             SettingsListItem(
                 modifier = Modifier.focusRequester(firstItemFocusRequester),
@@ -98,6 +94,8 @@ fun SettingsAppScreen(
             )
         }
 
+        item { SettingsSectionHeader("服务与工具") }
+
         item {
             SettingsListItem(
                 headlineContent = "聚合服务状态",
@@ -110,7 +108,7 @@ fun SettingsAppScreen(
         item {
             SettingsListItem(
                 headlineContent = "AI Bridge",
-                supportingContent = "令牌、鉴权开关与 /v1 接口地址，可导出诊断包",
+                supportingContent = "内嵌 HTTP 服务的地址、令牌与鉴权开关，可导出诊断包",
                 onSelect = toAiBridgeScreen,
                 link = true,
             )
@@ -135,6 +133,8 @@ fun SettingsAppScreen(
             )
         }
 
+        item { SettingsSectionHeader("存储、权限与重置") }
+
         item {
             var totalSize by remember { mutableLongStateOf(0L) }
             LaunchedEffect(Unit) {
@@ -142,7 +142,8 @@ fun SettingsAppScreen(
             }
 
             SettingsListItem(
-                headlineContent = "清除缓存",
+                headlineContent = "清除直播源与节目单缓存",
+                supportingContent = "只清直播源/节目单缓存；点播缓存和网页缓存分别在「点播源」「网页源播放」里清",
                 trailingContent = "约 ${totalSize.humanizeBytes()}",
                 onSelect = {
                     settingsViewModel.iptvChannelLinePlayableHostList = emptySet()
@@ -159,60 +160,10 @@ fun SettingsAppScreen(
         }
 
         item {
-            val required = settingsViewModel.httpTokenRequired
-
             SettingsListItem(
-                headlineContent = "管理页需要密钥",
-                supportingContent = if (required) {
-                    "默认开启：地址要带 ?t=令牌。调试嫌麻烦可关掉，同网段直接打开"
-                } else {
-                    "已关闭：同网段任何人可直接打开管理页、调用接口（仅调试）"
-                },
-                trailingContent = { Switch(required, null) },
-                onSelect = {
-                    settingsViewModel.httpTokenRequired = !required
-                    Snackbar.show(if (required) "已关闭密钥校验" else "已恢复密钥校验")
-                },
-            )
-        }
-
-        item {
-            val context = LocalContext.current
-            var proxy by remember { mutableStateOf("") }
-            var ruleCount by remember { mutableIntStateOf(0) }
-            var nodeUrl by remember { mutableStateOf("") }
-
-            LaunchedEffect(Unit) {
-                nodeUrl = runCatching { HttpServer.pageUrl("/node") }.getOrDefault("")
-                proxy = withContext(Dispatchers.IO) { NodeConfig.readProxy(context) }
-                ruleCount = MediaStreamRules.validRuleCount(settingsViewModel.mediaStreamRules)
-            }
-
-            SettingsListItem(
-                headlineContent = "进阶设置（代理 / 流类型规则）",
-                supportingContent = buildString {
-                    append(if (proxy.isBlank()) "代理未设置" else "代理：$proxy")
-                    append("　规则：${if (ruleCount > 0) "${ruleCount}条" else "无"}")
-                    append(
-                        if (nodeUrl.isBlank()) "　用手机或电脑打开前先启动设置服务"
-                        else "　用手机或电脑打开 ${nodeUrl.trimEnd('/')}（地址已含访问令牌）"
-                    )
-                },
-                onSelect = {
-                    if (nodeUrl.isBlank()) {
-                        Snackbar.show("设置服务未启动，先打开一次「数据推送」页")
-                        return@SettingsListItem
-                    }
-                    val opened = runCatching {
-                        context.startActivity(
-                            android.content.Intent(
-                                android.content.Intent.ACTION_VIEW,
-                                android.net.Uri.parse(nodeUrl)
-                            ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                        )
-                    }.isSuccess
-                    if (!opened) Snackbar.show("这台设备没有浏览器，请在手机/电脑输入：$nodeUrl")
-                },
+                headlineContent = "应用权限",
+                supportingContent = "应用内安装其他应用、读取外部存储",
+                onSelect = toPermissionsScreen,
                 link = true,
             )
         }

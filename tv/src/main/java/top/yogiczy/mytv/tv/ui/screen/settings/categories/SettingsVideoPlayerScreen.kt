@@ -15,6 +15,7 @@ import top.yogiczy.mytv.core.util.utils.humanizeMs
 import top.yogiczy.mytv.tv.ui.screen.settings.SettingsViewModel
 import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsCategoryScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsListItem
+import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsSectionHeader
 import top.yogiczy.mytv.tv.ui.screen.settings.settingsVM
 import top.yogiczy.mytv.tv.ui.theme.MyTvTheme
 import top.yogiczy.mytv.tv.ui.utils.X5CoreManager
@@ -40,6 +41,8 @@ fun SettingsVideoPlayerScreen(
         header = { Text("设置 / 播放器") },
         onBackPressed = onBackPressed,
     ) { firstItemFocusRequester ->
+        item { SettingsSectionHeader("画面与声音") }
+
         item {
             SettingsListItem(
                 modifier = Modifier.focusRequester(firstItemFocusRequester),
@@ -61,29 +64,10 @@ fun SettingsVideoPlayerScreen(
 
         item {
             SettingsListItem(
-                headlineContent = "换台时显示频道信息",
-                supportingContent = "首帧出来前用频道信息卡遮住上一个台的残影",
-                trailingContent = {
-                    Switch(settingsViewModel.videoPlayerBlackScreenOnSwitch, null)
-                },
-                onSelect = {
-                    settingsViewModel.videoPlayerBlackScreenOnSwitch =
-                        !settingsViewModel.videoPlayerBlackScreenOnSwitch
-                },
-            )
-        }
-
-        item {
-            SettingsListItem(
-                headlineContent = "后台线路优选",
-                supportingContent = "播放稳定后后台测速；遇到更清晰且稳定的线路自动切换，卡住自动回退",
-                trailingContent = {
-                    Switch(settingsViewModel.iptvLineAutoQuality, null)
-                },
-                onSelect = {
-                    settingsViewModel.iptvLineAutoQuality =
-                        !settingsViewModel.iptvLineAutoQuality
-                },
+                headlineContent = "全局显示模式",
+                trailingContent = settingsViewModel.videoPlayerDisplayMode.label,
+                onSelect = toVideoPlayerDisplayModeScreen,
+                link = true,
             )
         }
 
@@ -140,25 +124,33 @@ fun SettingsVideoPlayerScreen(
             )
         }
 
+        item { SettingsSectionHeader("换台与线路") }
+
         item {
             SettingsListItem(
-                headlineContent = "自动跳过片头片尾",
-                supportingContent = "在播放页「设置 → 片头片尾」标记后生效，按剧集保存、换源不丢",
+                headlineContent = "换台时显示频道信息",
+                supportingContent = "首帧出来前用频道信息卡遮住上一个台的残影",
                 trailingContent = {
-                    Switch(settingsViewModel.vodAutoSkipMarkers, null)
+                    Switch(settingsViewModel.videoPlayerBlackScreenOnSwitch, null)
                 },
                 onSelect = {
-                    settingsViewModel.vodAutoSkipMarkers = !settingsViewModel.vodAutoSkipMarkers
+                    settingsViewModel.videoPlayerBlackScreenOnSwitch =
+                        !settingsViewModel.videoPlayerBlackScreenOnSwitch
                 },
             )
         }
 
         item {
             SettingsListItem(
-                headlineContent = "全局显示模式",
-                trailingContent = settingsViewModel.videoPlayerDisplayMode.label,
-                onSelect = toVideoPlayerDisplayModeScreen,
-                link = true,
+                headlineContent = "后台线路优选",
+                supportingContent = "播放稳定后后台测速；遇到更清晰且稳定的线路自动切换，卡住自动回退",
+                trailingContent = {
+                    Switch(settingsViewModel.iptvLineAutoQuality, null)
+                },
+                onSelect = {
+                    settingsViewModel.iptvLineAutoQuality =
+                        !settingsViewModel.iptvLineAutoQuality
+                },
             )
         }
 
@@ -183,6 +175,68 @@ fun SettingsVideoPlayerScreen(
                 link = true,
             )
         }
+
+        item {
+            val enable = settingsViewModel.iptvChannelNoSelectEnable
+
+            SettingsListItem(
+                headlineContent = "数字选台",
+                supportingContent = "通过数字键选择频道",
+                trailingContent = {
+                    Switch(enable, null)
+                },
+                onSelect = {
+                    settingsViewModel.iptvChannelNoSelectEnable = !enable
+                },
+            )
+        }
+
+        item {
+            val flip = settingsViewModel.iptvChannelChangeFlip
+
+            SettingsListItem(
+                headlineContent = "换台反转",
+                supportingContent = if (flip) "方向键上：下一个频道；方向键下：上一个频道"
+                else "方向键上：上一个频道；方向键下：下一个频道",
+                trailingContent = {
+                    Switch(flip, null)
+                },
+                onSelect = {
+                    settingsViewModel.iptvChannelChangeFlip = !flip
+                },
+            )
+        }
+
+        item {
+            val loop = settingsViewModel.iptvChannelChangeListLoop
+
+            SettingsListItem(
+                headlineContent = "换台列表首尾循环",
+                trailingContent = {
+                    Switch(loop, null)
+                },
+                onSelect = {
+                    settingsViewModel.iptvChannelChangeListLoop = !loop
+                },
+            )
+        }
+
+        item { SettingsSectionHeader("点播") }
+
+        item {
+            SettingsListItem(
+                headlineContent = "自动跳过片头片尾",
+                supportingContent = "在播放页「设置 → 片头片尾」标记后生效，按剧集保存、换源不丢",
+                trailingContent = {
+                    Switch(settingsViewModel.vodAutoSkipMarkers, null)
+                },
+                onSelect = {
+                    settingsViewModel.vodAutoSkipMarkers = !settingsViewModel.vodAutoSkipMarkers
+                },
+            )
+        }
+
+        item { SettingsSectionHeader("网页源") }
 
         item {
             SettingsListItem(
