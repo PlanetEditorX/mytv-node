@@ -46,6 +46,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import top.yogiczy.mytv.core.data.entities.channel.Channel
 import top.yogiczy.mytv.mobile.data.MobileChannels
+import top.yogiczy.mytv.mobile.data.MobileEpg
 import top.yogiczy.mytv.mobile.data.MobileConfigs
 import kotlinx.coroutines.launch
 
@@ -78,6 +79,7 @@ fun ChannelsScreen(
             MobileChannels.load(force = true)
             tries += 1
         }
+        MobileEpg.load()
         // 列表刷新会重排焦点，收尾再收一次键盘
         focusManager.clearFocus()
         keyboard?.hide()
@@ -251,6 +253,21 @@ private fun ChannelRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            MobileEpg.nowAndNext(channel)?.let { (now, next) ->
+                val text = listOf(
+                    now.takeIf { it.isNotBlank() }?.let { "正在播出：$it" }.orEmpty(),
+                    next.takeIf { it.isNotBlank() }?.let { "下一档：$it" }.orEmpty(),
+                ).filter { it.isNotBlank() }.joinToString(" · ")
+                if (text.isNotBlank()) {
+                    Text(
+                        text = text,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
         }
         IconButton(
             onClick = {

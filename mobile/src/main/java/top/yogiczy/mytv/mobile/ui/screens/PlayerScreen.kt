@@ -32,6 +32,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -50,6 +51,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
 import top.yogiczy.mytv.core.data.entities.channel.Channel
 import top.yogiczy.mytv.mobile.data.MobileChannels
+import top.yogiczy.mytv.mobile.data.MobileEpg
 import top.yogiczy.mytv.mobile.data.MobileConfigs
 import top.yogiczy.mytv.mobile.data.PlayRequest
 
@@ -90,6 +92,13 @@ fun PlayerScreen(onBack: () -> Unit) {
     var status by remember { mutableStateOf("准备中…") }
     var showLines by remember { mutableStateOf(false) }
 
+    // 离线重试：前 3 次快速轮询线路，仍失败就黑屏等 10 分钟再试
+    var failStreak by remember { mutableIntStateOf(0) }
+    var offline by remember { mutableStateOf(false) }
+    var retryAt by remember { mutableLongStateOf(0L) }
+    var reloadTick by remember { mutableIntStateOf(0) }
+    var countdownSec by remember { mutableLongStateOf(0L) }
+
     val exoPlayer = remember {
         ExoPlayer.Builder(context).build().apply {
             playWhenReady = true
@@ -107,13 +116,25 @@ fun PlayerScreen(onBack: () -> Unit) {
                     Player.STATE_ENDED -> "播放结束"
                     else -> "准备中…"
                 }
+                if (playbackState == Player.STATE_READY) {
+                    // 起播成功：清零重试计数并退出离线态
+                    failStreak = 0
+                    offline = false
+                    retryAt = 0L
+                }
             }
 
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                 status = "播放失败：${error.errorCodeName}"
-                // 失败自动试下一条线路
-                if (lineIdx + 1 < channel.lineList.size) {
-                    lineIdx += 1
+                failStreak += 1
+                if (failStreak <= 3 && channel.lineList.size > 1) {
+                    // 前 3 次：轮询下一条线路
+                    lineIdx = (lineIdx + 1) % channel.lineList.size
+                } else {
+                    // 3 次仍失败：停播黑屏，10 分钟后再试一轮
+                    offline = true
+                    retryAt = System.currentTimeMillis() + 10 * 60 * 1000L
+                    exoPlayer.stop()
                 }
             }
         }
@@ -124,7 +145,7 @@ fun PlayerScreen(onBack: () -> Unit) {
         }
     }
 
-    LaunchedEffect(channel, lineIdx) {
+    LaunchedEffect(channel, lineIdx, reloadTick) {
         val line = channel.lineList.getOrNull(lineIdx) ?: return@LaunchedEffect
         MobileConfigs.lastChannelKey = MobileChannels.channelKey(channel)
         MobileConfigs.lastLineIdx = lineIdx
@@ -150,7 +171,50 @@ fun PlayerScreen(onBack: () -> Unit) {
         exoPlayer.playWhenReady = true
     }
 
+    // 离线态：每秒刷新倒计时，到点重新走一轮 3 次快速重试
+    LaunchedEffect(offline, retryAt) {
+        if (!offline) {
+            countdownSec = 0L
+            return@LaunchedEffect
+        }
+        while (offline) {
+            val left = retryAt - System.currentTimeMillis()
+            countdownSec = (left / 1000).coerceAtLeast(0)
+            if (left <= 0L) {
+                offline = false
+                failStreak = 0
+                reloadTick += 1
+                break
+            }
+            kotlinx.coroutines.delay(500L)
+        }
+    }
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+        if (offline) {
+            Column(
+                modifier = Modifier.fillMaxSize().background(Color.Black),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    channel.name,
+                    color = Color.White,
+                    style = MaterialTheme.typography.titleLarge,
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    "网络异常，已停止重试",
+                    color = Color.White.copy(alpha = 0.75f),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Text(
+                    "将在 ${countdownSec / 60}:${(countdownSec % 60).toString().padStart(2, '0')} 后自动重试",
+                    color = Color(0xFFFFB300),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+        }
+
         AndroidView(
             factory = { ctx ->
                 PlayerView(ctx).apply {
@@ -186,6 +250,14 @@ fun PlayerScreen(onBack: () -> Unit) {
                     color = Color.White.copy(alpha = 0.75f),
                     style = MaterialTheme.typography.labelSmall,
                 )
+                MobileEpg.nowAndNext(channel)?.first?.takeIf { it.isNotBlank() }?.let { now ->
+                    Text(
+                        "正在播出：$now",
+                        color = Color.White.copy(alpha = 0.6f),
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1,
+                    )
+                }
             }
             IconButton(
                 onClick = {
