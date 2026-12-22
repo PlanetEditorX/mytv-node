@@ -34,6 +34,13 @@ object VodSession {
     @Volatile
     var startPositionMs: Long = 0L
 
+    /** 从历史进入时记录的片源，用于在其就绪后自动定位 */
+    @Volatile
+    var historySourceName: String = ""
+
+    @Volatile
+    var historySiteName: String = ""
+
     fun clear() {
         item = null
         detail = null

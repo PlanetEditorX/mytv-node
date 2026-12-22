@@ -15,6 +15,7 @@ import top.yogiczy.mytv.core.data.utils.SP
 @Serializable
 data class MobileVodHistory(
     val key: String = "",
+    val id: String = "",
     val title: String = "",
     val type: String = "TV",
     val poster: String = "",

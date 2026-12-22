@@ -49,6 +49,7 @@ private val VOD_TYPES = listOf("电视剧" to VodType.TV, "电影" to VodType.MO
 fun VodScreen(
     onOpenItem: (VodItem, VodType) -> Unit,
     onOpenSearch: () -> Unit = {},
+    onOpenHistory: () -> Unit = {},
 ) {
     var typeIndex by remember { mutableIntStateOf(0) }
     var items by remember { mutableStateOf<List<VodItem>>(emptyList()) }
@@ -85,6 +86,7 @@ fun VodScreen(
             }
             Spacer(Modifier.weight(1f))
             TextButton(onClick = onOpenSearch) { Text("搜索") }
+            TextButton(onClick = onOpenHistory) { Text("历史") }
         }
 
         when {

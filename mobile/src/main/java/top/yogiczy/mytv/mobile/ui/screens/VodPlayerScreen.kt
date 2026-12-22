@@ -270,6 +270,7 @@ private fun saveMobileHistory(
     MobileVodHistoryStore.record(
         MobileVodHistory(
             key = "${type.name}:${item.id}",
+            id = item.id,
             title = item.title,
             type = type.name,
             poster = item.poster,

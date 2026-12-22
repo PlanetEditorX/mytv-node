@@ -18,6 +18,7 @@ enum class Screens(
     Settings(isTabItem = true, tabIcon = Icons.Default.Settings, label = "设置"),
     VodDetail,
     VodSearch,
+    VodHistory,
     VodPlayer,
     Player,
 

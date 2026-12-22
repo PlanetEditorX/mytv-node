@@ -33,6 +33,7 @@ import top.yogiczy.mytv.mobile.ui.screens.PlayerScreen
 import top.yogiczy.mytv.mobile.ui.screens.Screens
 import top.yogiczy.mytv.mobile.ui.screens.SettingsScreen
 import top.yogiczy.mytv.mobile.ui.screens.VodDetailScreen
+import top.yogiczy.mytv.mobile.ui.screens.VodHistoryScreen
 import top.yogiczy.mytv.mobile.ui.screens.VodPlayerScreen
 import top.yogiczy.mytv.mobile.ui.screens.VodScreen
 import top.yogiczy.mytv.mobile.ui.screens.VodSearchScreen
@@ -123,9 +124,40 @@ class MainActivity : ComponentActivity() {
                                     VodSession.typeKey = type.name
                                     VodSession.detail = null
                                     VodSession.results = emptyList()
+                                    VodSession.startPositionMs = 0L
+                                    VodSession.historySourceName = ""
+                                    VodSession.historySiteName = ""
                                     navController.navigate(Screens.VodDetail())
                                 },
                                 onOpenSearch = { navController.navigate(Screens.VodSearch()) },
+                                onOpenHistory = { navController.navigate(Screens.VodHistory()) },
+                            )
+                        }
+
+                        composable(Screens.VodHistory()) {
+                            VodHistoryScreen(
+                                onOpen = { entry ->
+                                    VodSession.item = top.yogiczy.mytv.core.data.entities.vod.VodItem(
+                                        id = entry.id,
+                                        title = entry.title,
+                                        poster = entry.poster,
+                                        type = runCatching {
+                                            top.yogiczy.mytv.core.data.entities.vod.VodType.valueOf(entry.type)
+                                        }.getOrDefault(top.yogiczy.mytv.core.data.entities.vod.VodType.TV),
+                                    )
+                                    VodSession.typeKey = entry.type
+                                    VodSession.detail = null
+                                    VodSession.results = emptyList()
+                                    VodSession.startPositionMs = 0L
+                                    VodSession.historySourceName = ""
+                                    VodSession.historySiteName = ""
+                                    VodSession.startPositionMs = entry.positionMs
+                                    VodSession.episodeIndex = entry.episodeIndex
+                                    VodSession.historySourceName = entry.sourceName
+                                    VodSession.historySiteName = entry.siteName
+                                    navController.navigate(Screens.VodDetail())
+                                },
+                                onBack = { navController.popBackStack() },
                             )
                         }
 
@@ -136,6 +168,9 @@ class MainActivity : ComponentActivity() {
                                     VodSession.typeKey = type.name
                                     VodSession.detail = null
                                     VodSession.results = emptyList()
+                                    VodSession.startPositionMs = 0L
+                                    VodSession.historySourceName = ""
+                                    VodSession.historySiteName = ""
                                     navController.navigate(Screens.VodDetail())
                                 },
                                 onBack = { navController.popBackStack() },

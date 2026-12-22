@@ -64,6 +64,7 @@ fun VodDetailScreen(
 
     var detail by remember { mutableStateOf(VodCatalog.peekDetail(item?.id.orEmpty(), type)) }
     var results by remember { mutableStateOf<List<VodPlayResult>>(emptyList()) }
+    var autoResumed by remember(item?.id) { mutableStateOf(false) }
     var hint by remember { mutableStateOf("准备中…") }
     var error by remember { mutableStateOf<String?>(null) }
     var carton by remember { mutableIntStateOf(0) }
@@ -115,6 +116,20 @@ fun VodDetailScreen(
             results = VodSourceMemory.sort(item.title, type, ready)
             hint = "已就绪 ${results.size} 源"
         }
+    }
+
+    // 从历史进来：片源就绪后自动定位到上次的源/集并起播
+    LaunchedEffect(results, item?.id) {
+        if (autoResumed) return@LaunchedEffect
+        if (VodSession.startPositionMs <= 0L || results.isEmpty()) return@LaunchedEffect
+        autoResumed = true
+        val idx = results.indexOfFirst {
+            it.sourceName == VodSession.historySourceName && it.siteName == VodSession.historySiteName
+        }.coerceAtLeast(0)
+        VodSession.results = results
+        VodSession.sourceIndex = idx
+        VodSession.lineIndex = 0
+        onPlay()
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
