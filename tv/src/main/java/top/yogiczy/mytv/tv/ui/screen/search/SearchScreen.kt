@@ -49,6 +49,7 @@ import com.github.promeg.pinyinhelper.Pinyin
 import top.yogiczy.mytv.core.data.entities.vod.VodItem
 import top.yogiczy.mytv.core.data.entities.vod.VodType
 import top.yogiczy.mytv.core.data.repositories.vod.VodCatalog
+import top.yogiczy.mytv.core.data.utils.SearchRelevance
 import top.yogiczy.mytv.tv.ui.material.CircularProgressIndicator
 import top.yogiczy.mytv.tv.ui.utils.handleKeyEvents
 import kotlinx.coroutines.delay

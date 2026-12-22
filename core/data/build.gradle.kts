@@ -51,6 +51,7 @@ dependencies {
     implementation("org.conscrypt:conscrypt-android:2.7.0")
     implementation(libs.kotlinx.serialization)
     implementation(libs.rhino)
+    implementation(libs.tinypinyin)
 
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)

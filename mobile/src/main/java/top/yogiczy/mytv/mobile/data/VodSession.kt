@@ -30,6 +30,10 @@ object VodSession {
     @Volatile
     var episodeIndex: Int = 0
 
+    /** 续播起点（毫秒），0 表示从头播 */
+    @Volatile
+    var startPositionMs: Long = 0L
+
     fun clear() {
         item = null
         detail = null
@@ -37,5 +41,6 @@ object VodSession {
         sourceIndex = 0
         lineIndex = 0
         episodeIndex = 0
+        startPositionMs = 0L
     }
 }

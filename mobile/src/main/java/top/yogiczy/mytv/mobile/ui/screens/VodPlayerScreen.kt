@@ -37,6 +37,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import kotlinx.coroutines.delay
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -47,6 +48,8 @@ import androidx.media3.ui.PlayerView
 import top.yogiczy.mytv.core.data.entities.vod.VodPlayResult
 import top.yogiczy.mytv.core.data.repositories.vod.VodSourceMemory
 import top.yogiczy.mytv.core.data.entities.vod.VodType
+import top.yogiczy.mytv.mobile.data.MobileVodHistory
+import top.yogiczy.mytv.mobile.data.MobileVodHistoryStore
 import top.yogiczy.mytv.mobile.data.VodSession
 
 private data class PlayCandidate(
@@ -140,6 +143,17 @@ fun VodPlayerScreen(onBack: () -> Unit) {
         exoPlayer.addListener(listener)
         onDispose {
             exoPlayer.removeListener(listener)
+            runCatching {
+                if (exoPlayer.currentPosition > 5_000L) {
+                    saveMobileHistory(
+                        item,
+                        type,
+                        candidates[index],
+                        exoPlayer.currentPosition,
+                        exoPlayer.duration.coerceAtLeast(0L),
+                    )
+                }
+            }
             exoPlayer.release()
         }
     }
@@ -158,7 +172,26 @@ fun VodPlayerScreen(onBack: () -> Unit) {
         exoPlayer.setMediaSource(mediaSource)
         exoPlayer.prepare()
         exoPlayer.playWhenReady = true
+        // 续播：起播后跳到上次位置（0 表示从头）
+        if (VodSession.startPositionMs > 0L) {
+            exoPlayer.seekTo(VodSession.startPositionMs)
+        }
     }
+
+    // 每 5 秒落一次进度，退出页面时再落一次，供「继续观看」使用
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(5_000L)
+            if (exoPlayer.currentPosition > 5_000L) {
+                saveMobileHistory(
+                    item, type, candidates[index],
+                    exoPlayer.currentPosition,
+                    exoPlayer.duration.coerceAtLeast(0L),
+                )
+            }
+        }
+    }
+
 
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
         AndroidView(
@@ -223,4 +256,30 @@ private fun Context.findActivity(): Activity? {
         ctx = ctx.baseContext
     }
     return null
+}
+
+private fun saveMobileHistory(
+    item: top.yogiczy.mytv.core.data.entities.vod.VodItem?,
+    type: VodType,
+    candidate: PlayCandidate,
+    positionMs: Long,
+    durationMs: Long,
+) {
+    item ?: return
+    val episodeIdx = VodSession.episodeIndex
+    MobileVodHistoryStore.record(
+        MobileVodHistory(
+            key = "${type.name}:${item.id}",
+            title = item.title,
+            type = type.name,
+            poster = item.poster,
+            sourceName = candidate.result.sourceName,
+            siteName = candidate.result.siteName,
+            lineIndex = candidate.lineIndex,
+            episodeIndex = episodeIdx,
+            episodeName = candidate.episodeName,
+            positionMs = positionMs,
+            durationMs = durationMs,
+        ),
+    )
 }

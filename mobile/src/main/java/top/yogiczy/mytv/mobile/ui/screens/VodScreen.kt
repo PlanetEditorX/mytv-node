@@ -46,7 +46,10 @@ private val VOD_TYPES = listOf("电视剧" to VodType.TV, "电影" to VodType.MO
 
 /** 影视页：三档目录 + 海报网格；首帧吃缓存快照，后台静默刷新。 */
 @Composable
-fun VodScreen(onOpenItem: (VodItem, VodType) -> Unit) {
+fun VodScreen(
+    onOpenItem: (VodItem, VodType) -> Unit,
+    onOpenSearch: () -> Unit = {},
+) {
     var typeIndex by remember { mutableIntStateOf(0) }
     var items by remember { mutableStateOf<List<VodItem>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
@@ -80,6 +83,8 @@ fun VodScreen(onOpenItem: (VodItem, VodType) -> Unit) {
                     label = { Text(pair.first) },
                 )
             }
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = onOpenSearch) { Text("搜索") }
         }
 
         when {

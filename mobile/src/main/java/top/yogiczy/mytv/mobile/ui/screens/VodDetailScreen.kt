@@ -50,6 +50,7 @@ import top.yogiczy.mytv.core.data.entities.vod.VodType
 import top.yogiczy.mytv.core.data.repositories.vod.VodCatalog
 import top.yogiczy.mytv.core.data.repositories.vod.VodPlaybackResolver
 import top.yogiczy.mytv.core.data.repositories.vod.VodSourceMemory
+import top.yogiczy.mytv.mobile.data.MobileVodHistoryStore
 import top.yogiczy.mytv.mobile.data.VodSession
 
 /** 影视详情：缓存优先渲染，片源流式探测（任一源出集数就先显示）。 */
@@ -180,6 +181,25 @@ fun VodDetailScreen(
                 )
             }
 
+            // 有续播记录：直达上次那一集与进度
+            val history = remember(item.id) { MobileVodHistoryStore.find(type, item.id) }
+            if (history != null && history.episodeIndex >= 0 && results.isNotEmpty()) {
+                val label = history.episodeName.ifBlank { "第${history.episodeIndex + 1}集" }
+                Button(onClick = {
+                    val idx = results.indexOfFirst {
+                        it.sourceName == history.sourceName && it.siteName == history.siteName
+                    }.coerceAtLeast(0)
+                    VodSession.results = results
+                    VodSession.sourceIndex = idx
+                    VodSession.lineIndex = history.lineIndex
+                    VodSession.episodeIndex = history.episodeIndex
+                    VodSession.startPositionMs = history.positionMs
+                    onPlay()
+                }) {
+                    Text("继续观看 · $label · ${formatPosition(history.positionMs)}")
+                }
+            }
+
             if (error != null && results.isEmpty()) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(error!!, color = MaterialTheme.colorScheme.error)
@@ -232,6 +252,7 @@ fun VodDetailScreen(
                                     VodSession.sourceIndex = sourceIndex
                                     VodSession.lineIndex = 0
                                     VodSession.episodeIndex = index
+                                    VodSession.startPositionMs = 0L
                                     onPlay()
                                 }
                                 .padding(vertical = 10.dp),
@@ -242,4 +263,13 @@ fun VodDetailScreen(
             Spacer(Modifier.height(20.dp))
         }
     }
+}
+
+private fun formatPosition(ms: Long): String {
+    val totalSec = (ms / 1000).coerceAtLeast(0)
+    val h = totalSec / 3600
+    val m = totalSec % 3600 / 60
+    val s = totalSec % 60
+    return if (h > 0) String.format("%d:%02d:%02d", h, m, s)
+    else String.format("%d:%02d", m, s)
 }

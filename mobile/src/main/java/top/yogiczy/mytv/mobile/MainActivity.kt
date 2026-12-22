@@ -35,6 +35,7 @@ import top.yogiczy.mytv.mobile.ui.screens.SettingsScreen
 import top.yogiczy.mytv.mobile.ui.screens.VodDetailScreen
 import top.yogiczy.mytv.mobile.ui.screens.VodPlayerScreen
 import top.yogiczy.mytv.mobile.ui.screens.VodScreen
+import top.yogiczy.mytv.mobile.ui.screens.VodSearchScreen
 import top.yogiczy.mytv.mobile.data.VodSession
 import top.yogiczy.mytv.mobile.ui.theme.MyTVTheme
 
@@ -124,6 +125,20 @@ class MainActivity : ComponentActivity() {
                                     VodSession.results = emptyList()
                                     navController.navigate(Screens.VodDetail())
                                 },
+                                onOpenSearch = { navController.navigate(Screens.VodSearch()) },
+                            )
+                        }
+
+                        composable(Screens.VodSearch()) {
+                            VodSearchScreen(
+                                onOpenItem = { item, type ->
+                                    VodSession.item = item
+                                    VodSession.typeKey = type.name
+                                    VodSession.detail = null
+                                    VodSession.results = emptyList()
+                                    navController.navigate(Screens.VodDetail())
+                                },
+                                onBack = { navController.popBackStack() },
                             )
                         }
 

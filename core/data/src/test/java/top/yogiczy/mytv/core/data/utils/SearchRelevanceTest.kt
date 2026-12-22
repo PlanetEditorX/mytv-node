@@ -1,4 +1,4 @@
-package top.yogiczy.mytv.tv.ui.screen.search
+package top.yogiczy.mytv.core.data.utils
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue

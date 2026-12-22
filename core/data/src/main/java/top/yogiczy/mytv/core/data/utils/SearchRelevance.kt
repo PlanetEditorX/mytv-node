@@ -1,16 +1,14 @@
-package top.yogiczy.mytv.tv.ui.screen.search
+package top.yogiczy.mytv.core.data.utils
 
 import com.github.promeg.pinyinhelper.Pinyin
 import top.yogiczy.mytv.core.data.entities.vod.VodItem
 
 /**
- * 搜索结果的本地相关性打分（不依赖 Compose，方便单测）。
- *
- * 只做展示层排序/过滤，不改变 [top.yogiczy.mytv.core.data.repositories.vod.VodCatalog.search] 的返回契约：
- * - 有 3 条以上匹配：只展示匹配项（按相关度排序）
- * - 有 1~2 条匹配：匹配项置顶，其余保留
- * - 一条都不匹配：保留原列表，由 UI 标注「相关推荐」
- */
+ * 鎼滅储缁撴灉鐨勬湰鍦扮浉鍏虫€ф墦鍒嗭紙涓嶄緷璧?Compose锛屾柟渚垮崟娴嬶級銆? *
+ * 鍙仛灞曠ず灞傛帓搴?杩囨护锛屼笉鏀瑰彉 [top.yogiczy.mytv.core.data.repositories.vod.VodCatalog.search] 鐨勮繑鍥炲绾︼細
+ * - 鏈?3 鏉′互涓婂尮閰嶏細鍙睍绀哄尮閰嶉」锛堟寜鐩稿叧搴︽帓搴忥級
+ * - 鏈?1~2 鏉″尮閰嶏細鍖归厤椤圭疆椤讹紝鍏朵綑淇濈暀
+ * - 涓€鏉￠兘涓嶅尮閰嶏細淇濈暀鍘熷垪琛紝鐢?UI 鏍囨敞銆岀浉鍏虫帹鑽愩€? */
 object SearchRelevance {
     const val UNMATCHED = Int.MAX_VALUE
 
@@ -38,7 +36,7 @@ object SearchRelevance {
         return Result(visible, matched, matched == 0)
     }
 
-    /** 0 完全一致 / 1 前缀 / 2 包含 / 3 拼音 / UNMATCHED 不相关 */
+    /** 0 瀹屽叏涓€鑷?/ 1 鍓嶇紑 / 2 鍖呭惈 / 3 鎷奸煶 / UNMATCHED 涓嶇浉鍏?*/
     fun score(rawTitle: String, normalizedQuery: String): Int {
         val title = normalize(rawTitle)
         return when {
@@ -64,8 +62,7 @@ object SearchRelevance {
 
     fun matchesPinyin(rawTitle: String, normalizedQuery: String): Boolean {
         if (normalizedQuery.length < 2) return false
-        // 中文关键词已由「标题包含」判定覆盖，这里只处理拼音 / 首字母输入
-        if (normalizedQuery.any { it.code in 0x4E00..0x9FFF }) return false
+        // 涓枃鍏抽敭璇嶅凡鐢便€屾爣棰樺寘鍚€嶅垽瀹氳鐩栵紝杩欓噷鍙鐞嗘嫾闊?/ 棣栧瓧姣嶈緭鍏?        if (normalizedQuery.any { it.code in 0x4E00..0x9FFF }) return false
 
         val full = StringBuilder(rawTitle.length * 2)
         val initials = StringBuilder(rawTitle.length)
@@ -90,3 +87,4 @@ object SearchRelevance {
             initials.contains(normalizedQuery)
     }
 }
+
