@@ -53,7 +53,7 @@ class MainActivity : ComponentActivity() {
             val navItems = Screens.entries.filter { it.isTabItem }
             val navBackStackEntry by navController.currentBackStackEntryAsState()
             val currentRoute = navBackStackEntry?.destination?.route
-            val showBars = currentRoute != Screens.Player()
+            val showBars = currentRoute != Screens.Player() && currentRoute != Screens.VodPlayer()
 
             MyTVTheme {
                 Scaffold(
