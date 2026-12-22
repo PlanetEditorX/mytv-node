@@ -22,6 +22,8 @@ third_party/*.zip
 # 产物
 *.apk
 *.aab
+# 例外：发布包内置的 X5 网页内核（构建时拷进 assets，必须入库，否则新设备网页源不可用）
+!third_party/x5core/*.apk
 
 # OS
 .DS_Store
