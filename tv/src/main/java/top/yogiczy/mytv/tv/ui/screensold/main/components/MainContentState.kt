@@ -38,6 +38,7 @@ import top.yogiczy.mytv.tv.ui.material.Snackbar
 import top.yogiczy.mytv.tv.ui.material.SnackbarType
 import top.yogiczy.mytv.tv.ui.screen.settings.SettingsViewModel
 import top.yogiczy.mytv.tv.ui.screen.settings.settingsVM
+import top.yogiczy.mytv.tv.ui.screensold.channelline.ChannelLineSorter
 import top.yogiczy.mytv.tv.ui.screensold.channelline.LineQualityCache
 import top.yogiczy.mytv.tv.ui.screensold.channelline.LineQualityProbe
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.VideoPlayerState
@@ -441,13 +442,12 @@ class MainContentState(
             else -> listOf(0)
         }
 
-        // 已知清晰度时按 1080 > 720 > 480 优先，同档看延迟；没有探测数据则保持原顺序。
-        val idx = candidates.minWithOrNull(
-            compareByDescending<Int> { LineQualityCache.effectiveTier(lineList[it]) }
-                .thenBy { line ->
-                    LineQualityCache.latencyOf(lineList[line].url)
-                        .let { if (it < 0) Long.MAX_VALUE else it }
-                }
+        // 按「线路排序策略」挑默认线路：画质优先（默认）= 清晰度优先、同档低延迟在前，
+        // 网页线路折算成「最高清晰度 + 起播偏慢」；延迟优先 = 纯按延迟，网页线路最后。
+        val idx = ChannelLineSorter.bestIndex(
+            lines = lineList.toList(),
+            candidates = candidates,
+            policy = Configs.lineSortPolicy,
         ) ?: 0
 
         return max(0, min(idx, lineList.size - 1))
@@ -744,8 +744,16 @@ class MainContentState(
         val now = System.currentTimeMillis()
         if (now - lastAutoQualitySwitchAt < 60_000L) return
 
-        val best = LineQualityCache.bestCandidate(channel.lineList, currentLine.url, currentTier)
-            ?: return
+        val policy = Configs.lineSortPolicy
+        val best = if (policy == Configs.LineSortPolicy.LATENCY) {
+            LineQualityCache.fastestCandidate(
+                lines = channel.lineList.toList(),
+                currentUrl = currentLine.url,
+                currentLatencyMs = LineQualityCache.latencyOf(currentLine.url),
+            )
+        } else {
+            LineQualityCache.bestCandidate(channel.lineList, currentLine.url, currentTier)
+        } ?: return
         val bestIdx = channel.lineList.indexOfFirst { it.url == best.url }
         if (bestIdx < 0 || bestIdx == currentIdx) return
 

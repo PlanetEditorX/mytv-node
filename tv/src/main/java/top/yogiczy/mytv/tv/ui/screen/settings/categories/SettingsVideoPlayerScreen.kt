@@ -18,6 +18,7 @@ import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsListItem
 import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsSectionHeader
 import top.yogiczy.mytv.tv.ui.screen.settings.settingsVM
 import top.yogiczy.mytv.tv.ui.theme.MyTvTheme
+import top.yogiczy.mytv.tv.ui.utils.Configs
 import top.yogiczy.mytv.tv.ui.utils.X5CoreManager
 
 @Composable
@@ -150,6 +151,26 @@ fun SettingsVideoPlayerScreen(
                 onSelect = {
                     settingsViewModel.iptvLineAutoQuality =
                         !settingsViewModel.iptvLineAutoQuality
+                },
+            )
+        }
+
+        item {
+            val policy = settingsViewModel.lineSortPolicy
+            SettingsListItem(
+                headlineContent = "线路排序策略",
+                supportingContent = when (policy) {
+                    Configs.LineSortPolicy.QUALITY ->
+                        "画质优先：清晰度高在前，同清晰度低延迟在前；网页线路排在最高清晰度低延迟之后"
+                    Configs.LineSortPolicy.LATENCY ->
+                        "延迟优先：不看画质，按延迟从低到高；网页线路没有可测延迟，排在最后"
+                },
+                trailingContent = policy.label,
+                onSelect = {
+                    settingsViewModel.lineSortPolicy = when (policy) {
+                        Configs.LineSortPolicy.QUALITY -> Configs.LineSortPolicy.LATENCY
+                        Configs.LineSortPolicy.LATENCY -> Configs.LineSortPolicy.QUALITY
+                    }
                 },
             )
         }

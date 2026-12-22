@@ -322,6 +322,15 @@ class SettingsViewModel : ViewModel() {
             afterSetWhenCloudSyncAutoPull()
         }
 
+    private var _lineSortPolicy by mutableStateOf(Configs.LineSortPolicy.QUALITY)
+    var lineSortPolicy: Configs.LineSortPolicy
+        get() = _lineSortPolicy
+        set(value) {
+            _lineSortPolicy = value
+            Configs.lineSortPolicy = value
+            afterSetWhenCloudSyncAutoPull()
+        }
+
     private var _iptvChannelNoSelectEnable by mutableStateOf(false)
     var iptvChannelNoSelectEnable: Boolean
         get() = _iptvChannelNoSelectEnable
@@ -1039,6 +1048,7 @@ class SettingsViewModel : ViewModel() {
         _iptvChannelLinePlayableUrlList = Configs.iptvChannelLinePlayableUrlList
         _iptvChannelChangeFlip = Configs.iptvChannelChangeFlip
         _iptvLineAutoQuality = Configs.iptvLineAutoQuality
+        _lineSortPolicy = Configs.lineSortPolicy
         _iptvChannelNoSelectEnable = Configs.iptvChannelNoSelectEnable
         _iptvChannelChangeListLoop = Configs.iptvChannelChangeListLoop
         _epgEnable = Configs.epgEnable

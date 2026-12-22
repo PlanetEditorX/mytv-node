@@ -153,6 +153,36 @@ object LineQualityCache {
             .firstOrNull()
     }
 
+    /**
+     * 「延迟优先」模式的换线候选：不看清晰度，只挑稳定且明显更快的那条。
+     *
+     * 明显更快 = 有实测延迟，且比当前低 30% 以上（或当前没有数据）。
+     * 返回 null 表示没有值得切换的线路。
+     */
+    fun fastestCandidate(
+        lines: List<ChannelLine>,
+        currentUrl: String,
+        currentLatencyMs: Long,
+    ): ChannelLine? {
+        val best = lines
+            .asSequence()
+            .filter { it.url != currentUrl }
+            .filterNot { it.url.startsWith("webview://") }
+            .filterNot { isCooling(it.url) }
+            .mapNotNull { line ->
+                val entry = get(line.url) ?: return@mapNotNull null
+                if (!entry.ok || entry.stableCount < STABLE_REQUIRED) return@mapNotNull null
+                if (entry.latencyMs <= 0) return@mapNotNull null
+                entry.latencyMs to line
+            }
+            .minByOrNull { it.first }
+            ?: return null
+
+        val (bestLatency, bestLine) = best
+        val threshold = if (currentLatencyMs > 0) currentLatencyMs * 7 / 10 else Long.MAX_VALUE
+        return if (bestLatency < threshold) bestLine else null
+    }
+
     /** 线路浮层用：返回可展示的质量描述，没有探测过就返回 null */
     fun labelOf(line: ChannelLine): String? {
         val entry = get(line.url) ?: return null

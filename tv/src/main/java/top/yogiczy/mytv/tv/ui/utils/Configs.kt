@@ -166,6 +166,9 @@ object Configs {
         /** 后台线路优选：播放稳定后探测其它线路，更清晰且稳定才自动切换 */
         IPTV_LINE_AUTO_QUALITY,
 
+        /** 线路排序策略（画质优先 / 延迟优先） */
+        LINE_SORT_POLICY,
+
         /** 直播源优先级（名称从高到低） */
         IPTV_SOURCE_PRIORITY,
 
@@ -805,6 +808,29 @@ object Configs {
     var iptvLineAutoQuality: Boolean
         get() = SP.getBoolean(KEY.IPTV_LINE_AUTO_QUALITY.name, true)
         set(value) = SP.putBoolean(KEY.IPTV_LINE_AUTO_QUALITY.name, value)
+
+    /**
+     * 线路排序策略（默认画质优先）。
+     *
+     * - [LineSortPolicy.QUALITY]：清晰度从高到低，同清晰度低延迟在前；
+     *   网页线路按「最高清晰度 + 起播偏慢」处理，排在最高清晰度的低延迟线路之后。
+     * - [LineSortPolicy.LATENCY]：不看清晰度，按延迟从低到高；网页线路没有可测延迟，排最后。
+     */
+    var lineSortPolicy: LineSortPolicy
+        get() = LineSortPolicy.fromValue(
+            SP.getInt(KEY.LINE_SORT_POLICY.name, LineSortPolicy.QUALITY.value)
+        )
+        set(value) = SP.putInt(KEY.LINE_SORT_POLICY.name, value.value)
+
+    enum class LineSortPolicy(val value: Int, val label: String) {
+        QUALITY(0, "画质优先"),
+        LATENCY(1, "延迟优先");
+
+        companion object {
+            fun fromValue(value: Int): LineSortPolicy =
+                entries.firstOrNull { it.value == value } ?: QUALITY
+        }
+    }
 
     /**
      * 直播源优先级：名称从高到低。聚合合并后同名频道的线路先按它排。
@@ -1790,6 +1816,7 @@ object Configs {
             iptvChannelLinePlayableUrlList = iptvChannelLinePlayableUrlList,
             iptvChannelChangeFlip = iptvChannelChangeFlip,
             iptvLineAutoQuality = iptvLineAutoQuality,
+            lineSortPolicy = lineSortPolicy.value,
             iptvChannelNoSelectEnable = iptvChannelNoSelectEnable,
             iptvChannelChangeListLoop = iptvChannelChangeListLoop,
             subscriptionCompatMode = subscriptionCompatMode,
@@ -1892,6 +1919,7 @@ object Configs {
         configs.iptvChannelLinePlayableUrlList?.let { iptvChannelLinePlayableUrlList = it }
         configs.iptvChannelChangeFlip?.let { iptvChannelChangeFlip = it }
         configs.iptvLineAutoQuality?.let { iptvLineAutoQuality = it }
+        configs.lineSortPolicy?.let { lineSortPolicy = LineSortPolicy.fromValue(it) }
         configs.iptvChannelNoSelectEnable?.let { iptvChannelNoSelectEnable = it }
         configs.iptvChannelChangeListLoop?.let { iptvChannelChangeListLoop = it }
         configs.subscriptionCompatMode?.let { subscriptionCompatMode = it }
@@ -1995,6 +2023,7 @@ object Configs {
         val iptvChannelLinePlayableUrlList: Set<String>? = null,
         val iptvChannelChangeFlip: Boolean? = null,
         val iptvLineAutoQuality: Boolean? = null,
+        val lineSortPolicy: Int? = null,
         val iptvChannelNoSelectEnable: Boolean? = null,
         val iptvChannelChangeListLoop: Boolean? = null,
         val subscriptionCompatMode: SubscriptionCompatMode? = null,

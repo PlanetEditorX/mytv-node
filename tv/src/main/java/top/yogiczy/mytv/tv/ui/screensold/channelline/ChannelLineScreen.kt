@@ -27,6 +27,7 @@ import top.yogiczy.mytv.tv.ui.screensold.channelline.components.ChannelLineItemL
 import top.yogiczy.mytv.tv.ui.screensold.components.rememberScreenAutoCloseState
 import top.yogiczy.mytv.tv.ui.theme.MyTvTheme
 import top.yogiczy.mytv.tv.ui.tooling.PreviewWithLayoutGrids
+import top.yogiczy.mytv.tv.ui.utils.Configs
 import top.yogiczy.mytv.tv.ui.utils.backHandler
 
 @Composable
@@ -86,11 +87,9 @@ fun ChannelLineScreen(
                             lines.forEachIndexed { index, line ->
                                 LineQualityCache.record(line, qualities[index])
                             }
-                            val ordered = qualities
-                                .sortedWith(
-                                    compareByDescending<LineQuality> { it.height }
-                                        .thenBy { if (it.latencyMs < 0) Long.MAX_VALUE else it.latencyMs }
-                                )
+                            // 排序口径与默认选线一致：画质优先（同档低延迟在前、网页居中下位）
+                            // 或延迟优先（纯延迟，网页最后），见 ChannelLineSorter。
+                            val ordered = ChannelLineSorter.sort(lines, Configs.lineSortPolicy)
                                 .map { it.url }
                             applyOrder(lines, ordered)
                             isSorting = false

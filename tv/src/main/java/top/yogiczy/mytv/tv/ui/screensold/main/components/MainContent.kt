@@ -152,6 +152,7 @@ fun MainContent(
                             .put("next", recent?.next?.title.orEmpty()),
                     ).put("supervisor", LiveMetrics.snapshot())
                     .put("epgHealth", EpgHealth.json())
+                    .put("lineSortPolicy", top.yogiczy.mytv.tv.ui.utils.Configs.lineSortPolicy.name)
                     .put(
                         "x5",
                         JSONObject()
