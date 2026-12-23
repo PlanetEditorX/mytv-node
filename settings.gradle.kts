@@ -27,7 +27,8 @@ include(":core:data")
 include(":core:util")
 include(":core:designsystem")
 include(":tv")
-include(":mobile")
+// 手机版暂停：当前无需求，暂不参与构建/发布（代码保留）。需要时取消注释即可恢复。
+// include(":mobile")
 include(":ijkplayer-java")
 include(":allinone")
 
