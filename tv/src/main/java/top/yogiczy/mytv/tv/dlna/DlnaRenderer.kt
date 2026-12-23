@@ -41,7 +41,10 @@ object DlnaRenderer {
     private const val SINK_PROTOCOLS =
         "http-get:*:video/mp4:*,http-get:*:video/x-matroska:*,http-get:*:video/mp2t:*," +
             "http-get:*:application/vnd.apple.mpegurl:*,http-get:*:application/x-mpegurl:*," +
-            "http-get:*:application/vnd.ms-sstr+xml:*,http-get:*:audio/mpeg:*,http-get:*:audio/mp4:*"
+            "http-get:*:application/vnd.ms-sstr+xml:*,http-get:*:audio/mpeg:*,http-get:*:audio/mp4:*," +
+            // 部分手机端（如央视频/乐播）会先按 Sink 能力校验 URL，不认具体 MIME 时直接拒绝投屏；
+            // 通配兜底，实际解码能力由播放器决定。
+            "http-get:*:*:*,https-get:*:*:*"
 
     private val log = Logger.create("DlnaRenderer")
 
@@ -212,6 +215,10 @@ object DlnaRenderer {
         "GetTransportSettings" -> "<PlayMode>NORMAL</PlayMode>" +
             "<RecQualityMode>NOT_IMPLEMENTED</RecQualityMode>"
 
+        "GetDeviceCapabilities" -> "<PlayMedia>NETWORK</PlayMedia>" +
+            "<RecMedia>NOT_IMPLEMENTED</RecMedia>" +
+            "<RecQualityModes>NOT_IMPLEMENTED</RecQualityModes>"
+
         "GetCurrentTransportActions" -> "<Actions>Play,Pause,Stop,Seek</Actions>"
 
         "Next", "Previous", "SetPlayMode", "SetNextAVTransportURI" -> emptyResponse()
@@ -234,6 +241,10 @@ object DlnaRenderer {
             emptyResponse()
         }
 
+        "GetVolumeDB" -> "<CurrentVolume>0</CurrentVolume>"
+        "SetVolumeDB" -> emptyResponse()
+        "ListPresets" -> "<CurrentPresetNameList>FactoryDefaults</CurrentPresetNameList>"
+        "SelectPreset" -> emptyResponse()
         "GetVolumeDBRange" -> "<MinValue>-32768</MinValue><MaxValue>32767</MaxValue>"
         else -> null
     }
@@ -246,6 +257,10 @@ object DlnaRenderer {
             "<PeerConnectionID>-1</PeerConnectionID><Direction>Input</Direction>" +
             "<Status>OK</Status>"
 
+        "PrepareForConnection" -> "<ConnectionID>0</ConnectionID><AVTransportID>0</AVTransportID>" +
+            "<RcsID>0</RcsID>"
+
+        "ConnectionComplete" -> emptyResponse()
         else -> null
     }
 
@@ -272,22 +287,296 @@ object DlnaRenderer {
 
     private fun deviceDescription(): String =
         """<?xml version="1.0" encoding="utf-8"?>
-<root xmlns="urn:schemas-upnp-org:device-1-0"><specVersion><major>1</major><minor>0</minor></specVersion><device><deviceType>urn:schemas-upnp-org:device:MediaRenderer:1</deviceType><friendlyName>$friendlyName</friendlyName><manufacturer>MyTV</manufacturer><manufacturerURL>https://github.com/PlanetEditorX/mytv-node</manufacturerURL><modelDescription>MyTV DLNA MediaRenderer</modelDescription><modelName>MyTV Node</modelName><modelNumber>1.0</modelNumber><UDN>uuid:$deviceUuid</UDN><serviceList><service><serviceType>$SVC_AVT</serviceType><serviceId>urn:upnp-org:serviceId:AVTransport</serviceId><SCPDURL>/scpd/AVTransport.xml</SCPDURL><controlURL>/control/AVTransport</controlURL><eventSubURL>/event/AVTransport</eventSubURL></service><service><serviceType>$SVC_RCS</serviceType><serviceId>urn:upnp-org:serviceId:RenderingControl</serviceId><SCPDURL>/scpd/RenderingControl.xml</SCPDURL><controlURL>/control/RenderingControl</controlURL><eventSubURL>/event/RenderingControl</eventSubURL></service><service><serviceType>$SVC_CMS</serviceType><serviceId>urn:upnp-org:serviceId:ConnectionManager</serviceId><SCPDURL>/scpd/ConnectionManager.xml</SCPDURL><controlURL>/control/ConnectionManager</controlURL><eventSubURL>/event/ConnectionManager</eventSubURL></service></serviceList></device></root>"""
+<root xmlns="urn:schemas-upnp-org:device-1-0"><specVersion><major>1</major><minor>0</minor></specVersion><device><deviceType>urn:schemas-upnp-org:device:MediaRenderer:1</deviceType><friendlyName>$friendlyName</friendlyName><manufacturer>MyTV</manufacturer><manufacturerURL>https://github.com/PlanetEditorX/mytv-node</manufacturerURL><modelDescription>MyTV DLNA MediaRenderer</modelDescription><modelName>MyTV Node</modelName><modelNumber>1.0</modelNumber><dlna:X_DLNADOC xmlns:dlna="urn:schemas-dlna-org:device-1-0">DMR-1.50</dlna:X_DLNADOC><UDN>uuid:$deviceUuid</UDN><serviceList><service><serviceType>$SVC_AVT</serviceType><serviceId>urn:upnp-org:serviceId:AVTransport</serviceId><SCPDURL>/scpd/AVTransport.xml</SCPDURL><controlURL>/control/AVTransport</controlURL><eventSubURL>/event/AVTransport</eventSubURL></service><service><serviceType>$SVC_RCS</serviceType><serviceId>urn:upnp-org:serviceId:RenderingControl</serviceId><SCPDURL>/scpd/RenderingControl.xml</SCPDURL><controlURL>/control/RenderingControl</controlURL><eventSubURL>/event/RenderingControl</eventSubURL></service><service><serviceType>$SVC_CMS</serviceType><serviceId>urn:upnp-org:serviceId:ConnectionManager</serviceId><SCPDURL>/scpd/ConnectionManager.xml</SCPDURL><controlURL>/control/ConnectionManager</controlURL><eventSubURL>/event/ConnectionManager</eventSubURL></service></serviceList></device></root>"""
 
+    /**
+     * 完整 SCPD：Cling 系的手机端（央视频、乐播等）按 SCPD 声明构建/校验 SOAP 参数，
+     * 只给 <action><name> 不声明 argumentList 时，它们调用 SetAVTransportURI 会因
+     * 找不到 CurrentURI/InstanceID 参数而失败——表现为能发现设备但投屏不上来。
+     * 因此这里补齐 action 参数表与 serviceStateTable（含 relatedStateVariable 引用）。
+     */
     private fun scpd(file: String): String {
-        val actions = when {
-            file.startsWith("AVTransport") -> listOf(
-                "SetAVTransportURI", "Play", "Pause", "Stop", "Seek",
-                "GetTransportInfo", "GetPositionInfo", "GetMediaInfo",
-                "GetTransportSettings", "GetCurrentTransportActions",
-            )
-
-            file.startsWith("RenderingControl") -> listOf("GetVolume", "SetVolume", "GetMute", "SetMute")
-            else -> listOf("GetProtocolInfo", "GetCurrentConnectionIDs", "GetCurrentConnectionInfo")
+        val (actions, states) = when {
+            file.startsWith("AVTransport") -> avTransportScpd()
+            file.startsWith("RenderingControl") -> renderingControlScpd()
+            else -> connectionManagerScpd()
         }
-        val actionXml = actions.joinToString("") { "<action><name>$it</name></action>" }
         return """<?xml version="1.0" encoding="utf-8"?>
-<scpd xmlns="urn:schemas-upnp-org:service-1-0"><specVersion><major>1</major><minor>0</minor></specVersion><actionList>$actionXml</actionList><serviceStateTable></serviceStateTable></scpd>"""
+<scpd xmlns="urn:schemas-upnp-org:service-1-0"><specVersion><major>1</major><minor>0</minor></specVersion><actionList>$actions</actionList><serviceStateTable>$states</serviceStateTable></scpd>"""
+    }
+
+    private fun avTransportScpd(): Pair<String, String> {
+        val actions = listOf(
+            action(
+                "SetAVTransportURI",
+                arg("InstanceID", "in", "A_ARG_TYPE_InstanceID"),
+                arg("CurrentURI", "in", "AVTransportURI"),
+                arg("CurrentURIMetaData", "in", "AVTransportURIMetaData"),
+            ),
+            action(
+                "SetNextAVTransportURI",
+                arg("InstanceID", "in", "A_ARG_TYPE_InstanceID"),
+                arg("NextURI", "in", "NextAVTransportURI"),
+                arg("NextURIMetaData", "in", "NextAVTransportURIMetaData"),
+            ),
+            action(
+                "GetMediaInfo",
+                arg("InstanceID", "in", "A_ARG_TYPE_InstanceID"),
+                arg("NrTracks", "out", "NumberOfTracks"),
+                arg("MediaDuration", "out", "CurrentMediaDuration"),
+                arg("CurrentURI", "out", "AVTransportURI"),
+                arg("CurrentURIMetaData", "out", "AVTransportURIMetaData"),
+                arg("NextURI", "out", "NextAVTransportURI"),
+                arg("NextURIMetaData", "out", "NextAVTransportURIMetaData"),
+                arg("PlayMedium", "out", "PlaybackStorageMedium"),
+                arg("RecordMedium", "out", "RecordStorageMedium"),
+                arg("WriteStatus", "out", "RecordMediumWriteStatus"),
+            ),
+            action(
+                "GetTransportInfo",
+                arg("InstanceID", "in", "A_ARG_TYPE_InstanceID"),
+                arg("CurrentTransportState", "out", "TransportState"),
+                arg("CurrentTransportStatus", "out", "TransportStatus"),
+                arg("CurrentSpeed", "out", "TransportPlaySpeed"),
+            ),
+            action(
+                "GetPositionInfo",
+                arg("InstanceID", "in", "A_ARG_TYPE_InstanceID"),
+                arg("Track", "out", "CurrentTrack"),
+                arg("TrackDuration", "out", "CurrentTrackDuration"),
+                arg("TrackMetaData", "out", "CurrentTrackMetaData"),
+                arg("TrackURI", "out", "CurrentTrackURI"),
+                arg("RelTime", "out", "RelativeTimePosition"),
+                arg("AbsTime", "out", "AbsoluteTimePosition"),
+                arg("RelCount", "out", "RelativeCounterPosition"),
+                arg("AbsCount", "out", "AbsoluteCounterPosition"),
+            ),
+            action(
+                "GetDeviceCapabilities",
+                arg("InstanceID", "in", "A_ARG_TYPE_InstanceID"),
+                arg("PlayMedia", "out", "PossiblePlaybackStorageMedia"),
+                arg("RecMedia", "out", "PossibleRecordStorageMedia"),
+                arg("RecQualityModes", "out", "PossibleRecordQualityModes"),
+            ),
+            action(
+                "GetTransportSettings",
+                arg("InstanceID", "in", "A_ARG_TYPE_InstanceID"),
+                arg("PlayMode", "out", "CurrentPlayMode"),
+                arg("RecQualityMode", "out", "CurrentRecordQualityMode"),
+            ),
+            action("Stop", arg("InstanceID", "in", "A_ARG_TYPE_InstanceID")),
+            action(
+                "Play",
+                arg("InstanceID", "in", "A_ARG_TYPE_InstanceID"),
+                arg("Speed", "in", "TransportPlaySpeed"),
+            ),
+            action("Pause", arg("InstanceID", "in", "A_ARG_TYPE_InstanceID")),
+            action(
+                "Seek",
+                arg("InstanceID", "in", "A_ARG_TYPE_InstanceID"),
+                arg("Unit", "in", "A_ARG_TYPE_SeekMode"),
+                arg("Target", "in", "A_ARG_TYPE_SeekTarget"),
+            ),
+            action("Next", arg("InstanceID", "in", "A_ARG_TYPE_InstanceID")),
+            action("Previous", arg("InstanceID", "in", "A_ARG_TYPE_InstanceID")),
+            action(
+                "GetCurrentTransportActions",
+                arg("InstanceID", "in", "A_ARG_TYPE_InstanceID"),
+                arg("Actions", "out", "CurrentTransportActions"),
+            ),
+        ).joinToString("")
+
+        val states = listOf(
+            state(
+                "TransportState", "string",
+                allowed = listOf("STOPPED", "PLAYING", "PAUSED", "TRANSITIONING", "NO_MEDIA_PRESENT"),
+            ),
+            state("TransportStatus", "string", allowed = listOf("OK", "ERROR_OCCURRED")),
+            state("PlaybackStorageMedium", "string", allowed = listOf("NONE", "NETWORK")),
+            state("RecordStorageMedium", "string", allowed = listOf("NOT_IMPLEMENTED")),
+            state("PossiblePlaybackStorageMedia", "string"),
+            state("PossibleRecordStorageMedia", "string"),
+            state("CurrentPlayMode", "string", allowed = listOf("NORMAL")),
+            state("TransportPlaySpeed", "string", allowed = listOf("1")),
+            state("RecordMediumWriteStatus", "string", allowed = listOf("NOT_IMPLEMENTED")),
+            state("CurrentRecordQualityMode", "string", allowed = listOf("NOT_IMPLEMENTED")),
+            state("PossibleRecordQualityModes", "string"),
+            state("NumberOfTracks", "ui4"),
+            state("CurrentTrack", "ui4"),
+            state("CurrentTrackDuration", "string"),
+            state("CurrentMediaDuration", "string"),
+            state("CurrentTrackMetaData", "string"),
+            state("CurrentTrackURI", "string"),
+            state("AVTransportURI", "string"),
+            state("AVTransportURIMetaData", "string"),
+            state("NextAVTransportURI", "string"),
+            state("NextAVTransportURIMetaData", "string"),
+            state("RelativeTimePosition", "string"),
+            state("AbsoluteTimePosition", "string"),
+            state("RelativeCounterPosition", "i4"),
+            state("AbsoluteCounterPosition", "i4"),
+            state("CurrentTransportActions", "string"),
+            state("LastChange", "string", evented = true),
+            state(
+                "A_ARG_TYPE_SeekMode", "string",
+                allowed = listOf("TRACK_NR", "REL_TIME", "ABS_TIME"),
+            ),
+            state("A_ARG_TYPE_SeekTarget", "string"),
+            state("A_ARG_TYPE_InstanceID", "ui4"),
+        ).joinToString("")
+        return actions to states
+    }
+
+    private fun renderingControlScpd(): Pair<String, String> {
+        val actions = listOf(
+            action(
+                "ListPresets",
+                arg("InstanceID", "in", "A_ARG_TYPE_InstanceID"),
+                arg("CurrentPresetNameList", "out", "PresetNameList"),
+            ),
+            action(
+                "SelectPreset",
+                arg("InstanceID", "in", "A_ARG_TYPE_InstanceID"),
+                arg("PresetName", "in", "A_ARG_TYPE_PresetName"),
+            ),
+            action(
+                "GetMute",
+                arg("InstanceID", "in", "A_ARG_TYPE_InstanceID"),
+                arg("Channel", "in", "A_ARG_TYPE_Channel"),
+                arg("CurrentMute", "out", "Mute"),
+            ),
+            action(
+                "SetMute",
+                arg("InstanceID", "in", "A_ARG_TYPE_InstanceID"),
+                arg("Channel", "in", "A_ARG_TYPE_Channel"),
+                arg("DesiredMute", "in", "Mute"),
+            ),
+            action(
+                "GetVolume",
+                arg("InstanceID", "in", "A_ARG_TYPE_InstanceID"),
+                arg("Channel", "in", "A_ARG_TYPE_Channel"),
+                arg("CurrentVolume", "out", "Volume"),
+            ),
+            action(
+                "SetVolume",
+                arg("InstanceID", "in", "A_ARG_TYPE_InstanceID"),
+                arg("Channel", "in", "A_ARG_TYPE_Channel"),
+                arg("DesiredVolume", "in", "Volume"),
+            ),
+            action(
+                "GetVolumeDB",
+                arg("InstanceID", "in", "A_ARG_TYPE_InstanceID"),
+                arg("Channel", "in", "A_ARG_TYPE_Channel"),
+                arg("CurrentVolume", "out", "VolumeDB"),
+            ),
+            action(
+                "SetVolumeDB",
+                arg("InstanceID", "in", "A_ARG_TYPE_InstanceID"),
+                arg("Channel", "in", "A_ARG_TYPE_Channel"),
+                arg("DesiredVolume", "in", "VolumeDB"),
+            ),
+            action(
+                "GetVolumeDBRange",
+                arg("InstanceID", "in", "A_ARG_TYPE_InstanceID"),
+                arg("Channel", "in", "A_ARG_TYPE_Channel"),
+                arg("MinValue", "out", "VolumeDB"),
+                arg("MaxValue", "out", "VolumeDB"),
+            ),
+        ).joinToString("")
+
+        val states = listOf(
+            state("PresetNameList", "string"),
+            state("LastChange", "string", evented = true),
+            state("Mute", "boolean"),
+            state("Volume", "ui2"),
+            state("VolumeDB", "i2"),
+            state("A_ARG_TYPE_Channel", "string", allowed = listOf("Master")),
+            state("A_ARG_TYPE_InstanceID", "ui4"),
+            state("A_ARG_TYPE_PresetName", "string", allowed = listOf("FactoryDefaults")),
+        ).joinToString("")
+        return actions to states
+    }
+
+    private fun connectionManagerScpd(): Pair<String, String> {
+        val actions = listOf(
+            action(
+                "GetProtocolInfo",
+                arg("Source", "out", "SourceProtocolInfo"),
+                arg("Sink", "out", "SinkProtocolInfo"),
+            ),
+            action(
+                "GetCurrentConnectionIDs",
+                arg("ConnectionIDs", "out", "CurrentConnectionIDs"),
+            ),
+            action(
+                "GetCurrentConnectionInfo",
+                arg("ConnectionID", "in", "A_ARG_TYPE_ConnectionID"),
+                arg("RcsID", "out", "A_ARG_TYPE_RcsID"),
+                arg("AVTransportID", "out", "A_ARG_TYPE_AVTransportID"),
+                arg("ProtocolInfo", "out", "A_ARG_TYPE_ProtocolInfo"),
+                arg("PeerConnectionManager", "out", "A_ARG_TYPE_ConnectionManager"),
+                arg("PeerConnectionID", "out", "A_ARG_TYPE_ConnectionID"),
+                arg("Direction", "out", "A_ARG_TYPE_Direction"),
+                arg("Status", "out", "A_ARG_TYPE_ConnectionStatus"),
+            ),
+            action(
+                "PrepareForConnection",
+                arg("RemoteProtocolInfo", "in", "A_ARG_TYPE_ProtocolInfo"),
+                arg("PeerConnectionManager", "in", "A_ARG_TYPE_ConnectionManager"),
+                arg("PeerConnectionID", "in", "A_ARG_TYPE_ConnectionID"),
+                arg("Direction", "in", "A_ARG_TYPE_Direction"),
+                arg("ConnectionID", "out", "A_ARG_TYPE_ConnectionID"),
+                arg("AVTransportID", "out", "A_ARG_TYPE_AVTransportID"),
+                arg("RcsID", "out", "A_ARG_TYPE_RcsID"),
+            ),
+            action(
+                "ConnectionComplete",
+                arg("ConnectionID", "in", "A_ARG_TYPE_ConnectionID"),
+            ),
+        ).joinToString("")
+
+        val states = listOf(
+            state("SourceProtocolInfo", "string", evented = true),
+            state("SinkProtocolInfo", "string", evented = true),
+            state("CurrentConnectionIDs", "string", evented = true),
+            state(
+                "A_ARG_TYPE_ConnectionStatus", "string",
+                allowed = listOf(
+                    "OK", "ContentFormatMismatch", "InsufficientBandwidth",
+                    "UnreliableChannel", "Unknown",
+                ),
+            ),
+            state("A_ARG_TYPE_ConnectionManager", "string"),
+            state("A_ARG_TYPE_Direction", "string", allowed = listOf("Input", "Output")),
+            state("A_ARG_TYPE_ProtocolInfo", "string"),
+            state("A_ARG_TYPE_ConnectionID", "i4"),
+            state("A_ARG_TYPE_AVTransportID", "i4"),
+            state("A_ARG_TYPE_RcsID", "i4"),
+        ).joinToString("")
+        return actions to states
+    }
+
+    private fun arg(name: String, direction: String, related: String): String =
+        "<argument><name>$name</name><direction>$direction</direction>" +
+            "<relatedStateVariable>$related</relatedStateVariable></argument>"
+
+    private fun action(name: String, vararg args: String): String =
+        "<action><name>$name</name><argumentList>${args.joinToString("")}</argumentList></action>"
+
+    private fun state(
+        name: String,
+        dataType: String,
+        evented: Boolean = false,
+        allowed: List<String>? = null,
+    ): String {
+        val allowedXml = if (allowed.isNullOrEmpty()) {
+            ""
+        } else {
+            "<allowedValueList>${allowed.joinToString("") { "<allowedValue>$it</allowedValue>" }}</allowedValueList>"
+        }
+        val sendEvents = if (evented) "yes" else "no"
+        return "<stateVariable sendEvents=\"$sendEvents\"><name>$name</name>" +
+            "<dataType>$dataType</dataType>$allowedXml</stateVariable>"
     }
 
     // ------------------------------------------------------------------- SSDP
