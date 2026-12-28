@@ -15,26 +15,40 @@ val nodeRuntimeDir = rootProject.layout.projectDirectory.dir("third_party/nodejs
 val iptvProjectDir = rootProject.layout.projectDirectory.dir("third_party/iptv-project")
 val nodeAssetsDir = layout.buildDirectory.dir("generated/nodeAssets")
 
-/** 把聚合服务源码打包成 assets/nodejs-project.zip，首启时解包到 filesDir。 */
-val packNodeProject by tasks.registering(Zip::class) {
-    description = "打包 akiralereal/iptv 源码到 assets/nodejs-project.zip"
-    val src = iptvProjectDir.asFile
+/**
+ * APK 内依赖树对应的上游版本（third_party/UPSTREAM.json 的 version）。
+ *
+ * 导入引擎时界面上要显示「建议导入这个版本」，因为依赖是按它铺的；
+ * 用户导入更新的源码可能缺依赖，导入会被拒绝。
+ */
+val engineCompatVersion: String = runCatching {
+    val json = rootProject.file("third_party/UPSTREAM.json").readText()
+    Regex("\"version\"\\s*:\\s*\"([^\"]+)\"").find(json)?.groupValues?.get(1).orEmpty()
+}.getOrDefault("")
+
+/**
+ * 把聚合引擎的依赖树（node_modules）打成 assets/node-deps.zip。
+ *
+ * APK 只带依赖，不带任何服务端业务源码：源码由用户在「聚合服务状态」里导入
+ * （zip 或仓库地址）。这样包里没有内容源，也没有可执行的服务端代码。
+ */
+val packNodeDeps by tasks.registering(Zip::class) {
+    description = "打包 node_modules 依赖到 assets/node-deps.zip"
+    val src = iptvProjectDir.dir("node_modules").asFile
     onlyIf { src.isDirectory }
-    from(src) {
-        exclude(
-            "**/.git/**",
-            "**/node_modules/.cache/**",
-            "**/*.map",
-            "resources/**",
-            "Dockerfile",
-            "docker-compose.yml",
-            ".dockerignore",
-        )
+    from(iptvProjectDir.asFile) {
+        include("node_modules/**")
+        exclude("**/node_modules/.cache/**", "**/*.map")
     }
-    archiveFileName.set("nodejs-project.zip")
+    archiveFileName.set("node-deps.zip")
     destinationDirectory.set(nodeAssetsDir)
     isPreserveFileTimestamps = false
     isReproducibleFileOrder = true
+
+    // 清掉旧版打包留下的 nodejs-project.zip，避免升级后 APK 里还残留内置源码
+    doFirst {
+        nodeAssetsDir.get().asFile.listFiles()?.forEach { it.deleteRecursively() }
+    }
 }
 
 android {
@@ -44,6 +58,9 @@ android {
 
     defaultConfig {
         minSdk = 23
+
+        // 依赖树对应的上游版本，UI 用来提示「建议导入同版本源码」
+        buildConfigField("String", "ENGINE_COMPAT_VERSION", "\"$engineCompatVersion\"")
 
         externalNativeBuild {
             cmake {
@@ -92,7 +109,7 @@ android {
 }
 
 tasks.named("preBuild") {
-    dependsOn(packNodeProject)
+    dependsOn(packNodeDeps)
 }
 
 dependencies {

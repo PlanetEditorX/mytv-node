@@ -1,5 +1,6 @@
 package top.yogiczy.mytv.tv.ui.screensold.videoplayer.player
 
+import android.view.Surface
 import android.view.SurfaceView
 import android.view.TextureView
 import kotlinx.coroutines.CoroutineScope
@@ -17,6 +18,12 @@ abstract class VideoPlayer(
     private val coroutineScope: CoroutineScope,
 ) {
     protected var metadata = Metadata()
+
+    /**
+     * 后台探针模式：此时播放器是副实例、静音播放，不参与音量均衡等全局音频状态。
+     * 转正为前台播放器前必须置回 false。
+     */
+    var probeMode: Boolean = false
 
     open fun initialize() {
         clearAllListeners()
@@ -56,6 +63,9 @@ abstract class VideoPlayer(
     abstract fun setVideoSurfaceView(surfaceView: SurfaceView)
 
     abstract fun setVideoTextureView(textureView: TextureView)
+
+    /** 直接绑定一个输出 Surface（后台探针用离屏 SurfaceTexture，不经过可见 View） */
+    abstract fun setVideoSurface(surface: Surface?)
 
     private var loadTimeoutJob: Job? = null
     private var interruptJob: Job? = null

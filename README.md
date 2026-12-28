@@ -1,19 +1,20 @@
 # MyTV-IPTV
 
-**把直播源聚合服务塞进播放器里：一个 APK，不用 Docker、不用 NAS，装上就能搜源 + 播放。**
+**一个 APK 的电视直播播放器：不用 Docker、不用 NAS。**
+APK 自带 Node.js 运行时与依赖库，可导入第三方「直播源聚合引擎」，在盒子本机把用户自己的源聚合成订阅。
 
 前端是 [天光云影 / mytv-android](https://github.com/yaoxieyoulei/mytv-android)（Kotlin + Compose，MIT），
-后端是 [akiralereal/iptv](https://github.com/akiralereal/iptv)（Node.js，GPL-3.0），
 运行时用 [nodejs-mobile](https://github.com/nodejs-mobile/nodejs-mobile) 的预编译 `libnode.so`（Node 18.20.4，MIT）。
+**聚合引擎源码不由本项目分发**：由用户自行导入（本地 zip 或仓库地址），APK 内只带它需要的 npm 依赖树，不含可播放内容。
 
 ---
 
 ## 它解决什么问题
 
-原来想用 iptv 的聚合能力，你得先起 Docker：
+原来想用服务端聚合，你得先起 Docker：
 
 ```
-NAS/服务器  →  docker run akiralereal/iptv  →  :1905  →  电视上的播放器填 http://NAS:1905/interface.m3u
+NAS/服务器  →  docker run …  →  :1905  →  电视上的播放器填 http://NAS:1905/interface.m3u
 ```
 
 现在：
@@ -23,11 +24,12 @@ APK  ┌────────────────────────
      │  UI 层（Compose）  频道 / EPG / 播放器        │
      │        ↓ http://127.0.0.1:1905               │
      │  Node 常驻服务（独立进程 :node）              │
-     │     akiralereal/iptv → 抓源 / 聚合 / 出 M3U   │
+     │    libnode + npm 依赖     ← APK 自带          │
+     │    聚合引擎源码           ← 用户导入           │
      └─────────────────────────────────────────────┘
 ```
 
-开机自启服务 → 自动抓源 → 自动注入订阅 → 直接出频道列表。管理后台走 `http://<盒子IP>:1905/admin`，手机扫码就能改配置。
+导入引擎并添加自己的订阅源后：服务随开机自启 → 抓源 → 注入订阅 → 出频道列表。
 
 ## 架构
 
@@ -36,12 +38,13 @@ APK  ┌────────────────────────
 | `tv/`, `mobile/` | Compose UI、播放器（Media3 / IJK） | 继承自上游，未改动播放链路 |
 | `node-service/` | **本项目新增** | JNI 桥 + 服务 + 源码解包 + 就绪探测 |
 | `third_party/nodejs-mobile` | `libnode.so`（arm64-v8a / armeabi-v7a） | 构建前由脚本拉取，不进仓库 |
-| `third_party/iptv-project` | akiralereal/iptv 源码 + node_modules | 构建前由脚本拉取，打包进 `assets/nodejs-project.zip` |
+| `third_party/iptv-project` | node_modules 依赖树（源码仅用于生成依赖清单） | 构建前由脚本拉取，打包进 `assets/node-deps.zip`；**源码不进 APK** |
 
 ### node-service 做了什么
 
 - `NodeBridge` — JNI 加载 `libnode.so`，起 16MB 栈的 pthread 跑 `node::Start`，阻塞到退出
-- `NodeProjectInstaller` — 首启解包 `assets/nodejs-project.zip` → `filesDir/node-project`，版本变了自动重解；**数据目录独立**（`filesDir/iptv-data`），升级不丢配置
+- `NodeProjectInstaller` — 首启/升级只铺 `assets/node-deps.zip`（node_modules）；服务端源码由用户导入（zip 或仓库地址），拼在 `filesDir/node-project`；**数据目录独立**（`filesDir/iptv-data`），升级不丢配置
+- `NodeEngine` — 引擎导入门面：zip 解包、Android 兼容改写、依赖完整性校验、版本/来源记录；没有导入引擎时 `:node` 不启动
 - `NodeServerService` — 独立进程 `:node` 的前台服务，退出按 1/2/4/8…60s 指数退避重启，端口探测就绪后更新通知
 - `NodePort` — **端口仲裁**：1905 被占（例如同机还跑着 Docker 版 `akiralereal/iptv`）时自动让位到 1906/1907…
 - `NodeIntegration`（tv 侧）— 自动注入 `内置聚合源` 的 M3U 与 EPG，仅当用户从未配置过源时切换默认源；首次启动把节目单从外网默认源切到内置 `playback.xml`（一次性标记，之后不覆盖用户选择）

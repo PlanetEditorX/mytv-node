@@ -452,6 +452,7 @@ fun SettingsScreen(
                             settingsViewModel.iptvAggregateSourceNames = it
                             hasChanged = true
                         },
+                        onSourcePriorityChange = { hasChanged = true },
                         selectedChannelsProvider = { settingsViewModel.iptvAggregateChannels },
                         onSelectedChannelsChange = {
                             settingsViewModel.iptvAggregateChannels = it

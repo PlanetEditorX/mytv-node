@@ -236,6 +236,12 @@ class MainViewModel : ViewModel() {
     }
 
     private suspend fun refreshChannel() {
+        // 全新安装不再预置任何源：先明确告诉用户去加自己的订阅地址，别假装在抓源
+        if (!hasConfiguredSource()) {
+            _uiState.value = MainUiState.Error(NEED_SOURCE_TEXT, needSource = true)
+            return
+        }
+
         _uiState.value = MainUiState.Loading("加载直播源")
 
         flow {
@@ -286,6 +292,15 @@ class MainViewModel : ViewModel() {
             .map { refreshChannelFavoriteList(Configs.iptvSourceCurrent, it) }
             .collect()
     }
+
+    /** 可用的内容来源：用户自有源，或已导入的聚合引擎（引擎本身也是一种源） */
+    private fun hasConfiguredSource(): Boolean =
+        NodeIntegration.engineInstalled() ||
+            NodeIntegration.hasOwnSources() ||
+            isUserSource(Configs.iptvSourceCurrent.url)
+
+    private fun isUserSource(url: String): Boolean =
+        url.isNotBlank() && url != NodeStatus.M3U_URL && !url.contains("1.2.3.4")
 
     /**
      * 抓源完成时说明一句「频道为什么变少了」。
@@ -566,12 +581,20 @@ class MainViewModel : ViewModel() {
 
     companion object {
         var instance: MainViewModel? = null
+
+        /** 首次启动 / 清空所有源后的空态文案 */
+        const val NEED_SOURCE_TEXT =
+            "尚未添加直播源：长按 OK 或按菜单键进入设置。可添加自己的订阅地址，或在 应用 → 聚合服务状态 里导入聚合引擎"
     }
 }
 
 sealed interface MainUiState {
     data class Loading(val message: String? = null) : MainUiState
-    data class Error(val message: String? = null) : MainUiState
+
+    /**
+     * @param needSource true 表示根本还没配源（不是加载失败），设置页引导用
+     */
+    data class Error(val message: String? = null, val needSource: Boolean = false) : MainUiState
     data class Ready(
         val channelGroupList: ChannelGroupList = ChannelGroupList(),
 

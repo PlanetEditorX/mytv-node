@@ -166,6 +166,9 @@ object Configs {
         /** 后台线路优选：播放稳定后探测其它线路，更清晰且稳定才自动切换 */
         IPTV_LINE_AUTO_QUALITY,
 
+        /** 后台预播转正：静音副播放器真实播放高清线路，稳定后直接转正到前台 */
+        IPTV_LINE_PREVIEW_PROMOTE,
+
         /** 线路排序策略（画质优先 / 延迟优先） */
         LINE_SORT_POLICY,
 
@@ -808,6 +811,17 @@ object Configs {
     var iptvLineAutoQuality: Boolean
         get() = SP.getBoolean(KEY.IPTV_LINE_AUTO_QUALITY.name, true)
         set(value) = SP.putBoolean(KEY.IPTV_LINE_AUTO_QUALITY.name, value)
+
+    /**
+     * 后台预播转正（实验）。
+     *
+     * 默认关。开启后，前台稳定播放（如内置咪咕源）时，后台用静音副播放器
+     * 真实播放更高清（1080 档）的候选线路，连续稳定 30 秒后直接把副播放器
+     * 转正到前台（不重新起播）；失败自动回退并冷却候选。
+     */
+    var iptvLinePreviewPromote: Boolean
+        get() = SP.getBoolean(KEY.IPTV_LINE_PREVIEW_PROMOTE.name, false)
+        set(value) = SP.putBoolean(KEY.IPTV_LINE_PREVIEW_PROMOTE.name, value)
 
     /**
      * 线路排序策略（默认画质优先）。
@@ -1816,6 +1830,7 @@ object Configs {
             iptvChannelLinePlayableUrlList = iptvChannelLinePlayableUrlList,
             iptvChannelChangeFlip = iptvChannelChangeFlip,
             iptvLineAutoQuality = iptvLineAutoQuality,
+            iptvLinePreviewPromote = iptvLinePreviewPromote,
             lineSortPolicy = lineSortPolicy.value,
             iptvChannelNoSelectEnable = iptvChannelNoSelectEnable,
             iptvChannelChangeListLoop = iptvChannelChangeListLoop,
@@ -1919,6 +1934,7 @@ object Configs {
         configs.iptvChannelLinePlayableUrlList?.let { iptvChannelLinePlayableUrlList = it }
         configs.iptvChannelChangeFlip?.let { iptvChannelChangeFlip = it }
         configs.iptvLineAutoQuality?.let { iptvLineAutoQuality = it }
+        configs.iptvLinePreviewPromote?.let { iptvLinePreviewPromote = it }
         configs.lineSortPolicy?.let { lineSortPolicy = LineSortPolicy.fromValue(it) }
         configs.iptvChannelNoSelectEnable?.let { iptvChannelNoSelectEnable = it }
         configs.iptvChannelChangeListLoop?.let { iptvChannelChangeListLoop = it }
@@ -1932,6 +1948,11 @@ object Configs {
         configs.epgSourceList?.let { epgSourceList = it }
         configs.epgRefreshTimeThreshold?.let { epgRefreshTimeThreshold = it }
         configs.epgSourceFollowIptv?.let { epgSourceFollowIptv = it }
+
+        // 源列表可能来自云端恢复 / 手机管理台推送：重新对齐内置源并按需启停聚合服务
+        if (configs.iptvSourceList != null || configs.iptvSourceCurrent != null) {
+            runCatching { top.yogiczy.mytv.tv.NodeIntegration.onSourcesChanged() }
+        }
         configs.epgChannelReserveList?.let { epgChannelReserveList = it }
         configs.uiShowEpgProgrammeProgress?.let { uiShowEpgProgrammeProgress = it }
         configs.uiShowEpgProgrammePermanentProgress?.let {
@@ -2023,6 +2044,7 @@ object Configs {
         val iptvChannelLinePlayableUrlList: Set<String>? = null,
         val iptvChannelChangeFlip: Boolean? = null,
         val iptvLineAutoQuality: Boolean? = null,
+        val iptvLinePreviewPromote: Boolean? = null,
         val lineSortPolicy: Int? = null,
         val iptvChannelNoSelectEnable: Boolean? = null,
         val iptvChannelChangeListLoop: Boolean? = null,

@@ -3,6 +3,7 @@ package top.yogiczy.mytv.tv.ui.screensold.videoplayer.player
 import android.content.Context
 import android.net.Uri
 import android.util.Base64
+import android.view.Surface
 import android.view.SurfaceView
 import android.view.TextureView
 import androidx.annotation.OptIn
@@ -381,11 +382,14 @@ class Media3VideoPlayer(
 
                         triggerCurrentPosition(if (livePosition > 0) livePosition else videoPlayer.currentPosition)
                         checkStuck()
-                        // 音量均衡：开关一变或音频会话换了，这里顺手重建效果器
-                        AudioLoudnessEqualizer.sync(
-                            videoPlayer.audioSessionId,
-                            Configs.videoPlayerAudioLoudnessEqualization,
-                        )
+                        // 音量均衡：开关一变或音频会话换了，这里顺手重建效果器。
+                        // 后台探针是静音副实例，不能抢走前台播放器的均衡效果器。
+                        if (!probeMode) {
+                            AudioLoudnessEqualizer.sync(
+                                videoPlayer.audioSessionId,
+                                Configs.videoPlayerAudioLoudnessEqualization,
+                            )
+                        }
                         delay(500)
                     }
                 }
@@ -717,5 +721,9 @@ class Media3VideoPlayer(
     override fun setVideoTextureView(textureView: TextureView) {
         this.textureView = textureView
         videoPlayer.setVideoTextureView(textureView)
+    }
+
+    override fun setVideoSurface(surface: Surface?) {
+        videoPlayer.setVideoSurface(surface)
     }
 }

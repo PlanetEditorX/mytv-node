@@ -81,11 +81,26 @@ class NodeServerService : Service() {
             NodeRuntime.write(this, NodeStatus.State.STOPPED, NodeStatus.port, NodeStatus.restartCount, 0L)
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
+            // node 运行时阻塞在 nativeStart 里，stopSelf 只能阻止下一次重启，进程会继续监听端口。
+            // 真正「停服」必须结束 :node 进程（独立进程，不影响主界面）。
+            android.os.Process.killProcess(android.os.Process.myPid())
             return START_NOT_STICKY
         }
 
-        if (!NodeStatus.enabled(this)) {
+        // 只有用户在设置里显式关闭才拒绝：从未设置过时，起不起由主进程按「有没有自有源」决定
+        if (NodeStatus.explicitEnabled(this) == false) {
             NodeStatus.update(NodeStatus.State.STOPPED, "已关闭")
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
+        // 没有引擎源码就不起：APK 只带依赖，源码必须用户自己导入
+        if (!NodeProjectInstaller.isEngineInstalled(this)) {
+            val msg = "未安装聚合引擎：请在「设置 → 聚合服务状态」里导入源码包"
+            NodeStatus.update(NodeStatus.State.STOPPED, msg)
+            NodeRuntime.write(this, NodeStatus.State.STOPPED, NodeStatus.port, 0, 0L)
+            Log.i(TAG, msg)
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             return START_NOT_STICKY
@@ -115,9 +130,12 @@ class NodeServerService : Service() {
         }
 
         var attempt = 0
-        while (!stopping && NodeStatus.enabled(this)) {
+        while (!stopping && NodeStatus.explicitEnabled(this) != false) {
+            // 引擎源码被移除/替换时不要继续跑旧进程
+            if (!NodeProjectInstaller.isEngineInstalled(this)) break
             try {
-                val projectDir = NodeProjectInstaller.ensure(this)
+                val projectDir = NodeProjectInstaller.projectDir(this)
+                NodeProjectInstaller.ensureDeps(this)
                 val dataDir = NodeProjectInstaller.dataDir(this).apply { mkdirs() }
 
                 // 每次拉起前重新仲裁端口：上一轮如果是因为 EADDRINUSE 退出的，

@@ -19,6 +19,7 @@ import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSourceList
 import top.yogiczy.mytv.core.data.entities.vod.VodPlayHistoryList
 import top.yogiczy.mytv.core.data.entities.vod.VodSource
 import top.yogiczy.mytv.core.data.entities.vod.VodSourceList
+import top.yogiczy.mytv.tv.NodeIntegration
 import top.yogiczy.mytv.tv.sync.CloudSyncProvider
 import top.yogiczy.mytv.tv.ui.screen.Screens
 import top.yogiczy.mytv.tv.ui.screen.components.AppThemeDef
@@ -130,6 +131,7 @@ class SettingsViewModel : ViewModel() {
         set(value) {
             _iptvSourceCurrent = value
             Configs.iptvSourceCurrent = value
+            NodeIntegration.onSourcesChanged()
             afterSetWhenCloudSyncAutoPull()
         }
 
@@ -139,6 +141,7 @@ class SettingsViewModel : ViewModel() {
         set(value) {
             _iptvSourceList = value
             Configs.iptvSourceList = value
+            NodeIntegration.onSourcesChanged()
             afterSetWhenCloudSyncAutoPull()
         }
 
@@ -319,6 +322,15 @@ class SettingsViewModel : ViewModel() {
         set(value) {
             _iptvLineAutoQuality = value
             Configs.iptvLineAutoQuality = value
+            afterSetWhenCloudSyncAutoPull()
+        }
+
+    private var _iptvLinePreviewPromote by mutableStateOf(false)
+    var iptvLinePreviewPromote: Boolean
+        get() = _iptvLinePreviewPromote
+        set(value) {
+            _iptvLinePreviewPromote = value
+            Configs.iptvLinePreviewPromote = value
             afterSetWhenCloudSyncAutoPull()
         }
 
@@ -1048,6 +1060,7 @@ class SettingsViewModel : ViewModel() {
         _iptvChannelLinePlayableUrlList = Configs.iptvChannelLinePlayableUrlList
         _iptvChannelChangeFlip = Configs.iptvChannelChangeFlip
         _iptvLineAutoQuality = Configs.iptvLineAutoQuality
+        _iptvLinePreviewPromote = Configs.iptvLinePreviewPromote
         _lineSortPolicy = Configs.lineSortPolicy
         _iptvChannelNoSelectEnable = Configs.iptvChannelNoSelectEnable
         _iptvChannelChangeListLoop = Configs.iptvChannelChangeListLoop

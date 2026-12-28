@@ -75,11 +75,12 @@ fun VideoPlayerScreen(
             }
         }
 
-        if (state.instance is Media3VideoPlayer) {
+        val playerInstance = state.instance
+        if (playerInstance is Media3VideoPlayer) {
             AndroidView(
                 factory = { SubtitleView(context) },
                 update = {
-                    state.instance.onCues { cues -> it.setCues(cues) }
+                    playerInstance.onCues { cues -> it.setCues(cues) }
                 },
             )
         }

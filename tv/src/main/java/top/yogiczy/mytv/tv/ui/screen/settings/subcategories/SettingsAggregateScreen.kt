@@ -49,6 +49,7 @@ fun SettingsAggregateScreen(
     sourceListProvider: () -> IptvSourceList = { IptvSourceList() },
     selectedSourcesProvider: () -> Set<String> = { emptySet() },
     onSelectedSourcesChange: (Set<String>) -> Unit = {},
+    onSourcePriorityChange: () -> Unit = {},
     selectedChannelsProvider: () -> Set<String> = { emptySet() },
     onSelectedChannelsChange: (Set<String>) -> Unit = {},
     onBackPressed: () -> Unit = {},
@@ -79,6 +80,7 @@ fun SettingsAggregateScreen(
                 sourceList = sourceListProvider(),
                 selected = selectedSourcesProvider(),
                 onChange = onSelectedSourcesChange,
+                onPriorityChange = onSourcePriorityChange,
                 onNext = { tab = 2 },
             )
             else -> AggregateChannelTab(
@@ -114,8 +116,8 @@ private fun AggregateToggleTab(
         }
         item {
             SettingsListItem(
-                headlineContent = "参与直播源",
-                supportingContent = "勾选要一起抓的直播源；一个都不勾表示全部 ${sourceCount} 个源",
+                headlineContent = "参与直播源 / 优先级",
+                supportingContent = "勾选要一起抓的直播源；长按 OK 调整源优先级（越靠上越优先）；一个都不勾表示全部 ${sourceCount} 个源",
                 onSelect = onNext,
                 link = true,
             )
@@ -137,6 +139,7 @@ private fun AggregateSourceTab(
     sourceList: IptvSourceList,
     selected: Set<String>,
     onChange: (Set<String>) -> Unit,
+    onPriorityChange: () -> Unit,
     onNext: () -> Unit,
 ) {
     // 源优先级：按当前优先级排列，未列入的按源顺序补在后面；长按 OK 把该源上移一位
@@ -144,6 +147,9 @@ private fun AggregateSourceTab(
     var priorityNames by remember(sourceList) {
         val listed = Configs.iptvSourcePriority.names.filter { it in sourceNames }
         mutableStateOf(listed + sourceNames.filter { it !in listed })
+    }
+    val orderedSources = priorityNames.mapNotNull { name ->
+        sourceList.firstOrNull { it.name == name }
     }
 
     LazyVerticalGrid(
@@ -162,7 +168,14 @@ private fun AggregateSourceTab(
                 onSelect = { onChange(emptySet()) },
             )
         }
-        items(sourceList) { source ->
+        item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(4) }) {
+            Text(
+                "源优先级（越靠上越优先 · 长按 OK 上移一位；聚合时先取高优先级源的线路）",
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+        }
+        items(orderedSources) { source ->
             val checked = source.name in selected
             val idx = priorityNames.indexOf(source.name)
             AggregateCheckItem(
@@ -181,6 +194,7 @@ private fun AggregateSourceTab(
                         moved.add(idx - 1, source.name)
                         priorityNames = moved
                         Configs.iptvSourcePriority = IptvSourcePriority(moved)
+                        onPriorityChange()
                     }
                 },
             )

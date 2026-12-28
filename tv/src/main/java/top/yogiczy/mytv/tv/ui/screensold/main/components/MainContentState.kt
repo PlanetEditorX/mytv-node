@@ -1,5 +1,6 @@
 package top.yogiczy.mytv.tv.ui.screensold.main.components
 
+import android.os.SystemClock
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -39,8 +40,11 @@ import top.yogiczy.mytv.tv.ui.material.SnackbarType
 import top.yogiczy.mytv.tv.ui.screen.settings.SettingsViewModel
 import top.yogiczy.mytv.tv.ui.screen.settings.settingsVM
 import top.yogiczy.mytv.tv.ui.screensold.channelline.ChannelLineSorter
+import top.yogiczy.mytv.tv.ui.screensold.channelline.LineQuality
 import top.yogiczy.mytv.tv.ui.screensold.channelline.LineQualityCache
 import top.yogiczy.mytv.tv.ui.screensold.channelline.LineQualityProbe
+import top.yogiczy.mytv.tv.ui.screensold.channelline.PreviewPromotePolicy
+import top.yogiczy.mytv.tv.ui.screensold.channelline.StabilityTracker
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.VideoPlayerState
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.VideoPlayer
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.rememberVideoPlayerState
@@ -66,9 +70,13 @@ class MainContentState(
     private var autoSwitchJob: Job? = null
     private var retryStreak = 0
 
+    /** 本轮失败循环里已试过的线路下标；多条线路时，所有候选都失败一轮才进入离线态。 */
+    private val triedLineIdx = mutableSetOf<Int>()
+
     /**
-     * 快速重试上限：前 3 次在各线路间轮询重试；仍失败则进入离线态
-     * （黑屏 + 居中频道信息），10 分钟后再自动重试一轮。
+     * 只有一条可用线路时的原地重载兜底次数上限。多条线路时不再按固定次数停，
+     * 改为「每条候选线路都失败一轮」才进入离线态（黑屏 + 居中频道信息），
+     * 10 分钟后再自动重试一轮——早先固定 3 次会在 10 条线路时只试到第 3 条就误报停止。
      */
     private val maxQuickRetries = 3
     private val offlineRetryDelayMs = 10 * 60 * 1000L
@@ -246,14 +254,24 @@ class MainContentState(
 
     init {
         val channelGroupList = channelGroupListProvider()
+        val lastPlay = settingsViewModel.iptvChannelLastPlay
 
-        changeCurrentChannel(settingsViewModel.iptvChannelLastPlay.isEmptyOrElse {
+        // 上次播放的频道只按名字定位，线路用本次加载结果：
+        // 源优先级 / 线路排序 / 聚合源变化后重启，默认线路才能按最新顺序生效。
+        val restored = if (lastPlay.name.isBlank()) {
             channelGroupList.channelFirstOrNull() ?: Channel.EMPTY
-        })
+        } else {
+            channelGroupList.channelList.firstOrNull {
+                it.standardName == lastPlay.standardName || it.name == lastPlay.name
+            } ?: lastPlay
+        }
+        changeCurrentChannel(restored)
 
         videoPlayerState.onReady {
+            videoPlayerState.stopProbe()
             autoSwitchJob?.cancel()
             retryStreak = 0
+            triedLineIdx.clear()
             offlineRetryJob?.cancel()
             val recoveredFromOffline = offlineRecoveredPending
             offlineRecoveredPending = false
@@ -328,7 +346,8 @@ class MainContentState(
                         currentChannelLine.url,
                         "position 停滞 ${stalledMs}ms",
                     )
-                    scheduleAutoSwitchLine()
+                    // 刚自动切/转正过去的线路卡住：优先回退到切换前的线路（如咪咕预览源）
+                    if (!tryFallbackFromAutoQuality()) scheduleAutoSwitchLine()
                 }
             }
         }
@@ -424,11 +443,23 @@ class MainContentState(
         }
     }
 
-    private fun getLineIdx(lineList: ChannelLineList, lineIdx: Int? = null): Int {
+    private fun getLineIdx(
+        lineList: ChannelLineList,
+        lineIdx: Int? = null,
+        standardName: String = "",
+    ): Int {
         if (lineIdx != null) {
             return max(0, min((lineIdx + lineList.size) % lineList.size, lineList.size - 1))
         }
         if (lineList.isEmpty()) return 0
+
+        // 用户显式排过序时，列表顺序本身就是默认顺序：
+        //  - 线路浮层里手动排过该频道 → 取手动排在第一位的线路；
+        //  - 聚合模式里设置过源优先级 → 先取高优先级源的线路，不被「画质优先」策略插队。
+        val manualOrder = Configs.iptvChannelLineOrderOf(standardName)
+        val hasExplicitOrder = !manualOrder.isNullOrEmpty() ||
+            (Configs.iptvAggregateMode && Configs.iptvSourcePriority.names.isNotEmpty())
+        if (hasExplicitOrder) return 0
 
         val playable = lineList.indices.filter { idx ->
             settingsViewModel.iptvChannelLinePlayableUrlList.contains(lineList[idx].url)
@@ -462,16 +493,20 @@ class MainContentState(
 
         if (channel == _currentChannel && lineIdx == _currentChannelLineIdx && playbackEpgProgramme == _currentPlaybackEpgProgramme) return
 
-        if (channel != _currentChannel && _isNetworkErrorVisible) {
-            // 用户换台：退出离线态，按新频道重新开始快速重试。
+        // 换台/换线都先停掉还在跑的后台预播探针，避免继续占用带宽与解码器
+        videoPlayerState.stopProbe()
+
+        if (channel != _currentChannel) {
+            // 换台：无论之前是否处于离线态，都重置本轮失败循环，按新频道重新开始。
+            // 早先只在「离线态时换台」才清 retryStreak，导致旧频道的失败计数带到新频道上，
+            // 新频道刚播没几次就误判「网络异常，已停止重试」。
+            retryStreak = 0
+            triedLineIdx.clear()
             offlineRetryJob?.cancel()
             offlineRecoveredPending = false
             _isNetworkErrorVisible = false
             _networkErrorRetryAt = 0L
-            retryStreak = 0
-        }
 
-        if (channel != _currentChannel) {
             // 换台后重新允许后台优选，并清掉上一条线路的回退信息
             manualLineOverride = false
             pendingAutoSwitchFromIdx = null
@@ -496,7 +531,11 @@ class MainContentState(
         ) {
             _currentGroupIdx = groups.channelGroupIdx(channel)
         }
-        _currentChannelLineIdx = getLineIdx(_currentChannel.lineList, lineIdx)
+        _currentChannelLineIdx = getLineIdx(
+            _currentChannel.lineList,
+            lineIdx,
+            _currentChannel.standardName.ifBlank { _currentChannel.name },
+        )
 
         _currentPlaybackEpgProgramme = playbackEpgProgramme
 
@@ -534,8 +573,27 @@ class MainContentState(
     private fun scheduleAutoSwitchLine() {
         if (autoSwitchJob?.isActive == true) return
 
-        // 前 3 次快速轮询所有线路；还是失败就停止空转，进入离线态（黑屏+频道信息）。
-        if (retryStreak >= maxQuickRetries) {
+        val lineList = _currentChannel.lineList
+        if (lineList.isEmpty()) {
+            enterNetworkErrorState()
+            return
+        }
+
+        // 自动换源候选：优先直连流；全是网页线路时才退回全部。
+        val candidates = lineList.indices
+            .filter { !lineList[it].url.startsWith("webview://") }
+            .ifEmpty { lineList.indices.toList() }
+
+        // 何时停止：单线路时原地重载最多 maxQuickRetries 次；多条线路时任意一条候选
+        // 还没试过就继续换下一条，所有候选都失败一轮才进离线态（不再按固定 3 次提前停）。
+        val allTried = if (candidates.size <= 1) {
+            retryStreak >= maxQuickRetries
+        } else {
+            triedLineIdx.add(_currentChannelLineIdx)
+            candidates.all { it in triedLineIdx }
+        }
+        // 兜底：候选再多也最多试 candidates.size*2 次，防止同一线路异常反复触发而空转。
+        if (allTried || retryStreak >= candidates.size * 2 + maxQuickRetries) {
             enterNetworkErrorState()
             return
         }
@@ -570,14 +628,12 @@ class MainContentState(
             delay(delayMs)
             if (channel != _currentChannel) return@launch
 
-            val lineList = channel.lineList
             if (lineList.isEmpty()) return@launch
 
-            val candidates = lineList.indices
-                .filter { !lineList[it].url.startsWith("webview://") }
-                .ifEmpty { lineList.indices.toList() }
-
-            val next = candidates.firstOrNull { it > _currentChannelLineIdx } ?: candidates.first()
+            // 优先挑还没试过的候选：按列表顺序，从当前线路之后开始绕回。
+            val ordered = candidates.filter { it > _currentChannelLineIdx } +
+                candidates.filter { it <= _currentChannelLineIdx }
+            val next = ordered.firstOrNull { it !in triedLineIdx } ?: ordered.first()
 
             if (candidates.size <= 1 || next == _currentChannelLineIdx) {
                 forceReloadCurrentLine()
@@ -589,12 +645,13 @@ class MainContentState(
     }
 
     /**
-     * 连续快速重试仍失败：进入离线态。
-     * 停播 → 黑屏 + 居中频道信息 → 10 分钟后自动再来一轮 3 次快速重试。
+     * 所有可用线路都失败一轮后：进入离线态。
+     * 停播 → 黑屏 + 居中频道信息 → 10 分钟后自动把所有线路再试一轮。
      */
     private fun enterNetworkErrorState() {
         autoSwitchJob?.cancel()
         offlineRetryJob?.cancel()
+        videoPlayerState.stopProbe()
 
         _isTempChannelScreenVisible = false
         _isNetworkErrorVisible = true
@@ -603,7 +660,7 @@ class MainContentState(
         _networkErrorRetryAt = System.currentTimeMillis() + offlineRetryDelayMs
 
         log.w(
-            "网络异常：${_currentChannel.name} 连续 ${retryStreak} 次失败，" +
+            "网络异常：${_currentChannel.name} 所有可用线路均失败（本轮 ${retryStreak} 次），" +
                 "停止重试，${offlineRetryDelayMs / 60000} 分钟后自动重试",
         )
         LiveMetrics.record(
@@ -623,6 +680,7 @@ class MainContentState(
             _isNetworkErrorVisible = false
             _networkErrorRetryAt = 0L
             retryStreak = 0
+            triedLineIdx.clear()
             scheduleAutoSwitchLine()
         }
     }
@@ -648,6 +706,7 @@ class MainContentState(
         if (url.startsWith("webview://")) return
 
         _isTempChannelScreenVisible = true
+        videoPlayerState.stopProbe()
         log.d("重试当前线路：${_currentChannel.name}（${_currentChannelLineIdx + 1}/${_currentChannel.lineList.size}）")
         videoPlayerState.prepare(currentChannelLine.copy(url = url))
     }
@@ -671,6 +730,15 @@ class MainContentState(
         pendingAutoSwitchFromIdx = null
         pendingAutoSwitchToUrl = null
         qualityJob?.cancel()
+        // 手动选线不受自动重试上限限制：清空本轮失败计数、退出离线态，从这条线重新开始试，
+        // 避免自动换源刚试到几台就显示「已停止重试」后，用户手动换线仍被旧计数立刻打回离线。
+        autoSwitchJob?.cancel()
+        offlineRetryJob?.cancel()
+        offlineRecoveredPending = false
+        _isNetworkErrorVisible = false
+        _networkErrorRetryAt = 0L
+        retryStreak = 0
+        triedLineIdx.clear()
         changeCurrentChannel(channel, lineIdx)
     }
 
@@ -685,19 +753,136 @@ class MainContentState(
 
         val channel = _currentChannel
         val lineIdx = _currentChannelLineIdx
+        val previewPromote = settingsViewModel.iptvLinePreviewPromote
 
         qualityJob = coroutineScope.launch {
-            delay(20_000)
+            delay(if (previewPromote) PREVIEW_PROBE_INITIAL_DELAY_MS else 20_000)
             while (isActive) {
                 if (!settingsViewModel.iptvLineAutoQuality) return@launch
                 if (channel != _currentChannel || lineIdx != _currentChannelLineIdx) return@launch
 
-                runCatching { maybeUpgradeLine(channel) }
-                    .onFailure { log.e("后台优选探测失败：${channel.name}", it) }
+                runCatching {
+                    if (settingsViewModel.iptvLinePreviewPromote) {
+                        maybePreviewPromote(channel)
+                    } else {
+                        maybeUpgradeLine(channel)
+                    }
+                }.onFailure { log.e("后台优选探测失败：${channel.name}", it) }
 
                 delay(30_000)
             }
         }
+    }
+
+    private fun isAnyOverlayVisible(): Boolean =
+        isChannelScreenVisible || isChannelLineScreenVisible || isQuickOpScreenVisible ||
+            isEpgScreenVisible || isVideoPlayerControllerScreenVisible
+
+    /**
+     * 后台预播转正：启动静音副播放器真实播放 1080 候选，连续稳定 30 秒后
+     * 直接把副播放器转正到前台（不重新起播）；任何异常/取消都会释放探针。
+     */
+    private suspend fun maybePreviewPromote(channel: Channel) {
+        if (!settingsViewModel.iptvLinePreviewPromote) return
+        if (manualLineOverride) return
+        if (!videoPlayerState.isPlaying || videoPlayerState.isBuffering) return
+        if (isAnyOverlayVisible()) return
+
+        val currentLine = currentChannelLine
+        if (currentLine.url.startsWith("webview://")) return
+
+        val candidateIdx = PreviewPromotePolicy.pickCandidate(
+            channel.lineList,
+            _currentChannelLineIdx,
+        ) ?: return
+        val candidate = channel.lineList[candidateIdx]
+
+        if (!videoPlayerState.startProbe(candidate)) return
+        log.d("后台预播开始：${channel.name} 候选线路${candidateIdx + 1}（${candidate.url}）")
+        LiveMetrics.record("probeStart", channel.name, candidate.url, "后台预播候选线路${candidateIdx + 1}")
+
+        val tracker = StabilityTracker()
+        var lastProbePosition = -1L
+        var lastPositionAt = SystemClock.elapsedRealtime()
+
+        try {
+            while (true) {
+                delay(PREVIEW_PROBE_TICK_MS)
+                val now = SystemClock.elapsedRealtime()
+
+                val abortReason = when {
+                    channel != _currentChannel || candidateIdx == _currentChannelLineIdx ->
+                        "频道或线路已变"
+                    manualLineOverride -> "用户手动选线"
+                    !settingsViewModel.iptvLinePreviewPromote ||
+                        !settingsViewModel.iptvLineAutoQuality -> "开关已关闭"
+                    isAnyOverlayVisible() -> "打开了浮层"
+                    !videoPlayerState.isProbeActive -> "探针已结束"
+                    !videoPlayerState.isPlaying || videoPlayerState.isBuffering -> "前台不稳定"
+                    videoPlayerState.probeError -> "探针报错"
+                    videoPlayerState.probeInterrupted -> "探针画面中断"
+                    else -> null
+                }
+                if (abortReason != null) {
+                    LiveMetrics.record("probeAbort", channel.name, candidate.url, abortReason)
+                    log.d("后台预播取消：${channel.name} $abortReason")
+                    return
+                }
+
+                val probePos = videoPlayerState.probePosition
+                if (probePos != lastProbePosition) {
+                    lastProbePosition = probePos
+                    lastPositionAt = now
+                }
+                if (now - lastPositionAt >= PREVIEW_PROBE_STALL_MS) {
+                    LiveMetrics.record("probeAbort", channel.name, candidate.url, "探针位置停滞")
+                    log.d("后台预播取消：${channel.name} 探针位置停滞")
+                    return
+                }
+
+                val healthy = videoPlayerState.probePlaying &&
+                    !videoPlayerState.probeBuffering &&
+                    videoPlayerState.probeHeight >= PreviewPromotePolicy.MIN_PROMOTE_HEIGHT
+                if (!tracker.update(now, healthy)) continue
+
+                val height = videoPlayerState.probeHeight
+                val fromIdx = _currentChannelLineIdx
+                if (!videoPlayerState.promoteProbe()) return
+
+                LineQualityCache.record(
+                    candidate,
+                    LineQuality(url = candidate.url, latencyMs = 0L, height = height),
+                )
+                promoteCurrentLine(channel, fromIdx, candidateIdx, height)
+                return
+            }
+        } finally {
+            // 转正成功后 probePlayer 已移交前台，stopProbe 会安全空转
+            videoPlayerState.stopProbe()
+        }
+    }
+
+    /** 探针转正后的状态收尾：切线路下标、记成功、设置回退窗口、重启后续优选。 */
+    private fun promoteCurrentLine(channel: Channel, fromIdx: Int, toIdx: Int, height: Int) {
+        val line = channel.lineList.getOrNull(toIdx) ?: return
+        _currentChannelLineIdx = toIdx
+        settingsViewModel.iptvChannelLastPlay = channel
+        settingsViewModel.iptvChannelLinePlayableUrlList += line.url
+        settingsViewModel.iptvChannelLinePlayableHostList += line.url.urlHost()
+        pendingAutoSwitchFromIdx = fromIdx
+        pendingAutoSwitchAt = System.currentTimeMillis()
+        pendingAutoSwitchToUrl = line.url
+        lastAutoQualitySwitchAt = System.currentTimeMillis()
+        log.i(
+            "后台预播转正：${channel.name} 线路${fromIdx + 1} → 线路${toIdx + 1}（${height}p，不重新起播）"
+        )
+        LiveMetrics.record(
+            "promote",
+            channel.name,
+            line.url,
+            "后台预播转正 第${toIdx + 1} 线 ${height}p",
+        )
+        restartQualityJob()
     }
 
     private suspend fun maybeUpgradeLine(channel: Channel) {
@@ -849,7 +1034,11 @@ class MainContentState(
         channel: Channel = _currentChannel,
         lineIdx: Int? = _currentChannelLineIdx,
     ): Boolean {
-        val currentLineIdx = getLineIdx(channel.lineList, lineIdx)
+        val currentLineIdx = getLineIdx(
+            channel.lineList,
+            lineIdx,
+            channel.standardName.ifBlank { channel.name },
+        )
         return ChannelUtil.urlSupportPlayback(channel.lineList[currentLineIdx].url)
     }
 }
@@ -877,3 +1066,10 @@ fun rememberMainContentState(
 
 private const val WATCHDOG_TICK_MS = 2_000L
 private const val WATCHDOG_STALL_MS = 8_000L
+
+/** 后台预播转正：前台起播后等多久开始探针 */
+private const val PREVIEW_PROBE_INITIAL_DELAY_MS = 5_000L
+private const val PREVIEW_PROBE_TICK_MS = 500L
+
+/** 探针 position 超过该时长不推进视为卡住，放弃本次探针 */
+private const val PREVIEW_PROBE_STALL_MS = 8_000L

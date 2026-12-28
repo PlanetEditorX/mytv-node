@@ -16,6 +16,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,6 +47,7 @@ fun LoadingScreen(
     onBackPressed: () -> Unit = {},
 ) {
     var hasReady by remember { mutableStateOf(false) }
+    val currentState by rememberUpdatedState(mainUiState)
 
     LaunchedEffect(mainUiState) {
         if (hasReady) return@LaunchedEffect
@@ -58,9 +60,11 @@ fun LoadingScreen(
 
     // 兜底：首次抓源（内置聚合源）可能要几分钟，不能让用户卡在「加载中」出不去。
     // 超时后先放行进主界面，频道列表随后加载完成会自动刷新。
+    // 但「还没配源」的空态不放行：主界面没内容，停在引导页更清楚。
     LaunchedEffect(Unit) {
         kotlinx.coroutines.delay(20_000)
-        if (!hasReady) {
+        val needSource = (currentState as? MainUiState.Error)?.needSource == true
+        if (!hasReady && !needSource) {
             hasReady = true
             toDashboardScreen()
         }
@@ -82,7 +86,10 @@ fun LoadingScreen(
         when (mainUiState) {
             is MainUiState.Ready -> LoadingStateLoading()
             is MainUiState.Loading -> LoadingStateLoading(messageProvider = { mainUiState.message })
-            is MainUiState.Error -> LoadingStateError(messageProvider = { mainUiState.message })
+            is MainUiState.Error -> LoadingStateError(
+                titleProvider = { if (mainUiState.needSource) "尚未添加直播源" else "加载失败" },
+                messageProvider = { mainUiState.message },
+            )
         }
     }
 }
@@ -155,6 +162,7 @@ private fun LoadingStateLoading(
 @Composable
 private fun LoadingStateError(
     modifier: Modifier = Modifier,
+    titleProvider: () -> String = { "加载失败" },
     messageProvider: () -> String? = { null },
 ) {
     CompositionLocalProvider(
@@ -162,7 +170,7 @@ private fun LoadingStateError(
     ) {
         LoadingState(
             modifier = modifier,
-            title = { Text("加载失败") },
+            title = { Text(titleProvider()) },
             messageProvider = messageProvider
         )
     }

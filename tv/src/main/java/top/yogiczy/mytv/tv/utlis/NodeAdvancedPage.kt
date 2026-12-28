@@ -68,7 +68,21 @@ window.MYTV_TOKEN = "__MYTV_TOKEN__";
 })();
 </script>
 <h1>进阶设置</h1>
-<p class="hint">改动会写进电视上的配置，刷新频道后生效。</p>
+<p class="hint"><a href="/">← 返回管理台</a>　改动会写进电视上的配置，刷新频道后生效。</p>
+
+<div class="card">
+  <label>聚合引擎（服务端源码）</label>
+  <div id="enginestatus">读取中…</div>
+  <div id="enginecompat" style="margin-top:6px;font-size:13px"></div>
+  <small>APK 只带运行时和依赖，不含任何服务端源码。导入你自己准备的源码 zip 后才会启动聚合服务：
+  zip 根目录（或唯一一层子目录）里要有 app.js 与 package.json，依赖由 App 提供，不需要打包 node_modules。
+  也可以填仓库地址（owner/repo），App 会自动下载默认分支的源码包。</small>
+  <input id="engineurl" placeholder="源码 zip 地址，或仓库 owner/repo" style="margin-top:10px"/>
+  <button id="engineurlimp" style="margin-top:8px">从地址导入</button>
+  <input id="enginefile" type="file" accept=".zip" style="margin-top:10px"/>
+  <button id="enginefileimp" style="margin-top:8px">上传 zip 导入</button>
+  <button id="engineremove" style="margin-top:8px;background:#c62828">移除已导入的引擎</button>
+</div>
 
 <div class="card">
   <label for="proxy">出站代理</label>
@@ -126,16 +140,16 @@ window.MYTV_TOKEN = "__MYTV_TOKEN__";
 </div>
 
 <div class="card">
-  <label for="nodeupdate">聚合服务热更新包地址</label>
-  <input id="nodeupdate" placeholder="留空 = 不热更；例：https://example.com/node-project.zip"/>
-  <small>电视端「设置 / 应用 / 聚合服务状态 → 项目热更新」会下载这个 zip 并替换 node-project。
+  <label for="nodeupdate">聚合引擎在线导入地址</label>
+  <input id="nodeupdate" placeholder="留空 = 不在线导入；例：https://example.com/engine-src.zip"/>
+  <small>电视端「设置 / 应用 / 聚合服务状态 → 从地址导入」会下载这个 zip 并安装为聚合引擎。
   建议同时填写下面的 SHA256，防止下载到半包。</small>
 </div>
 
 <div class="card">
-  <label for="nodesha">热更新包 SHA256</label>
+  <label for="nodesha">在线导入包 SHA256</label>
   <input id="nodesha" placeholder="留空 = 不校验"/>
-  <small>64 位十六进制。填了但校验不符时热更会拒绝执行。</small>
+  <small>64 位十六进制。填了但校验不符时导入会拒绝执行。</small>
 </div>
 
 <button id="save">保存</button>
@@ -148,6 +162,31 @@ window.MYTV_TOKEN = "__MYTV_TOKEN__";
     msg.textContent = text;
     msg.style.color = ok ? '#2e7d32' : '#c62828';
   }
+  function engineStatus() {
+    fetch('/api/node-engine/status').then(function (r) { return r.json(); }).then(function (s) {
+      var text;
+      if (s.installed) {
+        var when = s.importedAt ? new Date(s.importedAt).toLocaleString() : '';
+        text = '已安装 v' + (s.version || '?') + ' · ' + (s.source || '') + (when ? ' · ' + when : '');
+        if (!s.matchesCompatible) text += '（与 App 依赖不匹配，可能起不来）';
+      } else {
+        text = '未安装（聚合服务不会启动）';
+      }
+      document.getElementById('enginestatus').textContent = text;
+      var c = document.getElementById('enginecompat');
+      if (s.compatibleVersion) {
+        c.textContent = '当前 App 依赖对应 v' + s.compatibleVersion +
+          '：建议导入同一版本；更新版本可能新增依赖，导入会提示「依赖不完整」，换回该版本即可。';
+        c.style.color = '#8a5b00';
+      } else {
+        c.textContent = '';
+      }
+    }).catch(function (e) {
+      document.getElementById('enginestatus').textContent = '读取状态失败：' + e;
+    });
+  }
+  engineStatus();
+
   function load() {
     fetch('/api/configs').then(function (r) { return r.json(); }).then(function (c) {
       document.getElementById('proxy').value = c.nodeProxyUrl || '';
@@ -201,6 +240,34 @@ window.MYTV_TOKEN = "__MYTV_TOKEN__";
       say('保存失败：' + e, false);
     }).then(function () { btn.disabled = false; });
   });
+  document.getElementById('engineurlimp').addEventListener('click', function () {
+    var u = document.getElementById('engineurl').value.trim();
+    if (!u) { say('请先填源码 zip 地址或仓库 owner/repo', false); return; }
+    say('正在下载并导入，源码较大时需要一会儿…', true);
+    fetch('/api/node-engine/import-url?url=' + encodeURIComponent(u), { method: 'POST' })
+      .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status)); return j; }); })
+      .then(function (j) { say('已导入：v' + (j.version || '?') + (j.matchesCompatible ? '（与依赖匹配）' : '（注意：与 App 依赖 v' + (j.compatibleVersion || '?') + ' 不匹配）') + '，正在重启聚合服务', true); setTimeout(engineStatus, 6000); })
+      .catch(function (e) { say('导入失败：' + e.message, false); });
+  });
+
+  document.getElementById('enginefileimp').addEventListener('click', function () {
+    var f = document.getElementById('enginefile').files[0];
+    if (!f) { say('请先选择源码 zip 文件', false); return; }
+    var fd = new FormData();
+    fd.append('file', f, f.name || 'engine.zip');
+    say('上传中…', true);
+    fetch('/api/node-engine/import', { method: 'POST', body: fd })
+      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); say('已上传，正在安装；稍后会自动重启聚合服务', true); setTimeout(engineStatus, 10000); })
+      .catch(function (e) { say('上传失败：' + e.message, false); });
+  });
+
+  document.getElementById('engineremove').addEventListener('click', function () {
+    if (!confirm('确定移除已导入的聚合引擎？聚合服务会停止，依赖保留。')) return;
+    fetch('/api/node-engine/remove', { method: 'POST' })
+      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); say('已移除引擎', true); setTimeout(engineStatus, 2000); })
+      .catch(function (e) { say('移除失败：' + e.message, false); });
+  });
+
   load();
 })();
 </script>

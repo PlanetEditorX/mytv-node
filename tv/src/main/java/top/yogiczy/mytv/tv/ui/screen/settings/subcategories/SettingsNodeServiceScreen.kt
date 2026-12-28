@@ -12,7 +12,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.tv.material3.Switch
 import androidx.tv.material3.Text
+import com.mytvnode.node.NodeEngine
 import com.mytvnode.node.NodePlaylistRules
 import com.mytvnode.node.NodeRuntime
 import com.mytvnode.node.NodeServerService
@@ -21,6 +23,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import top.yogiczy.mytv.tv.NodeIntegration
 import top.yogiczy.mytv.tv.ui.material.Snackbar
 import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsCategoryScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsListItem
@@ -60,6 +63,10 @@ fun SettingsNodeServiceScreen(
     var rulesText by remember { mutableStateOf("无") }
     var rulesDetail by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(true) }
+    var serviceEnabled by remember {
+        mutableStateOf(NodeStatus.explicitEnabled(context) ?: NodeIntegration.engineInstalled(context))
+    }
+    var engineText by remember { mutableStateOf("读取中…") }
 
     suspend fun doRefresh() {
         val info = withContext(Dispatchers.IO) { NodeRuntime.read(context) }
@@ -86,6 +93,16 @@ fun SettingsNodeServiceScreen(
         progressDetail = describeProgressDetail(progress, now)
 
         rulesText = if (rules.isEmpty) "无" else "${rules.effectiveTotal} 条"
+
+        val engine = NodeEngine.status(context)
+        engineText = if (engine.installed) {
+            "v" + engine.version.ifBlank { "?" } + " · " + engine.source.ifBlank { "本地导入" } +
+                (if (engine.importedAt > 0L) " · " + formatTime(engine.importedAt) else "") +
+                (if (!engine.matchesCompatible) "（与依赖 v" + NodeEngine.compatibleVersion + " 不匹配）" else "")
+        } else {
+            "未安装 · 建议 v" + NodeEngine.compatibleVersion
+        }
+
         rulesDetail = if (rules.isEmpty) {
             "没有配置任何隐藏规则，频道按源原样显示"
         } else {
@@ -113,6 +130,43 @@ fun SettingsNodeServiceScreen(
         header = { Text("设置 / 应用 / 聚合服务状态") },
         onBackPressed = onBackPressed,
     ) { _ ->
+        item {
+            SettingsListItem(
+                headlineContent = "启用聚合服务",
+                supportingContent = "只汇总你自己添加的直播源；服务不内置任何源，关闭后本机源条目会被移除",
+                trailingContent = { Switch(serviceEnabled, null) },
+                onSelect = {
+                    val next = !serviceEnabled
+                    serviceEnabled = next
+                    NodeIntegration.setServiceEnabled(context, next)
+                    Snackbar.show(if (next) "正在启动聚合服务…" else "已停止聚合服务")
+                    coroutineScope.launch {
+                        delay(600)
+                        doRefresh()
+                    }
+                },
+            )
+        }
+
+        item {
+            SettingsListItem(
+                headlineContent = "聚合引擎",
+                supportingContent = "APK 只带运行时与依赖；建议导入 v" + NodeEngine.compatibleVersion + " 源码，其他版本可能缺依赖",
+                trailingContent = { Text(engineText) },
+                onSelect = { openImportPage(context) },
+                link = true,
+            )
+        }
+
+        item {
+            SettingsListItem(
+                headlineContent = "导入 / 更新引擎",
+                supportingContent = "在手机/电脑浏览器打开：上传源码 zip，或填仓库地址自动下载",
+                onSelect = { openImportPage(context) },
+                link = true,
+            )
+        }
+
         item {
             SettingsListItem(
                 headlineContent = "运行状态",
@@ -155,17 +209,17 @@ fun SettingsNodeServiceScreen(
             val updateUrl = SP.getString("NODE_UPDATE_URL", "")
             val hasUrl = updateUrl.isNotBlank()
             SettingsListItem(
-                headlineContent = "项目热更新",
+                headlineContent = "从地址导入引擎",
                 supportingContent =
                     if (hasUrl) {
                         "已配置：$updateUrl（可带 NODE_UPDATE_SHA256 校验）"
                     } else {
-                        "未配置热更地址；可写入共享键 NODE_UPDATE_URL / NODE_UPDATE_SHA256"
+                        "未配置导入地址；可在进阶设置页填写，或直接点上面「导入 / 更新引擎」"
                     },
                 trailingContent = { Text(if (hasUrl) "更新" else "未配置") },
                 onSelect = {
                     if (!hasUrl) {
-                        Snackbar.show("未配置 NODE_UPDATE_URL")
+                        Snackbar.show("未配置导入地址，点上面「导入 / 更新引擎」用浏览器导入")
                     } else {
                         val args = JSONObject().put("url", updateUrl)
                         SP.getString("NODE_UPDATE_SHA256", "").takeIf { it.isNotBlank() }?.let {
@@ -176,9 +230,9 @@ fun SettingsNodeServiceScreen(
                             withContext(Dispatchers.Main) {
                                 Snackbar.show(
                                     if (result.optBoolean("ok")) {
-                                        "聚合服务已热更，等待重启完成"
+                                        "引擎已更新，等待聚合服务重启"
                                     } else {
-                                        "热更失败：${result.optString("error")}"
+                                        "导入失败：${result.optString("error")}"
                                     },
                                 )
                             }
@@ -311,6 +365,24 @@ private fun portOpen(port: Int): Boolean = runCatching {
         true
     }
 }.getOrDefault(false)
+
+/** 打开手机/电脑上的「进阶设置」页（引擎导入在那张页面上） */
+private fun openImportPage(context: android.content.Context) {
+    val url = top.yogiczy.mytv.tv.utlis.HttpServer.pageUrl("/node")
+    val opened = runCatching {
+        context.startActivity(
+            Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+    }.isSuccess
+    if (!opened) {
+        Snackbar.show("这台设备没有浏览器，请在手机/电脑输入：$url")
+    }
+}
+
+private fun formatTime(ms: Long): String = runCatching {
+    java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.CHINA).format(java.util.Date(ms))
+}.getOrDefault("")
 
 /** 找一个非回环的 IPv4 地址，用于拼局域网管理台地址 */
 private fun findLanIpv4(): String? = runCatching {

@@ -272,7 +272,7 @@ section.on{display:block}
           </button>
           <a class="tile" href="/node">
             <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M10 13a5 5 0 0 0 7 0l2-2a5 5 0 0 0-7-7l-1 1"/><path d="M14 11a5 5 0 0 0-7 0l-2 2a5 5 0 0 0 7 7l1-1"/></svg></span>
-            <b>代理 / 流规则</b><small>出站代理与流类型正则</small>
+            <b>进阶设置</b><small>代理 / 流规则 / 聚合引擎导入</small>
           </a>
         </div>
       </div>
@@ -351,6 +351,17 @@ section.on{display:block}
     </section>
 
     <section id="tab-settings">
+      <div class="card">
+        <h2>聚合引擎</h2>
+        <div class="sub">APK 只带运行时和依赖，不含服务端源码；源码由你导入。未导入时聚合服务不会启动。</div>
+        <div class="kv" style="margin-top:8px">
+          <span>状态</span><b id="engineStatus">读取中…</b>
+          <span>建议版本</span><b id="engineCompat">—</b>
+        </div>
+        <div class="row" style="margin-top:10px">
+          <a class="btn primary" href="/node" style="text-decoration:none">打开导入页</a>
+        </div>
+      </div>
       <div class="card">
         <h2>设置</h2>
         <div class="sub">与电视端设置项一一对应。保存写的是 SharedPreferences，多数项需要重启应用生效</div>
@@ -524,6 +535,7 @@ section.on{display:block}
     var el = $('tab-' + tab); if (el) el.classList.add('on');
     $('pageTitle').textContent = titles[tab];
     if (location.hash !== '#' + tab) history.replaceState(null, '', '#' + tab);
+    if (tab === 'settings' || tab === 'home') loadEngineStatus();
     if (tab === 'log') loadLog();
     if (tab === 'alias') loadAlias();
     if (tab === 'vod') loadVodList();
@@ -547,6 +559,24 @@ section.on{display:block}
   window.addEventListener('hashchange', function(){ go(location.hash.slice(1)); });
 
   // ---- 首页 ----
+  function loadEngineStatus(){
+    var el = $('engineStatus');
+    if (!el) return;
+    apiJson('/api/node-engine/status').then(function(s){
+      var c = $('engineCompat');
+      if (c) c.textContent = s.compatibleVersion ? ('v' + s.compatibleVersion + '（App 依赖按它铺）') : '—';
+      if (s.installed) {
+        var when = s.importedAt ? new Date(s.importedAt).toLocaleString() : '';
+        el.textContent = '已安装 v' + (s.version || '?') + ' · ' + (s.source || '') + (when ? ' · ' + when : '') +
+          (s.matchesCompatible ? '' : '（与依赖不匹配）');
+      } else {
+        el.textContent = '未安装（聚合服务不会启动，请点「打开导入页」）';
+      }
+    }).catch(function(e){
+      el.textContent = '读取失败：' + (e && e.message ? e.message : e);
+    });
+  }
+
   function loadInfo(){
     return apiJson('/api/info').then(function(d){
       state.info = d;
@@ -1366,6 +1396,7 @@ section.on{display:block}
   // ---- 启动 ----
   go(location.hash.slice(1) || 'home');
   loadInfo();
+  loadEngineStatus();
   setInterval(function(){
     // 首页的远程调试/密钥状态会随电视上设置变化，低频刷新
     if (state.tab === 'home' || state.tab === 'screen') loadInfo();

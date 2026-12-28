@@ -71,8 +71,18 @@ object NodeStatus {
 
     fun isReady(): Boolean = state == State.RUNNING
 
-    fun enabled(context: Context): Boolean =
-        prefs(context).getBoolean(KEY_ENABLED, true)
+    /**
+     * 用户是否显式设置过开关。
+     *
+     * 返回 null 表示从未设置过——此时由 App 侧按「有没有用户自己的直播源」决定是否启动，
+     * 不能把「未设置」当成「已开启」。
+     */
+    fun explicitEnabled(context: Context): Boolean? {
+        val prefs = prefs(context)
+        return if (prefs.contains(KEY_ENABLED)) prefs.getBoolean(KEY_ENABLED, false) else null
+    }
+
+    fun enabled(context: Context): Boolean = explicitEnabled(context) ?: false
 
     fun setEnabled(context: Context, on: Boolean) {
         prefs(context).edit().putBoolean(KEY_ENABLED, on).apply()

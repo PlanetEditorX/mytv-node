@@ -9,6 +9,8 @@ import com.koushikdutta.async.http.body.StringBody
 import com.koushikdutta.async.http.server.AsyncHttpServer
 import com.koushikdutta.async.http.server.AsyncHttpServerRequest
 import com.koushikdutta.async.http.server.AsyncHttpServerResponse
+import com.mytvnode.node.NodeEngine
+import com.mytvnode.node.NodeServerService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -419,6 +421,58 @@ object HttpServer : Loggable("HttpServer") {
                     }
                 }
 
+                // ---------------- 聚合引擎（服务端源码由用户导入，APK 内不含源码）
+                server.getGuarded("/api/node-engine/status") { _, response ->
+                    val status = NodeEngine.status(context)
+                    wrapResponse(response).apply {
+                        setContentType("application/json; charset=utf-8")
+                        send(
+                            JSONObject()
+                                .put("installed", status.installed)
+                                .put("version", status.version)
+                                .put("source", status.source)
+                                .put("importedAt", status.importedAt)
+                                .put("compatibleVersion", NodeEngine.compatibleVersion)
+                                .put("matchesCompatible", status.matchesCompatible)
+                                .toString(),
+                        )
+                    }
+                }
+
+                server.postGuarded("/api/node-engine/import") { request, response ->
+                    handleNodeEngineUpload(request, response, context)
+                }
+
+                server.postGuarded("/api/node-engine/import-url") { request, response ->
+                    runCatching {
+                        val url = runCatching { request.query.getString("url") }.getOrNull().orEmpty()
+                        val sha = runCatching { request.query.getString("sha256") }.getOrNull().orEmpty()
+                        val status = installEngineFromUrl(context, url, sha)
+                        JSONObject()
+                            .put("code", 0)
+                            .put("version", status.version)
+                            .put("compatibleVersion", NodeEngine.compatibleVersion)
+                            .put("matchesCompatible", status.matchesCompatible)
+                    }.onSuccess {
+                        responseJson(response, it)
+                    }.onFailure {
+                        responseJsonError(response, it.message ?: "导入失败")
+                    }
+                }
+
+                server.postGuarded("/api/node-engine/remove") { _, response ->
+                    runCatching {
+                        NodeServerService.stop(context)
+                        Thread.sleep(1200)
+                        NodeEngine.remove(context)
+                        NodeIntegration.onSourcesChanged()
+                    }.onSuccess {
+                        responseSuccess(response)
+                    }.onFailure {
+                        responseJsonError(response, it.message ?: "移除失败")
+                    }
+                }
+
                 // 点播出站代理单独走查询串（与 node-update 同理，避免 JSON body 断连）
                 server.postGuarded("/api/vod-proxy") { request, response ->
                     runCatching {
@@ -818,6 +872,7 @@ object HttpServer : Loggable("HttpServer") {
         newIptvSource?.let {
             Configs.iptvSourceList = IptvSourceList(Configs.iptvSourceList + it)
             Configs.iptvSourceCurrent = it
+            NodeIntegration.onSourcesChanged()
         }
 
         responseSuccess(response)
@@ -1172,6 +1227,80 @@ object HttpServer : Loggable("HttpServer") {
         }
 
         responseSuccess(response)
+    }
+
+    /** 管理台上传引擎源码 zip（multipart 文件字段），收完即异步安装 */
+    private fun handleNodeEngineUpload(
+        request: AsyncHttpServerRequest,
+        response: AsyncHttpServerResponse,
+        context: Context,
+    ) {
+        val body = request.getBody<MultipartFormDataBody>()
+        val target = File(context.cacheDir, "node-engine-upload.zip")
+
+        runCatching { target.delete() }
+        val os = target.outputStream()
+
+        body.setMultipartCallback { part ->
+            if (part.isFile) {
+                body.setDataCallback { _, bb ->
+                    runCatching { os.write(bb.allByteArray) }
+                }
+            }
+        }
+
+        body.setEndCallback {
+            runCatching {
+                body.dataEmitter.close()
+                os.flush()
+                os.close()
+            }
+            responseSuccess(response)
+            Thread {
+                runCatching {
+                    NodeServerService.stop(context)
+                    Thread.sleep(1200)
+                    val status = NodeEngine.importZip(context, target, "本地上传")
+                    NodeIntegration.onSourcesChanged()
+                    Snackbar.show("聚合引擎已导入：v${status.version}")
+                }.onFailure {
+                    Snackbar.show(
+                        "聚合引擎导入失败：${it.message}",
+                        type = SnackbarType.ERROR,
+                    )
+                }
+                runCatching { target.delete() }
+            }.start()
+        }
+    }
+
+    /** 按地址导入（仓库地址会自动转 archive zip） */
+    private fun installEngineFromUrl(
+        context: Context,
+        url: String,
+        sha256: String,
+    ): NodeEngine.Status {
+        require(url.isNotBlank()) { "缺少 url" }
+        NodeServerService.stop(context)
+        Thread.sleep(1200)
+        val status = NodeEngine.importUrl(context, url, sha256)
+        NodeIntegration.onSourcesChanged()
+        return status
+    }
+
+    private fun responseJson(response: AsyncHttpServerResponse, json: JSONObject) {
+        wrapResponse(response).apply {
+            setContentType("application/json; charset=utf-8")
+            send(json.toString())
+        }
+    }
+
+    private fun responseJsonError(response: AsyncHttpServerResponse, message: String) {
+        wrapResponse(response).apply {
+            code(500)
+            setContentType("application/json; charset=utf-8")
+            send(JSONObject().put("ok", false).put("error", message).toString())
+        }
     }
 
     private fun handleUploadAllInOne(

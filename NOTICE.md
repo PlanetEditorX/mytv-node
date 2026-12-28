@@ -11,18 +11,14 @@
 
 MIT 原文见 `LICENSE_MIT_UPSTREAM`。本项目对上述代码的修改已在 git 历史中标注。
 
-## 2. akiralereal/iptv（聚合服务 / 后端）
+## 2. 聚合引擎（第三方 Node.js 服务端，用户自行导入）
 
-- 上游：https://github.com/akiralereal/iptv
-- 许可：**GNU General Public License v3.0**
-- 使用范围：整份 Node.js 工程以 `assets/nodejs-project.zip` 形式打包进 APK，运行时解包执行
-- 该组件是 **copyleft 传染源**：与本项目结合后，整体分发必须遵循 GPL-3.0，并随二进制提供完整对应源码
-
-为履行 GPL-3.0 的源码提供义务，本项目：
-
-1. 完整源码公开在本仓库（含所有修改）
-2. APK 内置的 `nodejs-project.zip` 即上游源码快照（含其 README / LICENSE / CHANGELOG），可在应用内导出
-3. `scripts/fetch-deps.sh` 记录了确切的上游来源与 ref，可完整复现
+- 1.0.178 起，**APK 不再包含任何第三方服务端源码**，也不再随包分发可播放内容。
+- APK 仅打包该引擎所需的 `node_modules` 依赖树（`assets/node-deps.zip`），各依赖按其自身 LICENSE 授权；
+  具体依赖清单由 `third_party/iptv-project/package.json` 与 `package-lock.json` 固定，可用 `scripts/fetch-deps.sh` 复现。
+- 服务端源码由用户在应用内导入（本地 zip 或仓库地址），导入后运行在设备本机；
+  该源码的许可证与源码提供义务由提供该源码的第三方/用户承担，本项目不代为分发。
+- 本项目自身仍按 GPL-3.0 分发；前端（mytv-android，MIT）等其余组件的声明见下。
 
 ## 3. Node.js for Mobile Apps（运行时）
 

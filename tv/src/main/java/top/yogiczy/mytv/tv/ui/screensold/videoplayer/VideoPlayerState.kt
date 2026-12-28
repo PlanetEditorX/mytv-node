@@ -1,5 +1,7 @@
 package top.yogiczy.mytv.tv.ui.screensold.videoplayer
 
+import android.graphics.SurfaceTexture
+import android.view.Surface
 import android.view.SurfaceView
 import android.view.TextureView
 import androidx.compose.runtime.Composable
@@ -26,9 +28,19 @@ import top.yogiczy.mytv.tv.ui.utils.Configs
 
 @Stable
 class VideoPlayerState(
-    val instance: VideoPlayer,
+    instance: VideoPlayer,
     private var defaultDisplayModeProvider: () -> VideoPlayerDisplayMode = { VideoPlayerDisplayMode.ORIGINAL },
+    private val probePlayerFactory: (() -> VideoPlayer)? = null,
 ) {
+    /** 当前前台使用的播放器。后台探针转正后会从原实例切换为探针实例。 */
+    private var activeInstance: VideoPlayer = instance
+
+    /** 对外暴露的当前前台播放器（转正后指向探针实例） */
+    val instance: VideoPlayer get() = activeInstance
+
+    private var surfaceView: SurfaceView? = null
+    private var textureView: TextureView? = null
+
     /** 显示模式 */
     var displayMode by mutableStateOf(defaultDisplayModeProvider())
 
@@ -78,11 +90,43 @@ class VideoPlayerState(
         get() = _volume
         set(value) {
             _volume = value
-            instance.setVolume(value)
+            activeInstance.setVolume(value)
         }
 
     /** 元数据 */
     var metadata by mutableStateOf(VideoPlayer.Metadata())
+
+    // ------------------------------------------------------------------
+    // 后台预播探针（静音副播放器）
+    // ------------------------------------------------------------------
+
+    private var probePlayer: VideoPlayer? = null
+    private var probeSurfaceTexture: SurfaceTexture? = null
+    private var probeSurface: Surface? = null
+
+    var probeReady by mutableStateOf(false)
+        private set
+    var probeError by mutableStateOf(false)
+        private set
+    var probeInterrupted by mutableStateOf(false)
+        private set
+    var probeBuffering by mutableStateOf(true)
+        private set
+    var probePlaying by mutableStateOf(false)
+        private set
+    var probePosition by mutableLongStateOf(0L)
+        private set
+    var probeWidth by mutableIntStateOf(0)
+        private set
+    var probeHeight by mutableIntStateOf(0)
+        private set
+
+    private var probeMetadata = VideoPlayer.Metadata()
+    private var probeDuration = 0L
+    private var probeDownloadBps = 0L
+    private var probeBufferedMs = 0L
+
+    val isProbeActive: Boolean get() = probePlayer != null
 
     fun prepare(line: ChannelLine) {
         error = null
@@ -96,7 +140,7 @@ class VideoPlayerState(
         mainHandler.removeCallbacks(unblackRunnable)
         mainHandler.postDelayed(unblackRunnable, 1500)
 
-        instance.prepare(line)
+        activeInstance.prepare(line)
     }
 
     private fun markFirstFrame() {
@@ -129,15 +173,15 @@ class VideoPlayerState(
     }
 
     fun play() {
-        instance.play()
+        activeInstance.play()
     }
 
     fun pause() {
-        instance.pause()
+        activeInstance.pause()
     }
 
     fun seekTo(position: Long) {
-        instance.seekTo(position)
+        activeInstance.seekTo(position)
     }
 
     /** 当前播放倍速（设置面板直接读写，切换线路后由页面重新下发） */
@@ -146,33 +190,181 @@ class VideoPlayerState(
 
     fun setSpeed(speed: Float) {
         playbackSpeed = speed.coerceIn(0.25f, 4f)
-        instance.setSpeed(playbackSpeed)
+        activeInstance.setSpeed(playbackSpeed)
     }
 
     fun stop() {
         webViewPlaybackNotified = false
         isPlaying = false
-        instance.stop()
+        activeInstance.stop()
     }
 
     fun selectVideoTrack(track: VideoPlayer.Metadata.Video?) {
-        instance.selectVideoTrack(track)
+        activeInstance.selectVideoTrack(track)
     }
 
     fun selectAudioTrack(track: VideoPlayer.Metadata.Audio?) {
-        instance.selectAudioTrack(track)
+        activeInstance.selectAudioTrack(track)
     }
 
     fun selectSubtitleTrack(track: VideoPlayer.Metadata.Subtitle?) {
-        instance.selectSubtitleTrack(track)
+        activeInstance.selectSubtitleTrack(track)
     }
 
     fun setVideoSurfaceView(surfaceView: SurfaceView) {
-        instance.setVideoSurfaceView(surfaceView)
+        this.surfaceView = surfaceView
+        this.textureView = null
+        activeInstance.setVideoSurfaceView(surfaceView)
     }
 
     fun setVideoTextureView(textureView: TextureView) {
-        instance.setVideoTextureView(textureView)
+        this.textureView = textureView
+        this.surfaceView = null
+        activeInstance.setVideoTextureView(textureView)
+    }
+
+    /**
+     * 启动后台静音探针：用离屏 Surface 让副播放器真实解码目标线路。
+     * 返回 false 表示没有工厂或已有探针在跑。
+     */
+    fun startProbe(line: ChannelLine): Boolean {
+        val factory = probePlayerFactory ?: return false
+        if (probePlayer != null) return false
+
+        val player = factory()
+        player.probeMode = true
+        player.initialize()
+
+        val surfaceTexture = SurfaceTexture(0)
+        val surface = Surface(surfaceTexture)
+        probeSurfaceTexture = surfaceTexture
+        probeSurface = surface
+        player.setVideoSurface(surface)
+        player.setVolume(0f)
+
+        probeReady = false
+        probeError = false
+        probeInterrupted = false
+        probeBuffering = true
+        probePlaying = false
+        probePosition = 0L
+        probeWidth = 0
+        probeHeight = 0
+        probeMetadata = VideoPlayer.Metadata()
+        probeDuration = 0L
+        probeDownloadBps = 0L
+        probeBufferedMs = 0L
+
+        player.onReady { probeReady = true }
+        player.onError { probeError = true }
+        player.onInterrupt { probeInterrupted = true }
+        player.onBuffering { probeBuffering = it }
+        player.onIsPlayingChanged { probePlaying = it }
+        player.onCurrentPositionChanged { probePosition = it }
+        player.onResolution { width, height ->
+            if (width > 0 && height > 0) {
+                probeWidth = width
+                probeHeight = height
+            }
+        }
+        player.onDurationChanged { probeDuration = it }
+        player.onMetadata { probeMetadata = it }
+        player.onNetworkStats { speed, buffered ->
+            probeDownloadBps = speed
+            probeBufferedMs = buffered
+        }
+
+        probePlayer = player
+        // 两套内核的 prepare() 都会自动开始播放（Media3 内部 play()，IJK start-on-prepared）
+        player.prepare(line)
+        return true
+    }
+
+    /** 取消并释放后台探针（转正后无需再调用 stopProbe）。 */
+    fun stopProbe() {
+        val player = probePlayer ?: return
+        probePlayer = null
+        runCatching { player.stop() }
+        runCatching { player.release() }
+        releaseProbeSurface()
+        probeReady = false
+        probeError = false
+        probeInterrupted = false
+        probeBuffering = true
+        probePlaying = false
+        probePosition = 0L
+        probeWidth = 0
+        probeHeight = 0
+    }
+
+    private fun releaseProbeSurface() {
+        runCatching { probeSurface?.release() }
+        probeSurface = null
+        runCatching { probeSurfaceTexture?.release() }
+        probeSurfaceTexture = null
+    }
+
+    /**
+     * 把已经在后台真实播放的探针播放器直接转正到前台：
+     * 释放旧前台（咪咕预览线），把可见 Surface 重挂到探针并恢复音量，
+     * 不重新 prepare，因此没有网络重连与解码器冷启动。
+     */
+    fun promoteProbe(): Boolean {
+        val player = probePlayer ?: return false
+        val old = activeInstance
+
+        player.probeMode = false
+        activeInstance = player
+        probePlayer = null
+        releaseProbeSurface()
+
+        runCatching { old.stop() }
+        runCatching { old.release() }
+
+        // 探针已经在播，不会再触发 prepare/onReady；把已知状态搬到前台字段
+        val buffering = probeBuffering
+        val playing = probePlaying
+        val width = probeWidth
+        val height = probeHeight
+        val metadataSnapshot = probeMetadata
+        val durationSnapshot = probeDuration
+        val positionSnapshot = probePosition
+        val downloadSnapshot = probeDownloadBps
+        val bufferedSnapshot = probeBufferedMs
+
+        mainHandler.removeCallbacks(unblackRunnable)
+        isSwitching = false
+        error = null
+        isBuffering = buffering
+        isPlaying = playing
+        videoWidth = width
+        videoHeight = height
+        if (width > 0 && height > 0) {
+            aspectRatio = width.toFloat() / height
+        }
+        metadata = metadataSnapshot
+        duration = durationSnapshot
+        currentPosition = positionSnapshot
+        downloadBps = downloadSnapshot
+        bufferedDurationMs = bufferedSnapshot
+
+        // 重新挂可见输出面 + 恢复音量/倍速，并接管前台回调
+        surfaceView?.let { player.setVideoSurfaceView(it) }
+        textureView?.let { player.setVideoTextureView(it) }
+        player.setVolume(_volume)
+        if (playbackSpeed != 1f) player.setSpeed(playbackSpeed)
+        attachForeground(player)
+
+        // 清理探针阶段状态（旧探针回调仍在，但此后 isProbeActive=false，不会影响前台）
+        probeReady = false
+        probeError = false
+        probeInterrupted = false
+        probeBuffering = true
+        probePlaying = false
+        probePosition = 0L
+        probeWidth = 0
+        probeHeight = 0
+        return true
     }
 
     private val onReadyListeners = mutableListOf<() -> Unit>()
@@ -197,49 +389,54 @@ class VideoPlayerState(
     }
 
     fun initialize() {
-        instance.initialize()
-        instance.onResolution { width, height ->
+        activeInstance.initialize()
+        attachForeground(activeInstance)
+    }
+
+    /** 把播放器回调接到前台状态字段；转正时对新播放器再调一次。 */
+    private fun attachForeground(player: VideoPlayer) {
+        player.onResolution { width, height ->
             if (width > 0 && height > 0) {
                 aspectRatio = width.toFloat() / height
                 videoWidth = width
                 videoHeight = height
             }
         }
-        instance.onError { ex ->
+        player.onError { ex ->
             error = ex?.let { "${it.errorCodeName}(${it.errorCode})" }
                 ?.apply { onErrorListeners.forEach { it.invoke() } }
-
         }
-        instance.onReady {
+        player.onReady {
             onReadyListeners.forEach { it.invoke() }
             error = null
             displayMode = defaultDisplayModeProvider()
         }
-        instance.onBuffering {
+        player.onBuffering {
             isBuffering = it
             if (it) error = null
             onIsBufferingListeners.forEach { cb -> cb(isBuffering) }
         }
-        instance.onPrepared { }
-        instance.onFirstFrame { markFirstFrame() }
-        instance.onIsPlayingChanged { isPlaying = it }
-        instance.onDurationChanged { duration = it }
-        instance.onCurrentPositionChanged { currentPosition = it }
-        instance.onNetworkStats { speed, buffered ->
+        player.onPrepared { }
+        player.onFirstFrame { markFirstFrame() }
+        player.onIsPlayingChanged { isPlaying = it }
+        player.onDurationChanged { duration = it }
+        player.onCurrentPositionChanged { currentPosition = it }
+        player.onNetworkStats { speed, buffered ->
             downloadBps = speed
             bufferedDurationMs = buffered
         }
-        instance.onMetadata { metadata = it }
-        instance.onInterrupt { onInterruptListeners.forEach { it.invoke() } }
+        player.onMetadata { metadata = it }
+        player.onInterrupt { onInterruptListeners.forEach { it.invoke() } }
     }
 
     fun release() {
+        stopProbe()
         mainHandler.removeCallbacks(unblackRunnable)
         onReadyListeners.clear()
         onErrorListeners.clear()
         onInterruptListeners.clear()
         onIsBufferingListeners.clear()
-        instance.release()
+        activeInstance.release()
     }
 }
 
@@ -260,12 +457,14 @@ fun rememberVideoPlayerState(
 
     val videoPlayerCore = forceCore ?: settingsVM.videoPlayerCore
     val state = remember(videoPlayerCore) {
-        val player = when (videoPlayerCore) {
-            Configs.VideoPlayerCore.MEDIA3 -> Media3VideoPlayer(context, coroutineScope)
-            Configs.VideoPlayerCore.IJK -> IjkVideoPlayer(context, coroutineScope)
+        val factory = {
+            when (videoPlayerCore) {
+                Configs.VideoPlayerCore.MEDIA3 -> Media3VideoPlayer(context, coroutineScope)
+                Configs.VideoPlayerCore.IJK -> IjkVideoPlayer(context, coroutineScope)
+            }
         }
 
-        VideoPlayerState(player, defaultDisplayModeProvider)
+        VideoPlayerState(factory(), defaultDisplayModeProvider, factory)
     }
 
     DisposableEffect(videoPlayerCore) {

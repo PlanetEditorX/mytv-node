@@ -156,6 +156,20 @@ fun SettingsVideoPlayerScreen(
         }
 
         item {
+            SettingsListItem(
+                headlineContent = "高清源预播转正",
+                supportingContent = "实验：后台静音真实播放 1080 源，稳定 30 秒后直接转正无黑屏；失败自动回退",
+                trailingContent = {
+                    Switch(settingsViewModel.iptvLinePreviewPromote, null)
+                },
+                onSelect = {
+                    settingsViewModel.iptvLinePreviewPromote =
+                        !settingsViewModel.iptvLinePreviewPromote
+                },
+            )
+        }
+
+        item {
             val policy = settingsViewModel.lineSortPolicy
             SettingsListItem(
                 headlineContent = "线路排序策略",

@@ -46,7 +46,9 @@ class IjkVideoPlayer(
         }
     }
     private var cacheSurfaceView: SurfaceView? = null
+    private var lastTextureView: TextureView? = null
     private var cacheSurfaceTexture: Surface? = null
+    private var offscreenSurface: Surface? = null
     private var updateJob: Job? = null
 
     private fun setOption() {
@@ -90,6 +92,7 @@ class IjkVideoPlayer(
     }
 
     override fun setVolume(volume: Float) {
+        player.setVolume(volume, volume)
     }
 
     override fun getVolume(): Float {
@@ -156,19 +159,29 @@ class IjkVideoPlayer(
     }
 
     override fun setVideoSurfaceView(surfaceView: SurfaceView) {
+        val changed = cacheSurfaceView !== surfaceView
         cacheSurfaceView = surfaceView
+        lastTextureView = null
         cacheSurfaceTexture?.release()
         cacheSurfaceTexture = null
+        offscreenSurface = null
+        // 探针转正时 IJK 已经 prepared 过，只缓存 display 不会生效，这里立即重绑一次；
+        // 同一个 View 反复 update 时不要重复 setDisplay，否则画面会被反复重挂。
+        if (changed) runCatching { player.setDisplay(surfaceView.holder) }
     }
 
     override fun setVideoTextureView(textureView: TextureView) {
+        if (lastTextureView === textureView) return
+        lastTextureView = textureView
         cacheSurfaceView = null
+        offscreenSurface = null
         textureView.surfaceTextureListener = object : SurfaceTextureListener {
             override fun onSurfaceTextureAvailable(
                 surfaceTexture: SurfaceTexture,
                 width: Int,
                 height: Int
             ) {
+                cacheSurfaceTexture?.release()
                 cacheSurfaceTexture = Surface(surfaceTexture)
                 player.setSurface(cacheSurfaceTexture)
             }
@@ -187,6 +200,22 @@ class IjkVideoPlayer(
             override fun onSurfaceTextureUpdated(surfaceTexture: SurfaceTexture) {
             }
         }
+        if (textureView.isAvailable) {
+            textureView.surfaceTexture?.let { surfaceTexture ->
+                cacheSurfaceTexture?.release()
+                cacheSurfaceTexture = Surface(surfaceTexture)
+                player.setSurface(cacheSurfaceTexture)
+            }
+        }
+    }
+
+    override fun setVideoSurface(surface: Surface?) {
+        offscreenSurface = surface
+        cacheSurfaceView = null
+        lastTextureView = null
+        cacheSurfaceTexture?.release()
+        cacheSurfaceTexture = null
+        player.setSurface(surface)
     }
 
     override fun initialize() {
@@ -204,12 +233,15 @@ class IjkVideoPlayer(
         player.stop()
         player.release()
         cacheSurfaceTexture?.release()
+        cacheSurfaceTexture = null
+        offscreenSurface = null
         super.release()
     }
 
     override fun onPrepared(player: IMediaPlayer) {
         cacheSurfaceView?.let { player.setDisplay(it.holder) }
         cacheSurfaceTexture?.let { player.setSurface(it) }
+        offscreenSurface?.let { player.setSurface(it) }
 
         val info = player.mediaInfo
         metadata = Metadata(
@@ -353,10 +385,13 @@ class IjkVideoPlayer(
                 triggerCurrentPosition(player.currentPosition)
                 // 音量均衡：IJK 的音频会话要等音频轨起来才有值，放在轮询里同步。
                 // getAudioSessionId 是 native 的，拿不到时会抛，别让它把轮询协程带走。
-                AudioLoudnessEqualizer.sync(
-                    runCatching { player.audioSessionId }.getOrDefault(0),
-                    Configs.videoPlayerAudioLoudnessEqualization,
-                )
+                // 后台探针是静音副实例，不能抢走前台播放器的均衡效果器。
+                if (!probeMode) {
+                    AudioLoudnessEqualizer.sync(
+                        runCatching { player.audioSessionId }.getOrDefault(0),
+                        Configs.videoPlayerAudioLoudnessEqualization,
+                    )
+                }
                 delay(500)
             }
         }

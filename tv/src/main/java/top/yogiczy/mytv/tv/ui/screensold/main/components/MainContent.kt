@@ -154,6 +154,13 @@ fun MainContent(
                     .put("epgHealth", EpgHealth.json())
                     .put("lineSortPolicy", top.yogiczy.mytv.tv.ui.utils.Configs.lineSortPolicy.name)
                     .put(
+                        "previewPromote",
+                        JSONObject()
+                            .put("enabled", top.yogiczy.mytv.tv.ui.utils.Configs.iptvLinePreviewPromote)
+                            .put("probeActive", videoPlayerState.isProbeActive)
+                            .put("probeHeight", videoPlayerState.probeHeight),
+                    )
+                    .put(
                         "x5",
                         JSONObject()
                             .put("installedVersion", X5CoreManager.installedVersion)
