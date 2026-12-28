@@ -170,6 +170,20 @@ fun SettingsVideoPlayerScreen(
         }
 
         item {
+            SettingsListItem(
+                headlineContent = "低清源仅作兜底",
+                supportingContent = "开启高清源预播转正后生效：720/480 线路只在预览源与高清源都失效后才启用",
+                trailingContent = {
+                    Switch(settingsViewModel.iptvLowResFallback, null)
+                },
+                onSelect = {
+                    settingsViewModel.iptvLowResFallback =
+                        !settingsViewModel.iptvLowResFallback
+                },
+            )
+        }
+
+        item {
             val policy = settingsViewModel.lineSortPolicy
             SettingsListItem(
                 headlineContent = "线路排序策略",

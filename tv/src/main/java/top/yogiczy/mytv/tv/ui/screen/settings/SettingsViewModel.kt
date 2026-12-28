@@ -334,6 +334,15 @@ class SettingsViewModel : ViewModel() {
             afterSetWhenCloudSyncAutoPull()
         }
 
+    private var _iptvLowResFallback by mutableStateOf(true)
+    var iptvLowResFallback: Boolean
+        get() = _iptvLowResFallback
+        set(value) {
+            _iptvLowResFallback = value
+            Configs.iptvLowResFallback = value
+            afterSetWhenCloudSyncAutoPull()
+        }
+
     private var _lineSortPolicy by mutableStateOf(Configs.LineSortPolicy.QUALITY)
     var lineSortPolicy: Configs.LineSortPolicy
         get() = _lineSortPolicy
@@ -1061,6 +1070,7 @@ class SettingsViewModel : ViewModel() {
         _iptvChannelChangeFlip = Configs.iptvChannelChangeFlip
         _iptvLineAutoQuality = Configs.iptvLineAutoQuality
         _iptvLinePreviewPromote = Configs.iptvLinePreviewPromote
+        _iptvLowResFallback = Configs.iptvLowResFallback
         _lineSortPolicy = Configs.lineSortPolicy
         _iptvChannelNoSelectEnable = Configs.iptvChannelNoSelectEnable
         _iptvChannelChangeListLoop = Configs.iptvChannelChangeListLoop

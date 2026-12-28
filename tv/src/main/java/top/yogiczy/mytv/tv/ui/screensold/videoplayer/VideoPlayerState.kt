@@ -316,7 +316,6 @@ class VideoPlayerState(
         player.probeMode = false
         activeInstance = player
         probePlayer = null
-        releaseProbeSurface()
 
         runCatching { old.stop() }
         runCatching { old.release() }
@@ -348,9 +347,11 @@ class VideoPlayerState(
         downloadBps = downloadSnapshot
         bufferedDurationMs = bufferedSnapshot
 
-        // 重新挂可见输出面 + 恢复音量/倍速，并接管前台回调
+        // 重新挂可见输出面 + 恢复音量/倍速，并接管前台回调。
+        // 必须先切到可见面再释放离屏 Surface：先释放会让 IJK 正在输出的 Surface 失效，画面停住直到看门狗回退。
         surfaceView?.let { player.setVideoSurfaceView(it) }
         textureView?.let { player.setVideoTextureView(it) }
+        releaseProbeSurface()
         player.setVolume(_volume)
         if (playbackSpeed != 1f) player.setSpeed(playbackSpeed)
         attachForeground(player)

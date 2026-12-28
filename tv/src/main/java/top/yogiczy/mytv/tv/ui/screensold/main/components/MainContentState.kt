@@ -105,6 +105,11 @@ class MainContentState(
     /** 用户手动选过线路后，当前频道不再自动抢线；换台时复位 */
     private var manualLineOverride = false
 
+    /** 预播探针连续失败次数；达到阈值后本频道降级回 HTTP 探测（弱盒子/内核不支持时） */
+    private var probeFailureStreak = 0
+    private var probeFallbackToHttp = false
+    val isProbeFallbackToHttp get() = probeFallbackToHttp
+
     /** 自动优选切换前的线路，切过去一段时间内失败就回退 */
     private var pendingAutoSwitchFromIdx: Int? = null
     private var pendingAutoSwitchAt = 0L
@@ -509,6 +514,8 @@ class MainContentState(
 
             // 换台后重新允许后台优选，并清掉上一条线路的回退信息
             manualLineOverride = false
+            probeFailureStreak = 0
+            probeFallbackToHttp = false
             pendingAutoSwitchFromIdx = null
             pendingAutoSwitchToUrl = null
             lastAutoQualitySwitchAt = 0L
@@ -586,12 +593,21 @@ class MainContentState(
 
         // 何时停止：单线路时原地重载最多 maxQuickRetries 次；多条线路时任意一条候选
         // 还没试过就继续换下一条，所有候选都失败一轮才进离线态（不再按固定 3 次提前停）。
+        if (candidates.size > 1) triedLineIdx.add(_currentChannelLineIdx)
         val allTried = if (candidates.size <= 1) {
             retryStreak >= maxQuickRetries
         } else {
-            triedLineIdx.add(_currentChannelLineIdx)
             candidates.all { it in triedLineIdx }
         }
+
+        // 低清源兜底分档：预播转正模式下，先尝试预览源/1080 源，720/480 等最后才启用。
+        val holdLowRes = settingsViewModel.iptvLinePreviewPromote &&
+            settingsViewModel.iptvLowResFallback
+        val pool = PreviewPromotePolicy.autoSwitchCandidatePool(
+            lines = lineList.toList(),
+            tried = triedLineIdx,
+            holdLowRes = holdLowRes,
+        )
         // 兜底：候选再多也最多试 candidates.size*2 次，防止同一线路异常反复触发而空转。
         if (allTried || retryStreak >= candidates.size * 2 + maxQuickRetries) {
             enterNetworkErrorState()
@@ -631,11 +647,11 @@ class MainContentState(
             if (lineList.isEmpty()) return@launch
 
             // 优先挑还没试过的候选：按列表顺序，从当前线路之后开始绕回。
-            val ordered = candidates.filter { it > _currentChannelLineIdx } +
-                candidates.filter { it <= _currentChannelLineIdx }
+            val ordered = pool.filter { it > _currentChannelLineIdx } +
+                pool.filter { it <= _currentChannelLineIdx }
             val next = ordered.firstOrNull { it !in triedLineIdx } ?: ordered.first()
 
-            if (candidates.size <= 1 || next == _currentChannelLineIdx) {
+            if (pool.size <= 1 || next == _currentChannelLineIdx) {
                 forceReloadCurrentLine()
             } else {
                 log.d("自动换源：${channel.name} 线路 ${_currentChannelLineIdx + 1} → ${next + 1}")
@@ -762,7 +778,7 @@ class MainContentState(
                 if (channel != _currentChannel || lineIdx != _currentChannelLineIdx) return@launch
 
                 runCatching {
-                    if (settingsViewModel.iptvLinePreviewPromote) {
+                    if (settingsViewModel.iptvLinePreviewPromote && !probeFallbackToHttp) {
                         maybePreviewPromote(channel)
                     } else {
                         maybeUpgradeLine(channel)
@@ -784,6 +800,10 @@ class MainContentState(
      */
     private suspend fun maybePreviewPromote(channel: Channel) {
         if (!settingsViewModel.iptvLinePreviewPromote) return
+        if (probeFallbackToHttp) {
+            maybeUpgradeLine(channel)
+            return
+        }
         if (manualLineOverride) return
         if (!videoPlayerState.isPlaying || videoPlayerState.isBuffering) return
         if (isAnyOverlayVisible()) return
@@ -797,7 +817,10 @@ class MainContentState(
         ) ?: return
         val candidate = channel.lineList[candidateIdx]
 
-        if (!videoPlayerState.startProbe(candidate)) return
+        if (!videoPlayerState.startProbe(candidate)) {
+            recordProbeAbort(channel, candidate.url, PREVIEW_ABORT_START_FAILED, countAsFailure = true)
+            return
+        }
         log.d("后台预播开始：${channel.name} 候选线路${candidateIdx + 1}（${candidate.url}）")
         LiveMetrics.record("probeStart", channel.name, candidate.url, "后台预播候选线路${candidateIdx + 1}")
 
@@ -812,37 +835,45 @@ class MainContentState(
 
                 val abortReason = when {
                     channel != _currentChannel || candidateIdx == _currentChannelLineIdx ->
-                        "频道或线路已变"
-                    manualLineOverride -> "用户手动选线"
+                        PREVIEW_ABORT_CHANGED
+                    manualLineOverride -> PREVIEW_ABORT_MANUAL
                     !settingsViewModel.iptvLinePreviewPromote ||
-                        !settingsViewModel.iptvLineAutoQuality -> "开关已关闭"
-                    isAnyOverlayVisible() -> "打开了浮层"
-                    !videoPlayerState.isProbeActive -> "探针已结束"
-                    !videoPlayerState.isPlaying || videoPlayerState.isBuffering -> "前台不稳定"
-                    videoPlayerState.probeError -> "探针报错"
-                    videoPlayerState.probeInterrupted -> "探针画面中断"
+                        !settingsViewModel.iptvLineAutoQuality -> PREVIEW_ABORT_SWITCH_OFF
+                    isAnyOverlayVisible() -> PREVIEW_ABORT_OVERLAY
+                    !videoPlayerState.isProbeActive -> PREVIEW_ABORT_ENDED
+                    !videoPlayerState.isPlaying || videoPlayerState.isBuffering -> PREVIEW_ABORT_FOREGROUND
+                    videoPlayerState.probeError -> PREVIEW_ABORT_PROBE_ERROR
+                    videoPlayerState.probeInterrupted -> PREVIEW_ABORT_PROBE_INTERRUPTED
                     else -> null
                 }
                 if (abortReason != null) {
-                    LiveMetrics.record("probeAbort", channel.name, candidate.url, abortReason)
-                    log.d("后台预播取消：${channel.name} $abortReason")
+                    recordProbeAbort(
+                        channel,
+                        candidate.url,
+                        abortReason,
+                        countAsFailure = abortReason == PREVIEW_ABORT_PROBE_ERROR ||
+                            abortReason == PREVIEW_ABORT_PROBE_INTERRUPTED,
+                    )
                     return
                 }
 
                 val probePos = videoPlayerState.probePosition
-                if (probePos != lastProbePosition) {
+                val positionAdvanced = probePos != lastProbePosition
+                if (positionAdvanced) {
                     lastProbePosition = probePos
                     lastPositionAt = now
                 }
                 if (now - lastPositionAt >= PREVIEW_PROBE_STALL_MS) {
-                    LiveMetrics.record("probeAbort", channel.name, candidate.url, "探针位置停滞")
-                    log.d("后台预播取消：${channel.name} 探针位置停滞")
+                    recordProbeAbort(channel, candidate.url, PREVIEW_ABORT_STALL, countAsFailure = true)
                     return
                 }
 
+                // 稳定不只要求「在播、不缓冲、分辨率达标」，还要求 position 真的在前进：
+                // 否则流在后台 20 多秒卡住时，30 秒健康窗口会被误判达标并转正，随后立刻被看门狗回退。
                 val healthy = videoPlayerState.probePlaying &&
                     !videoPlayerState.probeBuffering &&
-                    videoPlayerState.probeHeight >= PreviewPromotePolicy.MIN_PROMOTE_HEIGHT
+                    videoPlayerState.probeHeight >= PreviewPromotePolicy.MIN_PROMOTE_HEIGHT &&
+                    now - lastPositionAt <= PREVIEW_PROBE_ADVANCE_WINDOW_MS
                 if (!tracker.update(now, healthy)) continue
 
                 val height = videoPlayerState.probeHeight
@@ -853,12 +884,44 @@ class MainContentState(
                     candidate,
                     LineQuality(url = candidate.url, latencyMs = 0L, height = height),
                 )
+                probeFailureStreak = 0
                 promoteCurrentLine(channel, fromIdx, candidateIdx, height)
                 return
             }
         } finally {
             // 转正成功后 probePlayer 已移交前台，stopProbe 会安全空转
             videoPlayerState.stopProbe()
+        }
+    }
+
+    /**
+     * 记录一次预播探针取消；探针自身连续失败（起不来/报错/中断/停滞）达到阈值后，
+     * 本频道降级回旧的 HTTP 探测，避免弱盒子或内核不支持时永远卡在探针里。
+     * 用户操作导致的取消（换台/手动选线/开浮层/关开关）不计数。
+     */
+    private fun recordProbeAbort(
+        channel: Channel,
+        url: String,
+        reason: String,
+        countAsFailure: Boolean,
+    ) {
+        LiveMetrics.record("probeAbort", channel.name, url, reason)
+        log.d("后台预播取消：${channel.name} $reason")
+        if (!countAsFailure) return
+        LineQualityCache.markFailure(url)
+        probeFailureStreak += 1
+        if (probeFailureStreak >= PREVIEW_PROBE_FAILURE_THRESHOLD) {
+            probeFallbackToHttp = true
+            log.i(
+                "后台预播降级：${channel.name} 探针连续失败 $probeFailureStreak 次，" +
+                    "改用 HTTP 探测"
+            )
+            LiveMetrics.record(
+                "probeFallback",
+                channel.name,
+                url,
+                "探针连续失败 $probeFailureStreak 次，降级 HTTP 探测",
+            )
         }
     }
 
@@ -1073,3 +1136,20 @@ private const val PREVIEW_PROBE_TICK_MS = 500L
 
 /** 探针 position 超过该时长不推进视为卡住，放弃本次探针 */
 private const val PREVIEW_PROBE_STALL_MS = 8_000L
+
+/** 探针 position 超过该时长没前进就视为「不健康」，稳定计时清零 */
+private const val PREVIEW_PROBE_ADVANCE_WINDOW_MS = 3_000L
+
+/** 探针连续失败达到该次数后，本频道降级回 HTTP 探测（弱盒子自适应） */
+private const val PREVIEW_PROBE_FAILURE_THRESHOLD = 2
+
+private const val PREVIEW_ABORT_START_FAILED = "探针无法启动"
+private const val PREVIEW_ABORT_CHANGED = "频道或线路已变"
+private const val PREVIEW_ABORT_MANUAL = "用户手动选线"
+private const val PREVIEW_ABORT_SWITCH_OFF = "开关已关闭"
+private const val PREVIEW_ABORT_OVERLAY = "打开了浮层"
+private const val PREVIEW_ABORT_ENDED = "探针已结束"
+private const val PREVIEW_ABORT_FOREGROUND = "前台不稳定"
+private const val PREVIEW_ABORT_PROBE_ERROR = "探针报错"
+private const val PREVIEW_ABORT_PROBE_INTERRUPTED = "探针画面中断"
+private const val PREVIEW_ABORT_STALL = "探针位置停滞"

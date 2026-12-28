@@ -158,7 +158,12 @@ fun MainContent(
                         JSONObject()
                             .put("enabled", top.yogiczy.mytv.tv.ui.utils.Configs.iptvLinePreviewPromote)
                             .put("probeActive", videoPlayerState.isProbeActive)
-                            .put("probeHeight", videoPlayerState.probeHeight),
+                            .put("probeHeight", videoPlayerState.probeHeight)
+                            .put(
+                                "lowResFallback",
+                                top.yogiczy.mytv.tv.ui.utils.Configs.iptvLowResFallback,
+                            )
+                            .put("probeFallbackHttp", mainContentState.isProbeFallbackToHttp),
                     )
                     .put(
                         "x5",

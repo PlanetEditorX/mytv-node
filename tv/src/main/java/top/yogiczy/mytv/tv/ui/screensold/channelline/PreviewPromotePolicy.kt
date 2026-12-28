@@ -19,6 +19,10 @@ object PreviewPromotePolicy {
     /** 连续稳定时长门槛（毫秒） */
     const val STABLE_REQUIRED_MS = 30_000L
 
+    /** 低分辨率兜底档：480（tier 1）~ 720（tier 2），仅在预览/高清线路都失效后启用 */
+    const val LOW_RES_TIER_MIN = 1
+    const val LOW_RES_TIER_MAX = 2
+
     /**
      * 挑选可后台预播的候选线路下标。
      *
@@ -44,6 +48,49 @@ object PreviewPromotePolicy {
                     }
             )
             .firstOrNull()
+    }
+
+    /** 是否为 720/480 这类低分辨率兜底线路（网页线路不算）。 */
+    fun isLowResFallback(line: ChannelLine): Boolean {
+        if (line.url.startsWith("webview://")) return false
+        val tier = LineQualityCache.effectiveTier(line)
+        return tier in LOW_RES_TIER_MIN..LOW_RES_TIER_MAX
+    }
+
+    /**
+     * 自动换线候选池（低分辨率兜底分档）。
+     *
+     * `holdLowRes = true` 时，只要还有未试过的非低清线路（预览源 / 1080 源），
+     * 就只在这些线路里换，不把 720/480 提前推上来；等它们都失败一轮后，
+     * 再把低清兜底线路按清晰度降序、延迟升序排在后面依次尝试。
+     * `holdLowRes = false` 时保持原有列表顺序。
+     */
+    fun autoSwitchCandidatePool(
+        lines: List<ChannelLine>,
+        tried: Set<Int>,
+        holdLowRes: Boolean,
+    ): List<Int> {
+        val candidates = lines.indices
+            .filter { !lines[it].url.startsWith("webview://") }
+            .ifEmpty { lines.indices.toList() }
+        if (!holdLowRes) return candidates
+
+        val preferred = candidates.filterNot { isLowResFallback(lines[it]) }
+        val lowRes = candidates.filter { isLowResFallback(lines[it]) }
+        if (preferred.isEmpty() || lowRes.isEmpty()) return candidates
+
+        val hasUntriedPreferred = preferred.any { it !in tried }
+        if (hasUntriedPreferred) return preferred
+
+        val sortedLowRes = lowRes.sortedWith(
+            compareByDescending<Int> { LineQualityCache.effectiveTier(lines[it]) }
+                .thenBy {
+                    LineQualityCache.latencyOf(lines[it].url).let { ms ->
+                        if (ms < 0) Long.MAX_VALUE else ms
+                    }
+                }
+        )
+        return preferred + sortedLowRes
     }
 }
 

@@ -70,4 +70,75 @@ class PreviewPromotePolicyTest {
         assertFalse(tracker.update(nowMs = 61_999L, healthy = true))
         assertTrue(tracker.update(nowMs = 62_000L, healthy = true))
     }
+
+    @Test
+    fun lowResFallbackClassifiesOnly720And480DirectLines() {
+        val preview = line("http://127.0.0.1:1905/608807420", "咪咕")
+        val hd = line("http://a/1080.m3u8", "1080")
+        val hd720 = line("http://b/720.m3u8", "720")
+        val hd480 = line("http://c/480.m3u8", "480")
+        val webview = line("webview://https://tv.cctv.com/live/cctv1/", "480")
+
+        assertFalse(PreviewPromotePolicy.isLowResFallback(preview))
+        assertFalse(PreviewPromotePolicy.isLowResFallback(hd))
+        assertTrue(PreviewPromotePolicy.isLowResFallback(hd720))
+        assertTrue(PreviewPromotePolicy.isLowResFallback(hd480))
+        assertFalse(PreviewPromotePolicy.isLowResFallback(webview))
+    }
+
+    @Test
+    fun autoSwitchPoolHoldsLowResUntilPreferredTried() {
+        val preview = line("http://127.0.0.1:1905/608807420", "咪咕")
+        val hd = line("http://a/1080.m3u8", "1080")
+        val low480 = line("http://c/480.m3u8", "480")
+        val low720 = line("http://b/720.m3u8", "720")
+        val webview = line("webview://https://tv.cctv.com/live/cctv1/", "1080")
+        val lines = listOf(preview, hd, low480, low720, webview)
+
+        // 预览源与 1080 源都还没试过：只看它们，低清兜底先不放出来
+        assertEquals(
+            listOf(0, 1),
+            PreviewPromotePolicy.autoSwitchCandidatePool(
+                lines = lines,
+                tried = setOf(0),
+                holdLowRes = true,
+            ),
+        )
+
+        // 预览源与 1080 源都试过仍失败：才放出低清兜底，720（3）优先于 480（2）
+        assertEquals(
+            listOf(0, 1, 3, 2),
+            PreviewPromotePolicy.autoSwitchCandidatePool(
+                lines = lines,
+                tried = setOf(0, 1),
+                holdLowRes = true,
+            ),
+        )
+
+        // 关闭兜底分档：保持原有顺序（含所有直连线路）
+        assertEquals(
+            listOf(0, 1, 2, 3),
+            PreviewPromotePolicy.autoSwitchCandidatePool(
+                lines = lines,
+                tried = setOf(0),
+                holdLowRes = false,
+            ),
+        )
+    }
+
+    @Test
+    fun autoSwitchPoolReturnsAllWhenOnlyLowResLinesExist() {
+        val low720 = line("http://b/720.m3u8", "720")
+        val low480 = line("http://c/480.m3u8", "480")
+        val lines = listOf(low720, low480)
+
+        assertEquals(
+            listOf(0, 1),
+            PreviewPromotePolicy.autoSwitchCandidatePool(
+                lines = lines,
+                tried = setOf(0),
+                holdLowRes = true,
+            ),
+        )
+    }
 }
