@@ -1,9 +1,9 @@
 {
   "repo": "https://github.com/akiralereal/iptv",
-  "tag": "v5.30.0",
-  "version": "5.30.0",
-  "commit": "db6f378a6abf",
-  "syncedAt": "2026-12-27T05:50:34+00:00",
+  "tag": "v5.31.0",
+  "version": "5.31.0",
+  "commit": "931c3118e53d",
+  "syncedAt": "2026-12-28T06:43:31+00:00",
   "jsFiles": 393,
   "patches": [
     "scripts/android-compat.py：Unicode 属性正则改为显式范围（libnode 无 ICU）",
