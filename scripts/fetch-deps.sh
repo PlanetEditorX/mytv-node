@@ -5,7 +5,7 @@
 #   · android-compat.py      把 \p{...} 改写成显式字符范围（libnode 无 ICU）
 #   · patches/bootstrap.mjs  入口垫片（Intl / TextDecoder）＋抓源进度上报
 #
-# 这里**不直接下载上游分支**。早年那段逻辑拉的是 akiralereal/iptv 的 main，
+# 这里**不直接下载上游分支**。早年那段逻辑拉的是上游 main，
 # 既没跑 compat 也没放 bootstrap，于是 CI 编出来的 APK 内置服务在真机上必然
 # 抛 SyntaxError / Intl is not defined；而本地因为有 [ -f app.js ] 的短路一直
 # 走缓存，两边产物不同却从来没被发现。

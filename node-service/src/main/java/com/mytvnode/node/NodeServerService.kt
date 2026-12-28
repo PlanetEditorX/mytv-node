@@ -26,7 +26,7 @@ import kotlin.math.pow
  *
  * 生命周期：
  *   onStartCommand → 后台线程解包源码 → 阻塞跑 node app.js
- *   退出后按 1/2/4/8/…/60s 指数退避重启（对齐 akiralereal/iptv 的容器重启习惯）
+ *   退出后按 1/2/4/8/…/60s 指数退避重启（对齐聚合引擎上游的容器重启习惯）
  *
  * 运行在独立进程 `:node`，崩溃不影响 UI 进程。
  */

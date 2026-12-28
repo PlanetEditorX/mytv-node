@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 从 akiralereal/iptv 同步指定版本，并自动重放 Android 适配补丁。
+# 从聚合引擎上游同步指定版本，并自动重放 Android 适配补丁。
 #
 #   bash scripts/sync-upstream.sh v5.14.0            # 同步到该版本
 #   bash scripts/sync-upstream.sh v5.14.0 --check    # 只下载并报告差异，不动现有目录

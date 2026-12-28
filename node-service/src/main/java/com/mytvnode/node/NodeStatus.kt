@@ -9,13 +9,13 @@ import android.os.Build
  */
 object NodeStatus {
 
-    /** 默认端口，和 akiralereal/iptv 保持一致 */
+    /** 默认端口，与聚合引擎上游约定保持一致 */
     const val DEFAULT_PORT = NodePort.DEFAULT
 
     /**
      * 聚合服务实际监听端口。
      *
-     * 不是常量：同机已有服务（例如 Docker 版 akiralereal/iptv）占着 1905 时会自动让位，
+     * 不是常量：同机已有其它服务占着 1905 时会自动让位，
      * 由 [NodePort.resolve] 在启动时决定，UI 进程与服务进程读到的是同一个值。
      */
     @Volatile

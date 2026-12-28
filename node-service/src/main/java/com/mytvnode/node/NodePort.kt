@@ -11,7 +11,7 @@ import java.net.ServerSocket
  * 端口仲裁。
  *
  * 内嵌聚合服务默认监听 1905，但同机很可能已经有一份占着这个端口——典型场景就是
- * 盒子上跑着 akiralereal/iptv 的 Docker 容器。端口撞了 node 会直接 EADDRINUSE 退出，
+ * 盒子上跑着其它占用同一端口的服务。端口撞了 node 会直接 EADDRINUSE 退出，
  * 然后无限重启，用户在界面上只看到「一直转圈」。
  *
  * 策略：

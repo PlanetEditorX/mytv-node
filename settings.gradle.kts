@@ -38,5 +38,5 @@ if (mediaSettingsFile.exists()) {
     apply(from = mediaSettingsFile)
 }
 
-// 内嵌 Node.js 聚合服务（nodejs-mobile 运行时 + akiralereal/iptv）
+// 内嵌 Node.js 聚合服务（nodejs-mobile 运行时 + 用户导入的聚合引擎）
 include(":node-service")

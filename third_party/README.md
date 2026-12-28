@@ -11,7 +11,7 @@
 | 目录 | 来源 | 许可 | 用途 |
 |---|---|---|---|
 | `nodejs-mobile/` | [nodejs-mobile v18.20.4](https://github.com/nodejs-mobile/nodejs-mobile/releases/tag/v18.20.4) | MIT | `bin/{arm64-v8a,armeabi-v7a}/libnode.so` + `include/node/*` 头文件 |
-| `iptv-project/` | [akiralereal/iptv](https://github.com/akiralereal/iptv) | GPL-3.0 | **仅为生成依赖用**：构建只把 `node_modules` 压成 `assets/node-deps.zip`，源码不进 APK，由用户导入 |
+| `iptv-project/` | 聚合引擎上游（版本见 [UPSTREAM.json](UPSTREAM.json)） | GPL-3.0 | **仅为生成依赖用**：构建只把 `node_modules` 压成 `assets/node-deps.zip`，源码不进 APK，由用户导入 |
 
 ## 手动准备（离线 / 复用现成产物）
 
@@ -24,5 +24,4 @@ unzip nodejs-mobile-v18.20.4-android.zip -d third_party/nodejs-mobile
 unzip nodejs-project.zip -d third_party/iptv-project
 ```
 
-> 复用 iptv-player 里的 `nodejs-project.zip` 是最稳的做法：它是作者验证过能在
-> nodejs-mobile 18.20.4 上跑起来的那一份，含已裁剪的 `node_modules`。
+> 复用已验证可在 nodejs-mobile 18.20.4 上运行的依赖树是最稳的做法，内含已裁剪的 `node_modules`。

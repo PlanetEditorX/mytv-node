@@ -4,12 +4,12 @@ plugins {
 }
 
 /**
- * 内嵌 Node.js 运行时（nodejs-mobile 18.20.4，MIT）+ akiralereal/iptv 聚合服务（GPL-3.0）。
+ * 内嵌 Node.js 运行时（nodejs-mobile 18.20.4，MIT）+ 聚合引擎依赖（GPL-3.0）。
  *
  * 依赖目录由 scripts/fetch-deps.sh 准备：
  *   third_party/nodejs-mobile/bin/<abi>/libnode.so      预编译 Node 运行时
  *   third_party/nodejs-mobile/include/node/…            Node 头文件
- *   third_party/iptv-project/                           akiralereal/iptv 源码
+ *   third_party/iptv-project/                           聚合引擎上游（版本见 UPSTREAM.json）
  */
 val nodeRuntimeDir = rootProject.layout.projectDirectory.dir("third_party/nodejs-mobile")
 val iptvProjectDir = rootProject.layout.projectDirectory.dir("third_party/iptv-project")

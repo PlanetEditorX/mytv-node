@@ -46,7 +46,7 @@ APK  ┌────────────────────────
 - `NodeProjectInstaller` — 首启/升级只铺 `assets/node-deps.zip`（node_modules）；服务端源码由用户导入（zip 或仓库地址），拼在 `filesDir/node-project`；**数据目录独立**（`filesDir/iptv-data`），升级不丢配置
 - `NodeEngine` — 引擎导入门面：zip 解包、Android 兼容改写、依赖完整性校验、版本/来源记录；没有导入引擎时 `:node` 不启动
 - `NodeServerService` — 独立进程 `:node` 的前台服务，退出按 1/2/4/8…60s 指数退避重启，端口探测就绪后更新通知
-- `NodePort` — **端口仲裁**：1905 被占（例如同机还跑着 Docker 版 `akiralereal/iptv`）时自动让位到 1906/1907…
+- `NodePort` — **端口仲裁**：1905 被占（例如同机还跑着其它占用该端口的服务）时自动让位到 1906/1907…
 - `NodeIntegration`（tv 侧）— 自动注入 `内置聚合源` 的 M3U 与 EPG，仅当用户从未配置过源时切换默认源；首次启动把节目单从外网默认源切到内置 `playback.xml`（一次性标记，之后不覆盖用户选择）
 - `NodeRuntime` — 服务进程把状态/端口/启动时间/重启次数落到 `iptv-data/node-runtime.txt`，UI 进程读它，配上「聚合服务状态」页；抓源进度另写 `node-progress.txt`（见下）
 - `NodePlaylistRules` — 只读统计 `my-playlist-config.json` 里各类隐藏规则的条数，用来解释「频道为什么变少了」
@@ -86,7 +86,7 @@ APK  ┌────────────────────────
 
 ### 端口仲裁
 
-默认 1905，和上游 `akiralereal/iptv` 一致。但盒子上很可能已经有一份占着这个端口，撞了就是 `EADDRINUSE` → 无限重启 → 界面上一直转圈。
+默认 1905。但盒子上很可能已经有别的服务占着这个端口，撞了就是 `EADDRINUSE` → 无限重启 → 界面上一直转圈。
 
 `NodePort.resolve()` 的顺序：`system-config.json` 里配的端口 → 上次用过的端口 → 1905 → 向上扫到 1935 取第一个能 bind 的。结论同时写进 `filesDir/node-port.txt` 和 `system-config.json`，保证 Kotlin 侧拼出来的订阅地址（`http://127.0.0.1:<port>/interface.m3u`）和 Node 实际监听的是同一个。
 
@@ -213,7 +213,7 @@ export ANDROID_HOME=/path/to/android-sdk   # 需要 platform 36 + build-tools 36
 
 | 组件 | 许可 |
 |---|---|
-| akiralereal/iptv（后端） | **GPL-3.0** |
+| 聚合引擎（第三方后端，用户自行导入） | **GPL-3.0** |
 | 天光云影 mytv-android（前端） | MIT |
 | nodejs-mobile / Node.js | MIT |
 | 本项目新增代码 | GPL-3.0 |
@@ -232,5 +232,4 @@ export ANDROID_HOME=/path/to/android-sdk   # 需要 platform 36 + build-tools 36
 
 - [yaoxieyoulei](https://github.com/yaoxieyoulei/mytv-android) — 天光云影 / mytv-android，MIT
 - [aaa1115910](https://github.com/aaa1115910/bv) — 部分 UI 代码，MIT
-- [akiralereal](https://github.com/akiralereal/iptv) — 聚合服务，GPL-3.0
 - [Janea Systems](https://github.com/nodejs-mobile/nodejs-mobile) — Node.js for Mobile Apps，MIT

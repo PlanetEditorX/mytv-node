@@ -59,7 +59,7 @@
 | 五内核 / 插帧 / 超分 / 音量均衡 | 依赖闭源原生库（`libmytv_core.so`、ONNX 模型、Vulkan shader），开源上游没有，等于重做一个播放器 |
 | AI 字幕 / 翻译 | 需要模型分发与各家云 API 密钥体系，与「聚合源播放」主目标关系不大 |
 | Python / PHP / JS 脚本服务 | 与已内嵌的 Node 聚合服务职责重叠；真要扩展，直接改内嵌的 iptv 工程更省事 |
-| 网页面板 | 内嵌的 akiralereal/iptv 自带 `/admin` 管理台，状态页已提供入口，不必再造一个 |
+| 网页面板 | 聚合服务自带 `/admin` 管理台，状态页已提供入口，不必再造一个 |
 | MCP 助手、投屏接收 | 独立功能线，可后续单独立项 |
 
 ---
@@ -358,10 +358,10 @@ Kotlin 的块注释**支持嵌套**。KDoc 里写 `` `/api/*` `` 会开一个内
 |---|---|---|
 | 未配置 | 清空后冷启动 | **0 条**更新相关日志——既没请求也没报错 |
 | 目录形式 | `updateReleaseBaseUrl = http://<构建机>:9/`（故意用死端口） | `开始检查更新（stable）` → `获取最新发行版: http://<构建机>:9/tv-stable.json` → `ConnectException`（符合预期，末尾斜杠被 trim 掉了） |
-| 直链形式 | `= https://api.github.com/repos/akiralereal/iptv/releases/latest` | `获取最新发行版: https://api.github.com/repos/akiralereal/iptv/releases/latest`（**原样**，没拼通道后缀） |
+| 直链形式 | `= https://api.github.com/repos/<owner>/<repo>/releases/latest` | `获取最新发行版: https://api.github.com/repos/<owner>/<repo>/releases/latest`（**原样**，没拼通道后缀） |
 | 解析成功 | 同上 | `最新版本: 5.14.0` |
 
-第四行顺带暴露了一个真问题：`akiralereal/iptv` 的 release **没有上传 APK**，`assets` 是空数组。原来的 parser 直接 `assets[0]` → `IndexOutOfBoundsException`，于是「检查更新失败」——明明版本号已经拿到了。
+第四行顺带暴露了一个真问题：该上游的 release **没有上传 APK**，`assets` 是空数组。原来的 parser 直接 `assets[0]` → `IndexOutOfBoundsException`，于是「检查更新失败」——明明版本号已经拿到了。
 
 改法是把两件事拆开：
 
