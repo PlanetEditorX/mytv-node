@@ -902,10 +902,10 @@ class MainContentState(
                         candidate.url,
                         abortReason,
                         candidateFailure = candidateFailed,
-                        // 只有探针本身起不来/报错才计入「弱盒子降级」；
-                        // 候选流自己卡住/中断只冷却该候选，继续试下一条。
-                        mechanismFailure = abortReason == PREVIEW_ABORT_START_FAILED ||
-                            abortReason == PREVIEW_ABORT_PROBE_ERROR,
+                        // 只有探针完全起不来（无工厂/无法创建副播放器）才计入「弱盒子降级」；
+                        // 候选流自己的报错/卡住/中断/低分辨率都只冷却该候选，继续试下一条，
+                        // 否则几条坏候选就会把预播永久降级成 HTTP 探测，再也不会切 1080。
+                        mechanismFailure = abortReason == PREVIEW_ABORT_START_FAILED,
                     )
                     return
                 }
