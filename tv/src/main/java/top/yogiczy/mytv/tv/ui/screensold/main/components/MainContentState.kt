@@ -77,6 +77,10 @@ class MainContentState(
     /** 「全部线路失败后切下一频道」本轮已失败的频道键；有频道播放成功或用户手动换台时清空。 */
     private val failedChannelsInRound = mutableSetOf<String>()
 
+    /** 当前线路是否已经起播过 + 连续缓冲起始时间，用于识别「源带宽跟不上」的长时间缓冲 */
+    private var lineEverReady = false
+    private var bufferingSinceMs = 0L
+
     /**
      * 只有一条可用线路时的原地重载兜底次数上限。多条线路时不再按固定次数停，
      * 改为「每条候选线路都失败一轮」才进入离线态（黑屏 + 居中频道信息），
@@ -293,6 +297,8 @@ class MainContentState(
             settingsViewModel.iptvChannelLinePlayableUrlList += currentChannelLine.url
             settingsViewModel.iptvChannelLinePlayableHostList += currentChannelLine.url.urlHost()
             failedChannelsInRound.clear()
+            lineEverReady = true
+            bufferingSinceMs = 0L
             restartQualityJob()
             LiveMetrics.record("ready", currentChannel.name, currentChannelLine.url, "播放就绪")
         }
@@ -330,10 +336,30 @@ class MainContentState(
             var lastPosition = -1L
             var lastChangeAt = System.currentTimeMillis()
             var triggered = false
+            var bufferingTriggered = false
             while (isActive) {
                 delay(WATCHDOG_TICK_MS)
                 val now = System.currentTimeMillis()
                 val position = videoPlayerState.currentPosition
+                // 起播后连续缓冲超过阈值（典型是 1080 源带宽持续低于码率、直播窗口不断滑走）：
+                // 直接按卡住走自动换线/回退，不再原地无限重新加载。
+                if (lineEverReady && videoPlayerState.isBuffering) {
+                    if (bufferingSinceMs == 0L) bufferingSinceMs = now
+                    if (!bufferingTriggered && now - bufferingSinceMs >= BUFFERING_STALL_MS) {
+                        bufferingTriggered = true
+                        LiveMetrics.noteStall(now - bufferingSinceMs)
+                        LiveMetrics.record(
+                            "watchdog",
+                            currentChannel.name,
+                            currentChannelLine.url,
+                            "连续缓冲 ${now - bufferingSinceMs}ms",
+                        )
+                        if (!tryFallbackFromAutoQuality()) scheduleAutoSwitchLine()
+                    }
+                } else {
+                    bufferingSinceMs = 0L
+                    bufferingTriggered = false
+                }
                 if (!videoPlayerState.isPlaying) {
                     lastPosition = position
                     lastChangeAt = now
@@ -534,6 +560,8 @@ class MainContentState(
             settingsViewModel.iptvChannelLinePlayableHostList -= currentChannelLine.url.urlHost()
         }
 
+        lineEverReady = false
+        bufferingSinceMs = 0L
         _isTempChannelScreenVisible = true
 
         _currentChannel = channel
@@ -1189,6 +1217,9 @@ fun rememberMainContentState(
 
 private const val WATCHDOG_TICK_MS = 2_000L
 private const val WATCHDOG_STALL_MS = 8_000L
+
+/** 起播后连续缓冲超过该时长视为当前源跟不上，自动换线 */
+private const val BUFFERING_STALL_MS = 6_000L
 
 /** 后台预播转正：前台起播后等多久开始探针 */
 private const val PREVIEW_PROBE_INITIAL_DELAY_MS = 5_000L

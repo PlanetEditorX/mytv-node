@@ -82,6 +82,10 @@ class Media3VideoPlayer(
     /** 上一次看到的 Media3 原始播放位置，用于补充帧心跳（部分硬件解码路径不回调帧监听） */
     private var lastRawPosition = C.TIME_UNSET
 
+    /** 短时间反复滑出直播窗口（源带宽跟不上码率）计数，达到阈值后交给上层自动换线 */
+    private var behindLiveWindowCount = 0
+    private var lastBehindLiveWindowAt = 0L
+
     /**
      * 按「有没有渲染出新帧」判断画面是否卡住。
      *
@@ -247,7 +251,16 @@ class Media3VideoPlayer(
 
     private fun getMediaSource(contentType: Int? = null): MediaSource? {
         val uri = Uri.parse(currentChannelLine.playableUrl)
-        val mediaItem = MediaItem.fromUri(uri)
+        // 滚动直播窗口只有 25s 左右：默认从直播边沿 3s 处起播，1080 源稍慢就会滑出窗口
+        // 触发 BEHIND_LIVE_WINDOW 反复重载；拉开到 10s 给网络抖动留余量。
+        val mediaItem = MediaItem.Builder()
+            .setUri(uri)
+            .setLiveConfiguration(
+                MediaItem.LiveConfiguration.Builder()
+                    .setTargetOffsetMs(10_000L)
+                    .build(),
+            )
+            .build()
 
         var contentTypeForce = contentType
 
@@ -376,8 +389,27 @@ class Media3VideoPlayer(
                 "onPlayerError code=${ex.errorCodeName}(${ex.errorCode}) probeMode=$probeMode ${ex.message}",
             )
             when (ex.errorCode) {
-                // 如果是直播加载位置错误，尝试重新播放
-                androidx.media3.common.PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW,
+                // 直播滑出窗口：偶尔一次退回直播边沿重播；短时间反复出现说明当前源带宽
+                // 持续低于码率，继续原地重载只会无限卡住，交给上层自动换下一条线。
+                androidx.media3.common.PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW -> {
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    if (now - lastBehindLiveWindowAt > 180_000L) behindLiveWindowCount = 0
+                    behindLiveWindowCount += 1
+                    lastBehindLiveWindowAt = now
+                    if (behindLiveWindowCount >= 2) {
+                        behindLiveWindowCount = 0
+                        triggerError(
+                            PlaybackException(
+                                "MEDIA3_BEHIND_LIVE_WINDOW_REPEATED",
+                                ex.errorCode,
+                            )
+                        )
+                    } else {
+                        videoPlayer.seekToDefaultPosition()
+                        videoPlayer.prepare()
+                    }
+                }
+
                 androidx.media3.common.PlaybackException.ERROR_CODE_DECODING_FAILED,
                 androidx.media3.common.PlaybackException.ERROR_CODE_IO_UNSPECIFIED -> {
                     videoPlayer.seekToDefaultPosition()
@@ -695,6 +727,8 @@ class Media3VideoPlayer(
             videoPlayer.stop()
 
         contentTypeAttempts.clear()
+        behindLiveWindowCount = 0
+        lastBehindLiveWindowAt = 0L
         currentChannelLine = line
         prepare(null)
     }
