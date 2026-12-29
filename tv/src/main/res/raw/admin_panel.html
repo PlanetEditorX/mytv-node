@@ -385,12 +385,19 @@ section.on{display:block}
       <div class="card">
         <h2>高级 · 原始 JSON</h2>
         <div class="sub">当前 Configs.Partial 全量快照；只提交你写进去的键，留空即不改</div>
-        <div class="row" style="margin-bottom:10px">
-          <button class="btn" id="rawFill">填入当前配置</button>
-          <button class="btn primary" id="rawPush">推送 JSON</button>
-          <button class="btn" id="rawDownload">导出为文件</button>
-          <span class="hint" style="margin-top:0">适合批量改 / 备份</span>
-        </div>
+    <div class="row" style="margin-bottom:10px">
+      <button class="btn" id="rawFill">填入当前配置</button>
+      <button class="btn primary" id="rawPush">推送 JSON</button>
+      <button class="btn" id="rawDownload">导出为文件</button>
+      <button class="btn" id="rawImport">上传配置文件</button>
+      <input type="file" id="rawImportFile" accept=".json,.txt" hidden>
+      <span class="hint" style="margin-top:0">适合批量改 / 备份</span>
+    </div>
+    <div class="row" style="margin-bottom:10px">
+      <button class="btn" id="syncBackupDownload">下载完整备份（含内置源/Node 配置）</button>
+      <button class="btn" id="syncBackupUploadBtn">上传完整备份</button>
+      <input type="file" id="syncBackupUpload" accept=".json" hidden>
+    </div>
         <textarea id="rawBox" spellcheck="false" style="min-height:260px;width:100%;background:var(--bg);
           border:1px solid var(--line);border-radius:12px;padding:12px;font:400 12px/1.55 ui-monospace,Menlo,Consolas,monospace"></textarea>
       </div>
@@ -1335,6 +1342,48 @@ section.on{display:block}
     a.download = 'mytv-configs.json';
     a.click();
     setTimeout(function(){ URL.revokeObjectURL(a.href); }, 3000);
+  };
+  function downloadText(name, text){
+    var blob = new Blob([text], {type:'application/json'});
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    a.click();
+    setTimeout(function(){ URL.revokeObjectURL(a.href); }, 3000);
+  }
+  $('rawImport').onclick = function(){ $('rawImportFile').click(); };
+  $('rawImportFile').onchange = function(){
+    var f = this.files && this.files[0];
+    if (!f) return;
+    var reader = new FileReader();
+    reader.onload = function(){
+      $('rawBox').value = String(reader.result || '');
+      toast('已读取 ' + f.name + '，正在推送');
+      $('rawPush').click();
+      $('rawImportFile').value = '';
+    };
+    reader.readAsText(f);
+  };
+  $('syncBackupDownload').onclick = function(){
+    api('/api/cloud-sync/data').then(function(r){ return r.text(); }).then(function(txt){
+      downloadText('mytv-cloud-backup.json', txt);
+      toast('完整备份已下载');
+    }).catch(function(e){ if (e.message !== 'unauthorized') toast('下载备份失败：' + e.message); });
+  };
+  $('syncBackupUploadBtn').onclick = function(){ $('syncBackupUpload').click(); };
+  $('syncBackupUpload').onchange = function(){
+    var f = this.files && this.files[0];
+    if (!f) return;
+    var reader = new FileReader();
+    reader.onload = function(){
+      var obj;
+      try { obj = JSON.parse(String(reader.result || '')); }
+      catch (e) { toast('备份文件 JSON 解析失败：' + e.message); return; }
+      api('/api/cloud-sync/data', {method:'POST', body:obj}).then(function(r){ return r.json(); })
+        .then(function(){ toast('完整备份已应用，重启应用后生效'); $('syncBackupUpload').value = ''; })
+        .catch(function(e){ if (e.message !== 'unauthorized') toast('上传备份失败：' + e.message); });
+    };
+    reader.readAsText(f);
   };
 
   // ---- 频道别名 ----

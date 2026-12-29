@@ -50,6 +50,7 @@ object CloudSync : Loggable("CloudSync") {
                 ?.filter { it.isLocal && it.url.startsWith(Globals.fileDir.path) }
                 ?.associate { it.url to runCatching { File(it.url).readText() }.getOrDefault("") },
             extraChannelNameAlias = runCatching { ChannelAlias.aliasFile.readText() }.getOrDefault(""),
+            extraNodeConfigFiles = readNodeConfigFiles(),
         )
     }
 
@@ -66,6 +67,38 @@ object CloudSync : Loggable("CloudSync") {
     }
 }
 
+/** 内置聚合服务 iptv-data 下值得随备份迁移的配置文件（不含缓存/日志/频道大表和引擎源码） */
+private val NODE_CONFIG_FILES = listOf(
+    "system-config.json",
+    "my-playlist-config.json",
+    "external-sources.json",
+    "extractors.json",
+    "group-keyword-rules.json",
+    "epg-sources.json",
+    "migu-danmaku-rooms.json",
+)
+
+private fun nodeDataDir(): File = File(Globals.fileDir, "iptv-data")
+
+private fun readNodeConfigFiles(): Map<String, String>? {
+    val dir = nodeDataDir()
+    val files = NODE_CONFIG_FILES.mapNotNull { name: String ->
+        val file = File(dir, name)
+        if (!file.isFile) return@mapNotNull null
+        runCatching { Pair(name, file.readText()) }.getOrNull()
+    }.toMap()
+    return files.takeIf { it.isNotEmpty() }
+}
+
+private fun writeNodeConfigFiles(files: Map<String, String>?) {
+    if (files.isNullOrEmpty()) return
+    val dir = nodeDataDir().apply { mkdirs() }
+    files.forEach { (name, content) ->
+        if (name !in NODE_CONFIG_FILES) return@forEach
+        File(dir, name).writeText(content)
+    }
+}
+
 @Serializable
 data class CloudSyncData(
     val version: String = "",
@@ -75,6 +108,7 @@ data class CloudSyncData(
     val configs: Configs.Partial = Configs.Partial(),
     val extraLocalIptvSourceList: Map<String, String>? = null,
     val extraChannelNameAlias: String? = null,
+    val extraNodeConfigFiles: Map<String, String>? = null,
 ) {
     companion object {
         val EMPTY = CloudSyncData()
@@ -92,6 +126,7 @@ data class CloudSyncData(
             that.extraChannelNameAlias?.let {
                 ChannelAlias.aliasFile.writeText(it)
             }
+            writeNodeConfigFiles(that.extraNodeConfigFiles)
         }
     }
 }
