@@ -219,7 +219,9 @@ fun SettingsCloudSyncScreen(
                 item {
                     SettingsListItem(
                         headlineContent = "本地文件路径",
-                        trailingContent = settingsViewModel.cloudSyncLocalFilePath,
+                        trailingContent = settingsViewModel.cloudSyncLocalFilePath.ifBlank {
+                            "默认：应用目录/cloud-sync/all_configs.json"
+                        },
                         remoteConfig = true,
                     )
                 }
