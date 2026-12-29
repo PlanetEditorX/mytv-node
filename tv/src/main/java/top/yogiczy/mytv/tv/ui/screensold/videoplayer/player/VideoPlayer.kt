@@ -158,18 +158,22 @@ abstract class VideoPlayer(
         onMetadataListeners.forEach { it(metadata) }
     }
 
-    protected fun triggerCurrentPosition(position: Long) {
+    protected fun triggerCurrentPosition(position: Long, armStuckWatchdog: Boolean = true) {
         if (currentPosition != position) {
             interruptJob?.cancel()
             interruptJob = null
 
             // 画面卡住的判定时长独立于「加载超时」：加载超时管的是「一直没起来」，
             // 这里管的是「起来之后定住了」。0 表示关掉，交给上层自己按帧判断。
-            val stuckTimeoutMs = Configs.videoPlayerStuckReconnectSec * 1000L
-            if (stuckTimeoutMs > 0) {
-                interruptJob = coroutineScope.launch {
-                    delay(stuckTimeoutMs)
-                    onInterruptListeners.forEach { it() }
+            // Media3 直播的 position 是「墙钟 - currentLiveOffset」，可能长期停在同一值，
+            // 它自己用帧心跳判卡住，不能再挂这套位置看门狗，否则流畅播放也会被误踢。
+            if (armStuckWatchdog) {
+                val stuckTimeoutMs = Configs.videoPlayerStuckReconnectSec * 1000L
+                if (stuckTimeoutMs > 0) {
+                    interruptJob = coroutineScope.launch {
+                        delay(stuckTimeoutMs)
+                        onInterruptListeners.forEach { it() }
+                    }
                 }
             }
         }

@@ -35,6 +35,7 @@ import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.exoplayer.util.EventLogger
+import androidx.media3.exoplayer.video.VideoFrameMetadataListener
 import com.google.common.collect.ImmutableList
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -61,10 +62,15 @@ class Media3VideoPlayer(
     private var updatePositionJob: Job? = null
 
     /** 最后一次渲染出新帧的时间（elapsedRealtime），0 = 还没收到过帧回调 */
+    @Volatile
     private var lastFrameAt = 0L
 
     /** 本次卡住已经触发过重连，避免同一个卡死状态反复重连 */
+    @Volatile
     private var stuckTriggered = false
+
+    /** 上一次看到的 Media3 原始播放位置，用于补充帧心跳（部分硬件解码路径不回调帧监听） */
+    private var lastRawPosition = C.TIME_UNSET
 
     /**
      * 按「有没有渲染出新帧」判断画面是否卡住。
@@ -77,6 +83,23 @@ class Media3VideoPlayer(
             eventTime: AnalyticsListener.EventTime,
             totalProcessingOffsetUs: Long,
             frameCount: Int,
+        ) {
+            lastFrameAt = android.os.SystemClock.elapsedRealtime()
+            stuckTriggered = false
+        }
+    }
+
+    /**
+     * 每帧真正要上屏前的回调（MediaCodecVideoRenderer 渲染路径）。
+     * `onVideoFrameProcessingOffset` 在部分盒子/直播源上不会触发，不能单独作为心跳，
+     * 否则画面流畅播放时也会在 5 秒后被判卡住自动换源。
+     */
+    private val frameMetadataListener = object : VideoFrameMetadataListener {
+        override fun onVideoFrameAboutToBeRendered(
+            presentationTimeUs: Long,
+            releaseTimeNs: Long,
+            format: Format,
+            mediaFormat: android.media.MediaFormat?,
         ) {
             lastFrameAt = android.os.SystemClock.elapsedRealtime()
             stuckTriggered = false
@@ -147,7 +170,10 @@ class Media3VideoPlayer(
             .setRenderersFactory(renderersFactory)
             .setTrackSelector(trackSelector)
             .build()
-            .apply { playWhenReady = true }
+            .apply {
+                playWhenReady = true
+                setVideoFrameMetadataListener(frameMetadataListener)
+            }
     }
 
     private fun reInitPlayer() {
@@ -167,6 +193,7 @@ class Media3VideoPlayer(
         videoPlayer.addAnalyticsListener(eventLogger)
         videoPlayer.addAnalyticsListener(frameListener)
         videoPlayer.addAnalyticsListener(networkListener)
+        videoPlayer.setVideoFrameMetadataListener(frameMetadataListener)
 
         surfaceView?.let { setVideoSurfaceView(it) }
         textureView?.let { setVideoTextureView(it) }
@@ -379,8 +406,17 @@ class Media3VideoPlayer(
                     while (true) {
                         val livePosition =
                             System.currentTimeMillis() - videoPlayer.currentLiveOffset
+                        val rawPosition = videoPlayer.currentPosition
+                        if (rawPosition != lastRawPosition) {
+                            lastRawPosition = rawPosition
+                            lastFrameAt = android.os.SystemClock.elapsedRealtime()
+                            stuckTriggered = false
+                        }
 
-                        triggerCurrentPosition(if (livePosition > 0) livePosition else videoPlayer.currentPosition)
+                        triggerCurrentPosition(
+                            if (livePosition > 0) livePosition else rawPosition,
+                            armStuckWatchdog = false,
+                        )
                         checkStuck()
                         // 音量均衡：开关一变或音频会话换了，这里顺手重建效果器。
                         // 后台探针是静音副实例，不能抢走前台播放器的均衡效果器。
