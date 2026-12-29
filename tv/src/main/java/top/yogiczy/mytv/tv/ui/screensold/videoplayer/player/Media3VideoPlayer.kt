@@ -19,9 +19,17 @@ import androidx.media3.common.text.Cue
 import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.TransferListener
+import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
+import androidx.media3.datasource.cache.SimpleCache
+import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.exoplayer.DecoderReuseEvaluation
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
@@ -42,6 +50,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import top.yogiczy.mytv.core.data.entities.channel.ChannelLine
+import top.yogiczy.mytv.core.data.utils.Globals
 import top.yogiczy.mytv.core.util.utils.toHeaders
 import top.yogiczy.mytv.tv.ui.utils.Configs
 
@@ -167,9 +176,20 @@ class Media3VideoPlayer(
 
         // MediaCodecVideoRenderer.skipMultipleFramesOnSameVsync =
         //     Configs.videoPlayerSkipMultipleFramesOnSameVSync
+        val loadControl = DefaultLoadControl.Builder()
+            // 1080 直播源码率波动大：加长可缓冲窗口并优先保时间，减少网络抖动导致的卡住重连
+            .setBufferDurationsMs(
+                15_000,
+                60_000,
+                2_500,
+                8_000,
+            )
+            .setPrioritizeTimeOverSizeThresholds(true)
+            .build()
         return ExoPlayer.Builder(context)
             .setRenderersFactory(renderersFactory)
             .setTrackSelector(trackSelector)
+            .setLoadControl(loadControl)
             .build()
             .apply {
                 playWhenReady = true
@@ -202,8 +222,8 @@ class Media3VideoPlayer(
         prepare()
     }
 
-    private fun getDataSourceFactory(): DefaultDataSource.Factory {
-        return DefaultDataSource.Factory(
+    private fun getDataSourceFactory(): DataSource.Factory {
+        val upstream = DefaultDataSource.Factory(
             context,
             DefaultHttpDataSource.Factory().apply {
                 setUserAgent(currentChannelLine.httpUserAgent ?: Configs.videoPlayerUserAgent)
@@ -213,6 +233,15 @@ class Media3VideoPlayer(
                 setKeepPostFor302Redirects(true)
                 setAllowCrossProtocolRedirects(true)
             },
+        )
+        // 边下边播 + 本地磁盘缓存：已下载的媒体分片落盘，断流重载或回看时直接从缓存读。
+        val cached = CacheDataSource.Factory()
+            .setCache(segmentCache)
+            .setUpstreamDataSourceFactory(upstream)
+            .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+        return SwitchDataSourceFactory(
+            upstream = upstream,
+            cached = cached,
         )
     }
 
@@ -772,5 +801,74 @@ class Media3VideoPlayer(
     override fun setVideoSurface(surface: Surface?) {
         offscreenSurface = surface
         videoPlayer.setVideoSurface(surface)
+    }
+
+    companion object {
+        private const val SEGMENT_CACHE_MAX_BYTES = 256L * 1024 * 1024
+
+        /** 全局共享一个磁盘分片缓存，避免多个播放器/探针实例重复打开同一缓存目录 */
+        private val segmentCache: SimpleCache by lazy {
+            SimpleCache(
+                java.io.File(Globals.cacheDir, "media3-segment-cache"),
+                LeastRecentlyUsedCacheEvictor(SEGMENT_CACHE_MAX_BYTES),
+                StandaloneDatabaseProvider(Globals.appContext),
+            )
+        }
+    }
+}
+
+/**
+ * 只缓存媒体分片、不缓存 HLS/DASH 播放列表的 DataSource 工厂。
+ *
+ * 直播 m3u8 是滚动刷新的；如果连 m3u8 也落盘缓存，播放器会拿到旧清单 →
+ * 请求已被轮播淘汰的旧分片 → 404 → 频繁卡住重载。这里只对 .ts/.m4s 等分片走缓存。
+ */
+@OptIn(UnstableApi::class)
+private class SwitchDataSourceFactory(
+    private val upstream: DataSource.Factory,
+    private val cached: DataSource.Factory,
+) : DataSource.Factory {
+    override fun createDataSource(): DataSource = SwitchDataSource(upstream, cached)
+}
+
+@OptIn(UnstableApi::class)
+private class SwitchDataSource(
+    private val upstream: DataSource.Factory,
+    private val cached: DataSource.Factory,
+) : DataSource {
+    private var active: DataSource? = null
+    private var listener: TransferListener? = null
+
+    override fun addTransferListener(transferListener: TransferListener) {
+        listener = transferListener
+    }
+
+    override fun open(dataSpec: DataSpec): Long {
+        val path = dataSpec.uri.path?.lowercase().orEmpty()
+        val cacheable = MEDIA_SEGMENT_SUFFIXES.any { path.endsWith(it) }
+        val factory = if (cacheable) cached else upstream
+        val source = factory.createDataSource()
+        listener?.let { source.addTransferListener(it) }
+        active = source
+        return source.open(dataSpec)
+    }
+
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int =
+        active?.read(buffer, offset, length) ?: 0
+
+    override fun getUri(): Uri? = active?.uri
+
+    override fun getResponseHeaders(): Map<String, List<String>> =
+        active?.responseHeaders ?: emptyMap()
+
+    override fun close() {
+        active?.close()
+        active = null
+    }
+
+    companion object {
+        private val MEDIA_SEGMENT_SUFFIXES = listOf(
+            ".ts", ".m4s", ".mp4", ".flv", ".aac", ".mp3", ".m4a", ".webm", ".mkv",
+        )
     }
 }
