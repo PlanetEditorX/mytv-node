@@ -785,7 +785,7 @@ class MainContentState(
                     }
                 }.onFailure { log.e("后台优选探测失败：${channel.name}", it) }
 
-                delay(30_000)
+                delay(if (previewPromote) PREVIEW_PROBE_RETRY_MS else 30_000)
             }
         }
     }
@@ -814,11 +814,18 @@ class MainContentState(
         val candidateIdx = PreviewPromotePolicy.pickCandidate(
             channel.lineList,
             _currentChannelLineIdx,
+            preferredUrls = settingsViewModel.iptvChannelLinePlayableUrlList,
         ) ?: return
         val candidate = channel.lineList[candidateIdx]
 
         if (!videoPlayerState.startProbe(candidate)) {
-            recordProbeAbort(channel, candidate.url, PREVIEW_ABORT_START_FAILED, countAsFailure = true)
+            recordProbeAbort(
+                channel,
+                candidate.url,
+                PREVIEW_ABORT_START_FAILED,
+                candidateFailure = false,
+                mechanismFailure = true,
+            )
             return
         }
         log.d("后台预播开始：${channel.name} 候选线路${candidateIdx + 1}（${candidate.url}）")
@@ -844,15 +851,25 @@ class MainContentState(
                     !videoPlayerState.isPlaying || videoPlayerState.isBuffering -> PREVIEW_ABORT_FOREGROUND
                     videoPlayerState.probeError -> PREVIEW_ABORT_PROBE_ERROR
                     videoPlayerState.probeInterrupted -> PREVIEW_ABORT_PROBE_INTERRUPTED
+                    videoPlayerState.probePlaying && videoPlayerState.probeHeight > 0 &&
+                        videoPlayerState.probeHeight < PreviewPromotePolicy.MIN_PROMOTE_HEIGHT ->
+                        PREVIEW_ABORT_LOW_RES
                     else -> null
                 }
                 if (abortReason != null) {
+                    val candidateFailed = abortReason == PREVIEW_ABORT_PROBE_ERROR ||
+                        abortReason == PREVIEW_ABORT_PROBE_INTERRUPTED ||
+                        abortReason == PREVIEW_ABORT_LOW_RES ||
+                        abortReason == PREVIEW_ABORT_STALL
                     recordProbeAbort(
                         channel,
                         candidate.url,
                         abortReason,
-                        countAsFailure = abortReason == PREVIEW_ABORT_PROBE_ERROR ||
-                            abortReason == PREVIEW_ABORT_PROBE_INTERRUPTED,
+                        candidateFailure = candidateFailed,
+                        // 只有探针本身起不来/报错才计入「弱盒子降级」；
+                        // 候选流自己卡住/中断只冷却该候选，继续试下一条。
+                        mechanismFailure = abortReason == PREVIEW_ABORT_START_FAILED ||
+                            abortReason == PREVIEW_ABORT_PROBE_ERROR,
                     )
                     return
                 }
@@ -864,7 +881,13 @@ class MainContentState(
                     lastPositionAt = now
                 }
                 if (now - lastPositionAt >= PREVIEW_PROBE_STALL_MS) {
-                    recordProbeAbort(channel, candidate.url, PREVIEW_ABORT_STALL, countAsFailure = true)
+                    recordProbeAbort(
+                        channel,
+                        candidate.url,
+                        PREVIEW_ABORT_STALL,
+                        candidateFailure = true,
+                        mechanismFailure = false,
+                    )
                     return
                 }
 
@@ -903,12 +926,13 @@ class MainContentState(
         channel: Channel,
         url: String,
         reason: String,
-        countAsFailure: Boolean,
+        candidateFailure: Boolean,
+        mechanismFailure: Boolean,
     ) {
         LiveMetrics.record("probeAbort", channel.name, url, reason)
         log.d("后台预播取消：${channel.name} $reason")
-        if (!countAsFailure) return
-        LineQualityCache.markFailure(url)
+        if (candidateFailure) LineQualityCache.markFailure(url)
+        if (!mechanismFailure) return
         probeFailureStreak += 1
         if (probeFailureStreak >= PREVIEW_PROBE_FAILURE_THRESHOLD) {
             probeFallbackToHttp = true
@@ -1140,6 +1164,9 @@ private const val PREVIEW_PROBE_STALL_MS = 8_000L
 /** 探针 position 超过该时长没前进就视为「不健康」，稳定计时清零 */
 private const val PREVIEW_PROBE_ADVANCE_WINDOW_MS = 3_000L
 
+/** 预播候选失败冷却后，隔多久再试下一个候选 */
+private const val PREVIEW_PROBE_RETRY_MS = 10_000L
+
 /** 探针连续失败达到该次数后，本频道降级回 HTTP 探测（弱盒子自适应） */
 private const val PREVIEW_PROBE_FAILURE_THRESHOLD = 2
 
@@ -1152,4 +1179,5 @@ private const val PREVIEW_ABORT_ENDED = "探针已结束"
 private const val PREVIEW_ABORT_FOREGROUND = "前台不稳定"
 private const val PREVIEW_ABORT_PROBE_ERROR = "探针报错"
 private const val PREVIEW_ABORT_PROBE_INTERRUPTED = "探针画面中断"
+private const val PREVIEW_ABORT_LOW_RES = "探针分辨率不足 1080"
 private const val PREVIEW_ABORT_STALL = "探针位置停滞"

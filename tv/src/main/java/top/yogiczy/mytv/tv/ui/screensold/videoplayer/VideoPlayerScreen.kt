@@ -88,7 +88,10 @@ fun VideoPlayerScreen(
         // 换台遮挡：SurfaceView 的 surface 在窗口下层，上一层 View 能盖住它，
         // 等首帧回调到了再撤（VideoPlayerState 里有 1.5s 兜底）。
         // 有 switchingOverlay 时显示频道信息加载页（参考「我的电视」），否则退回纯黑。
-        if (Configs.videoPlayerBlackScreenOnSwitch && state.isSwitching) {
+        // 除换台瞬间外，缓冲中/线路失败等待自动换线期间也保持加载页，
+        // 避免首个源失败、自动切下一条的整个过程中一直黑屏。
+        val isLoading = state.isSwitching || state.isBuffering || state.error != null
+        if (Configs.videoPlayerBlackScreenOnSwitch && isLoading) {
             if (switchingOverlay != null) {
                 Box(modifier = Modifier.fillMaxSize()) { switchingOverlay() }
             } else {

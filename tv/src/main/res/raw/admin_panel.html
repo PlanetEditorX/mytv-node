@@ -270,6 +270,14 @@ section.on{display:block}
             <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/></svg></span>
             <b>设置</b><small>与电视端设置项一一对应</small>
           </button>
+          <a class="tile" id="pushTile" href="#" target="_blank" rel="noopener">
+            <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg></span>
+            <b>远程推送</b><small>上传 APK / 字幕 / 配置文件到电视</small>
+          </a>
+          <a class="tile" id="engineTile" href="/node">
+            <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M10 13a5 5 0 0 0 7 0l2-2a5 5 0 0 0-7-7l-1 1"/><path d="M14 11a5 5 0 0 0-7 0l-2 2a5 5 0 0 0 7 7l1-1"/></svg></span>
+            <b>聚合引擎</b><small id="engineTileSub">导入 / 更新服务端源码</small>
+          </a>
           <a class="tile" href="/node">
             <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M10 13a5 5 0 0 0 7 0l2-2a5 5 0 0 0-7-7l-1 1"/><path d="M14 11a5 5 0 0 0-7 0l-2 2a5 5 0 0 0 7 7l1-1"/></svg></span>
             <b>进阶设置</b><small>代理 / 流规则 / 聚合引擎导入</small>
@@ -565,12 +573,15 @@ section.on{display:block}
     apiJson('/api/node-engine/status').then(function(s){
       var c = $('engineCompat');
       if (c) c.textContent = s.compatibleVersion ? ('v' + s.compatibleVersion + '（App 依赖按它铺）') : '—';
+      var sub = $('engineTileSub');
       if (s.installed) {
         var when = s.importedAt ? new Date(s.importedAt).toLocaleString() : '';
         el.textContent = '已安装 v' + (s.version || '?') + ' · ' + (s.source || '') + (when ? ' · ' + when : '') +
           (s.matchesCompatible ? '' : '（与依赖不匹配）');
+        if (sub) sub.textContent = '已安装 v' + (s.version || '?') + ' · 点击导入 / 更新';
       } else {
         el.textContent = '未安装（聚合服务不会启动，请点「打开导入页」）';
+        if (sub) sub.textContent = '未安装 · 点击导入源码';
       }
     }).catch(function(e){
       el.textContent = '读取失败：' + (e && e.message ? e.message : e);
@@ -1395,6 +1406,8 @@ section.on{display:block}
   };
 
   // ---- 启动 ----
+  var pushTile = $('pushTile');
+  if (pushTile) pushTile.href = location.protocol + '//' + location.hostname + ':5003/';
   go(location.hash.slice(1) || 'home');
   loadInfo();
   loadEngineStatus();

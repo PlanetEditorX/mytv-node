@@ -29,7 +29,11 @@ object PreviewPromotePolicy {
      * 条件：清晰度档位高于当前、至少 1080 档、非网页线路、不在失败冷却中。
      * 排序：清晰度优先，其次延迟低在前。没有候选返回 null。
      */
-    fun pickCandidate(lines: List<ChannelLine>, currentIdx: Int): Int? {
+    fun pickCandidate(
+        lines: List<ChannelLine>,
+        currentIdx: Int,
+        preferredUrls: Set<String> = emptySet(),
+    ): Int? {
         if (currentIdx !in lines.indices) return null
         val currentTier = LineQualityCache.effectiveTier(lines[currentIdx])
         return lines.indices
@@ -37,10 +41,23 @@ object PreviewPromotePolicy {
             .filter { it != currentIdx }
             .filterNot { lines[it].url.startsWith("webview://") }
             .filterNot { LineQualityCache.isCooling(lines[it].url) }
-            .filter { LineQualityCache.effectiveTier(lines[it]) >= TARGET_TIER }
-            .filter { LineQualityCache.effectiveTier(lines[it]) > currentTier }
+            .filter { idx ->
+                val line = lines[idx]
+                val tier = LineQualityCache.effectiveTier(line)
+                when {
+                    // 明确标注 1080 的线路必须高于当前档位
+                    tier >= TARGET_TIER -> tier > currentTier
+                    // URL/名称没写清晰度的外部源（很多 CDN 就是裸 ID/ts 地址）也可能实际是 1080：
+                    // 当前还是低档/未知预览档时允许作为候选，由探针实测高度把关；
+                    // 本机聚合预览源本身不算候选。
+                    tier == 0 && currentTier < TARGET_TIER && !isLocalPreview(line) -> true
+                    else -> false
+                }
+            }
             .sortedWith(
-                compareByDescending<Int> { LineQualityCache.effectiveTier(lines[it]) }
+                // 曾经在这个频道成功播放过的线路优先试，避免先踩一堆坏线才轮到稳定源
+                compareByDescending<Int> { lines[it].url in preferredUrls }
+                    .thenByDescending { LineQualityCache.effectiveTier(lines[it]) }
                     .thenBy {
                         LineQualityCache.latencyOf(lines[it].url).let { ms ->
                             if (ms < 0) Long.MAX_VALUE else ms
@@ -48,6 +65,15 @@ object PreviewPromotePolicy {
                     }
             )
             .firstOrNull()
+    }
+
+    /** 本机聚合服务返回的预览线路（127.0.0.1 / localhost），不作为高清候选。 */
+    private fun isLocalPreview(line: ChannelLine): Boolean {
+        val url = line.url
+        return url.startsWith("http://127.0.0.1") ||
+            url.startsWith("https://127.0.0.1") ||
+            url.startsWith("http://localhost") ||
+            url.startsWith("https://localhost")
     }
 
     /** 是否为 720/480 这类低分辨率兜底线路（网页线路不算）。 */

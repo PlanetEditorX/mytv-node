@@ -72,6 +72,36 @@ class PreviewPromotePolicyTest {
     }
 
     @Test
+    fun pickCandidateAllowsUnknownExternalLineWhenCurrentIsLowPreview() {
+        val preview = line("http://127.0.0.1:1905/608807420", "咪咕")
+        val unknownExternal = line("http://cdn/tsfile/live/0013_1.m3u8")
+        val low = line("http://cdn/720.m3u8", "720")
+        val lines = listOf(preview, low, unknownExternal)
+
+        // 未知清晰度的外部线路可能是 1080（由探针实测高度把关），应能被选中；明确 720 的不算高清候选
+        assertEquals(2, PreviewPromotePolicy.pickCandidate(lines, currentIdx = 0))
+    }
+
+    @Test
+    fun pickCandidatePrefersPreviouslyPlayableLine() {
+        val preview = line("http://127.0.0.1:1905/608807420", "咪咕")
+        val hd = line("http://a/1080.m3u8", "1080")
+        val unknownPlayable = line("http://b/tsfile/live/0013_1.m3u8")
+        val lines = listOf(preview, hd, unknownPlayable)
+
+        // 虽然后面有明确 1080 线路，但该频道曾经播通过未知清晰度线路，优先试它避免先踩坏线
+        assertEquals(
+            2,
+            PreviewPromotePolicy.pickCandidate(
+                lines = lines,
+                currentIdx = 0,
+                preferredUrls = setOf(unknownPlayable.url),
+            ),
+        )
+        assertEquals(1, PreviewPromotePolicy.pickCandidate(lines, currentIdx = 0))
+    }
+
+    @Test
     fun lowResFallbackClassifiesOnly720And480DirectLines() {
         val preview = line("http://127.0.0.1:1905/608807420", "咪咕")
         val hd = line("http://a/1080.m3u8", "1080")
