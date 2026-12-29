@@ -106,15 +106,12 @@ fun rememberReadExternalStoragePermission(): Pair<Boolean, () -> Unit> {
         }
 
     val launcherAfterM = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
+        contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { _ ->
-        hasPermission = ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.READ_EXTERNAL_STORAGE
-        ) == PackageManager.PERMISSION_GRANTED
+        hasPermission = hasLegacyStoragePermission(context)
 
         if (!hasPermission) {
-            Snackbar.show("未授予 读取外部存储 权限", type = SnackbarType.ERROR)
+            Snackbar.show("未授予 读写外部存储 权限", type = SnackbarType.ERROR)
         }
     }
 
@@ -135,7 +132,12 @@ fun rememberReadExternalStoragePermission(): Pair<Boolean, () -> Unit> {
                 )
             }
         } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            launcherAfterM.launch(Manifest.permission.READ_EXTERNAL_STORAGE)
+            launcherAfterM.launch(
+                arrayOf(
+                    Manifest.permission.READ_EXTERNAL_STORAGE,
+                    Manifest.permission.WRITE_EXTERNAL_STORAGE,
+                )
+            )
         } else {
             hasPermission = true
         }
@@ -145,12 +147,19 @@ fun rememberReadExternalStoragePermission(): Pair<Boolean, () -> Unit> {
         hasPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             Environment.isExternalStorageManager()
         } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.READ_EXTERNAL_STORAGE
-            ) == PackageManager.PERMISSION_GRANTED
+            hasLegacyStoragePermission(context)
         } else true
     }
 
     return Pair(hasPermission, ::requestPermission)
 }
+
+private fun hasLegacyStoragePermission(context: android.content.Context): Boolean =
+    ContextCompat.checkSelfPermission(
+        context,
+        Manifest.permission.READ_EXTERNAL_STORAGE
+    ) == PackageManager.PERMISSION_GRANTED &&
+        ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.WRITE_EXTERNAL_STORAGE
+        ) == PackageManager.PERMISSION_GRANTED

@@ -22,17 +22,10 @@ class LocalFileSyncRepositoryTest {
     }
 
     @Test
-    fun blankPathFallsBackToAppPrivateDir() = runBlocking {
+    fun blankPathUsesPublicDownloadDefault() {
         val repo = LocalFileSyncRepository("")
-        assertEquals(
-            File(Globals.fileDir, "cloud-sync/all_configs.json").absolutePath,
-            repo.file.absolutePath,
-        )
-
-        val data = CloudSyncData(version = "1.0.0", syncAt = 123L, syncFrom = "tv")
-        assertTrue(repo.push(data))
-        assertTrue(repo.file.isFile)
-        assertEquals(data, repo.pull())
+        assertEquals(LocalFileSyncRepository.DEFAULT_PATH, repo.file.absolutePath)
+        assertEquals("/sdcard/Download/mytv-cloud-configs.json", LocalFileSyncRepository.DEFAULT_PATH)
     }
 
     @Test
@@ -49,7 +42,7 @@ class LocalFileSyncRepositoryTest {
 
     @Test
     fun missingFilePullReturnsEmptyInsteadOfThrowing() = runBlocking {
-        val repo = LocalFileSyncRepository("")
+        val repo = LocalFileSyncRepository(File(temp.root, "missing/not-there.json").absolutePath)
         assertEquals(CloudSyncData.EMPTY, repo.pull())
     }
 }

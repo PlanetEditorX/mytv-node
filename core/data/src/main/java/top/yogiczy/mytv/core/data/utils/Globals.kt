@@ -1,5 +1,6 @@
 package top.yogiczy.mytv.core.data.utils
 
+import android.content.Context
 import android.content.res.Resources
 import kotlinx.serialization.json.Json
 import java.io.File
@@ -8,6 +9,8 @@ import java.io.File
  * 全局变量
  */
 object Globals {
+    lateinit var appContext: Context
+
     lateinit var cacheDir: File
 
     lateinit var fileDir: File

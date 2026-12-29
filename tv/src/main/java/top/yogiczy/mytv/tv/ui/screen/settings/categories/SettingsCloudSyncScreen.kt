@@ -1,5 +1,8 @@
 package top.yogiczy.mytv.tv.ui.screen.settings.categories
 
+import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -16,6 +19,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.LocalContentColor
@@ -26,6 +30,7 @@ import kotlinx.coroutines.launch
 import top.yogiczy.mytv.tv.sync.CloudSync
 import top.yogiczy.mytv.tv.sync.CloudSyncData
 import top.yogiczy.mytv.tv.sync.CloudSyncProvider
+import top.yogiczy.mytv.tv.sync.repositories.LocalFileSyncRepository
 import top.yogiczy.mytv.tv.ui.material.CircularProgressIndicator
 import top.yogiczy.mytv.tv.ui.material.Snackbar
 import top.yogiczy.mytv.tv.ui.screen.components.AppScaffoldHeaderBtn
@@ -34,6 +39,7 @@ import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsCategoryScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsListItem
 import top.yogiczy.mytv.tv.ui.screen.settings.settingsVM
 import top.yogiczy.mytv.tv.ui.theme.MyTvTheme
+import top.yogiczy.mytv.tv.ui.utils.rememberReadExternalStoragePermission
 import java.text.SimpleDateFormat
 import java.util.Locale
 
@@ -47,6 +53,29 @@ fun SettingsCloudSyncScreen(
     debugInitialSyncData: CloudSyncData? = null,
 ) {
     val coroutineScope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val (hasStoragePermission, requestStoragePermission) = rememberReadExternalStoragePermission()
+    val createDocumentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                )
+            }
+            settingsViewModel.cloudSyncLocalFilePath = uri.toString()
+            Snackbar.show("已选择本地文件：$uri")
+        }
+    }
+    LaunchedEffect(settingsViewModel.cloudSyncProvider) {
+        if (settingsViewModel.cloudSyncProvider == CloudSyncProvider.LOCAL_FILE &&
+            !hasStoragePermission
+        ) {
+            requestStoragePermission()
+        }
+    }
     var syncData by remember { mutableStateOf(debugInitialSyncData) }
 
     suspend fun pullSyncData() {
@@ -219,10 +248,27 @@ fun SettingsCloudSyncScreen(
                 item {
                     SettingsListItem(
                         headlineContent = "本地文件路径",
-                        trailingContent = settingsViewModel.cloudSyncLocalFilePath.ifBlank {
-                            "默认：应用目录/cloud-sync/all_configs.json"
+                        supportingContent = "点击用文件选择器选择保存位置；长按恢复默认路径",
+                        trailingContent = {
+                            Text(
+                                settingsViewModel.cloudSyncLocalFilePath.ifBlank {
+                                    "默认：${LocalFileSyncRepository.DEFAULT_PATH}"
+                                },
+                            )
                         },
-                        remoteConfig = true,
+                        onSelect = {
+                            val ok = runCatching {
+                                createDocumentLauncher.launch("mytv-cloud-configs.json")
+                            }.isSuccess
+                            if (!ok) {
+                                Snackbar.show("本设备没有文件选择器，可在管理台填写路径或留空用默认路径")
+                            }
+                        },
+                        onLongSelect = {
+                            settingsViewModel.cloudSyncLocalFilePath = ""
+                            Snackbar.show("已恢复默认路径：${LocalFileSyncRepository.DEFAULT_PATH}")
+                        },
+                        link = true,
                     )
                 }
             }

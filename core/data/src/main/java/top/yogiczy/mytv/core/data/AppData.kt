@@ -9,6 +9,7 @@ import java.io.File
 
 object AppData {
     fun init(context: Context) {
+        Globals.appContext = context.applicationContext
         Globals.cacheDir = context.cacheDir
         Globals.fileDir = context.filesDir
         Globals.nativeLibraryDir = File(context.applicationInfo.nativeLibraryDir)
