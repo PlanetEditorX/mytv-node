@@ -56,6 +56,7 @@ class Media3VideoPlayer(
     private var softDecode: Boolean? = null
     private var surfaceView: SurfaceView? = null
     private var textureView: TextureView? = null
+    private var offscreenSurface: Surface? = null
 
     private var currentChannelLine = ChannelLine()
     private val contentTypeAttempts = mutableMapOf<Int, Boolean>()
@@ -197,6 +198,7 @@ class Media3VideoPlayer(
 
         surfaceView?.let { setVideoSurfaceView(it) }
         textureView?.let { setVideoTextureView(it) }
+        offscreenSurface?.let { videoPlayer.setVideoSurface(it) }
         prepare()
     }
 
@@ -340,6 +342,10 @@ class Media3VideoPlayer(
         }
 
         override fun onPlayerError(ex: androidx.media3.common.PlaybackException) {
+            android.util.Log.w(
+                "Media3VideoPlayer",
+                "onPlayerError code=${ex.errorCodeName}(${ex.errorCode}) probeMode=$probeMode ${ex.message}",
+            )
             when (ex.errorCode) {
                 // 如果是直播加载位置错误，尝试重新播放
                 androidx.media3.common.PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW,
@@ -751,15 +757,20 @@ class Media3VideoPlayer(
 
     override fun setVideoSurfaceView(surfaceView: SurfaceView) {
         this.surfaceView = surfaceView
+        this.textureView = null
+        offscreenSurface = null
         videoPlayer.setVideoSurfaceView(surfaceView)
     }
 
     override fun setVideoTextureView(textureView: TextureView) {
         this.textureView = textureView
+        this.surfaceView = null
+        offscreenSurface = null
         videoPlayer.setVideoTextureView(textureView)
     }
 
     override fun setVideoSurface(surface: Surface?) {
+        offscreenSurface = surface
         videoPlayer.setVideoSurface(surface)
     }
 }

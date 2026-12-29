@@ -256,7 +256,9 @@ class VideoPlayerState(
         probeBufferedMs = 0L
 
         player.onReady { probeReady = true }
-        player.onError { probeError = true }
+        // Media3 在进入 STATE_BUFFERING 时会用 triggerError(null) 清错误，那不是真正报错；
+        // 之前这里忽略参数一律置 probeError=true，导致 Media3 探针刚起播就误判报错秒退。
+        player.onError { ex -> if (ex != null) probeError = true }
         player.onInterrupt { probeInterrupted = true }
         player.onBuffering { probeBuffering = it }
         player.onIsPlayingChanged { probePlaying = it }
