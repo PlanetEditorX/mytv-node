@@ -950,6 +950,54 @@ object HttpServer : Loggable("HttpServer") {
         }
 
         responseSuccess(response)
+
+        // 异步解析配置里的 lives 并并入直播源，避免拉配置慢拖住推送接口
+        source?.let { vodSource ->
+            Thread {
+                runBlocking {
+                    runCatching { importLivesFromVodSource(vodSource) }
+                        .onFailure { log.e("解析 TVBox 直播源失败：${vodSource.name}", it) }
+                }
+            }.start()
+        }
+    }
+
+    /** 把 TVBox 配置的 lives 条目加入直播源列表（跳过已存在的同地址；内联频道写成本地 M3U 文件） */
+    private suspend fun importLivesFromVodSource(source: VodSource): Int {
+        val lives = TvBoxVodRepository.loadLives(source)
+        if (lives.isEmpty()) return 0
+
+        val nextList = Configs.iptvSourceList.toMutableList()
+        var added = 0
+        lives.forEach { live ->
+            val url = if (live.isLocal) {
+                val content = live.content.orEmpty()
+                if (content.isBlank()) return@forEach
+                val file = File(
+                    Globals.fileDir,
+                    "vod_live_local_${content.hashCode().toUInt().toString(16)}.m3u",
+                )
+                runCatching { file.writeText(content) }.getOrNull() ?: return@forEach
+                file.path
+            } else {
+                live.url
+            }
+            if (url.isBlank()) return@forEach
+            if (nextList.none { it.url == url }) {
+                nextList += IptvSource(
+                    name = live.name.ifBlank { "${source.name.ifBlank { "TVBox" }}·直播" },
+                    url = url,
+                    isLocal = live.isLocal,
+                )
+                added++
+            }
+        }
+        if (added > 0) {
+            Configs.iptvSourceList = IptvSourceList(nextList)
+            runCatching { NodeIntegration.onSourcesChanged() }
+            log.i("从点播源「${source.name}」解析并加入 $added 个直播源")
+        }
+        return added
     }
 
     private fun handleVodSourceSetCurrent(
