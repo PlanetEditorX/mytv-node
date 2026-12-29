@@ -172,6 +172,9 @@ object Configs {
         /** 低清源兜底分档：720/480 线路仅在高清/预览线路都失效后才启用 */
         IPTV_LOW_RES_FALLBACK,
 
+        /** 当前频道所有线路失败后：切换下一频道（默认）或进入网络异常暂停 */
+        IPTV_SWITCH_CHANNEL_WHEN_ALL_LINES_FAIL,
+
         /** 线路排序策略（画质优先 / 延迟优先） */
         LINE_SORT_POLICY,
 
@@ -835,6 +838,16 @@ object Configs {
     var iptvLowResFallback: Boolean
         get() = SP.getBoolean(KEY.IPTV_LOW_RES_FALLBACK.name, true)
         set(value) = SP.putBoolean(KEY.IPTV_LOW_RES_FALLBACK.name, value)
+
+    /**
+     * 当前频道所有线路都失败后怎么办。
+     *
+     * 默认开：切到下一个频道继续试，直到本轮所有频道都失败才进入网络异常暂停；
+     * 关闭：停在当前频道直接进入网络异常暂停（10 分钟后重试）。
+     */
+    var iptvSwitchChannelWhenAllLinesFail: Boolean
+        get() = SP.getBoolean(KEY.IPTV_SWITCH_CHANNEL_WHEN_ALL_LINES_FAIL.name, true)
+        set(value) = SP.putBoolean(KEY.IPTV_SWITCH_CHANNEL_WHEN_ALL_LINES_FAIL.name, value)
 
     /**
      * 线路排序策略（默认画质优先）。
@@ -1845,6 +1858,7 @@ object Configs {
             iptvLineAutoQuality = iptvLineAutoQuality,
             iptvLinePreviewPromote = iptvLinePreviewPromote,
             iptvLowResFallback = iptvLowResFallback,
+            iptvSwitchChannelWhenAllLinesFail = iptvSwitchChannelWhenAllLinesFail,
             lineSortPolicy = lineSortPolicy.value,
             iptvChannelNoSelectEnable = iptvChannelNoSelectEnable,
             iptvChannelChangeListLoop = iptvChannelChangeListLoop,
@@ -1950,6 +1964,7 @@ object Configs {
         configs.iptvLineAutoQuality?.let { iptvLineAutoQuality = it }
         configs.iptvLinePreviewPromote?.let { iptvLinePreviewPromote = it }
         configs.iptvLowResFallback?.let { iptvLowResFallback = it }
+        configs.iptvSwitchChannelWhenAllLinesFail?.let { iptvSwitchChannelWhenAllLinesFail = it }
         configs.lineSortPolicy?.let { lineSortPolicy = LineSortPolicy.fromValue(it) }
         configs.iptvChannelNoSelectEnable?.let { iptvChannelNoSelectEnable = it }
         configs.iptvChannelChangeListLoop?.let { iptvChannelChangeListLoop = it }
@@ -2061,6 +2076,7 @@ object Configs {
         val iptvLineAutoQuality: Boolean? = null,
         val iptvLinePreviewPromote: Boolean? = null,
         val iptvLowResFallback: Boolean? = null,
+        val iptvSwitchChannelWhenAllLinesFail: Boolean? = null,
         val lineSortPolicy: Int? = null,
         val iptvChannelNoSelectEnable: Boolean? = null,
         val iptvChannelChangeListLoop: Boolean? = null,

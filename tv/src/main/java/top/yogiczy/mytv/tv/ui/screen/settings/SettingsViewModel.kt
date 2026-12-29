@@ -343,6 +343,15 @@ class SettingsViewModel : ViewModel() {
             afterSetWhenCloudSyncAutoPull()
         }
 
+    private var _iptvSwitchChannelWhenAllLinesFail by mutableStateOf(true)
+    var iptvSwitchChannelWhenAllLinesFail: Boolean
+        get() = _iptvSwitchChannelWhenAllLinesFail
+        set(value) {
+            _iptvSwitchChannelWhenAllLinesFail = value
+            Configs.iptvSwitchChannelWhenAllLinesFail = value
+            afterSetWhenCloudSyncAutoPull()
+        }
+
     private var _lineSortPolicy by mutableStateOf(Configs.LineSortPolicy.QUALITY)
     var lineSortPolicy: Configs.LineSortPolicy
         get() = _lineSortPolicy
@@ -1071,6 +1080,7 @@ class SettingsViewModel : ViewModel() {
         _iptvLineAutoQuality = Configs.iptvLineAutoQuality
         _iptvLinePreviewPromote = Configs.iptvLinePreviewPromote
         _iptvLowResFallback = Configs.iptvLowResFallback
+        _iptvSwitchChannelWhenAllLinesFail = Configs.iptvSwitchChannelWhenAllLinesFail
         _lineSortPolicy = Configs.lineSortPolicy
         _iptvChannelNoSelectEnable = Configs.iptvChannelNoSelectEnable
         _iptvChannelChangeListLoop = Configs.iptvChannelChangeListLoop

@@ -39,6 +39,7 @@ import top.yogiczy.mytv.tv.ui.material.Snackbar
 import top.yogiczy.mytv.tv.ui.material.SnackbarType
 import top.yogiczy.mytv.tv.ui.screen.settings.SettingsViewModel
 import top.yogiczy.mytv.tv.ui.screen.settings.settingsVM
+import top.yogiczy.mytv.tv.ui.screensold.channelline.AllLinesFailPolicy
 import top.yogiczy.mytv.tv.ui.screensold.channelline.ChannelLineSorter
 import top.yogiczy.mytv.tv.ui.screensold.channelline.LineQuality
 import top.yogiczy.mytv.tv.ui.screensold.channelline.LineQualityCache
@@ -72,6 +73,9 @@ class MainContentState(
 
     /** 本轮失败循环里已试过的线路下标；多条线路时，所有候选都失败一轮才进入离线态。 */
     private val triedLineIdx = mutableSetOf<Int>()
+
+    /** 「全部线路失败后切下一频道」本轮已失败的频道键；有频道播放成功或用户手动换台时清空。 */
+    private val failedChannelsInRound = mutableSetOf<String>()
 
     /**
      * 只有一条可用线路时的原地重载兜底次数上限。多条线路时不再按固定次数停，
@@ -288,6 +292,7 @@ class MainContentState(
             }
             settingsViewModel.iptvChannelLinePlayableUrlList += currentChannelLine.url
             settingsViewModel.iptvChannelLinePlayableHostList += currentChannelLine.url.urlHost()
+            failedChannelsInRound.clear()
             restartQualityJob()
             LiveMetrics.record("ready", currentChannel.name, currentChannelLine.url, "播放就绪")
         }
@@ -493,6 +498,7 @@ class MainContentState(
         channel: Channel,
         lineIdx: Int? = null,
         playbackEpgProgramme: EpgProgramme? = null,
+        fromAllLinesFailFallback: Boolean = false,
     ) {
         settingsViewModel.iptvChannelLastPlay = channel
 
@@ -520,6 +526,7 @@ class MainContentState(
             pendingAutoSwitchToUrl = null
             lastAutoQualitySwitchAt = 0L
             qualityJob?.cancel()
+            if (!fromAllLinesFailFallback) failedChannelsInRound.clear()
         }
 
         if (channel == _currentChannel && lineIdx != _currentChannelLineIdx) {
@@ -669,6 +676,33 @@ class MainContentState(
         offlineRetryJob?.cancel()
         videoPlayerState.stopProbe()
 
+        // 当前频道所有线路都失败后：默认切到下一个还没失败过的频道继续试；
+        // 只有本轮所有频道都失败（或用户关了该开关）才进入网络异常暂停。
+        if (settingsViewModel.iptvSwitchChannelWhenAllLinesFail) {
+            val currentKey = AllLinesFailPolicy.channelKey(_currentChannel)
+            failedChannelsInRound.add(currentKey)
+            val next = AllLinesFailPolicy.nextChannel(
+                channels = channelGroupListProvider().channelList,
+                currentKey = currentKey,
+                failedKeys = failedChannelsInRound,
+            )
+            if (next != null) {
+                log.w(
+                    "全部线路失败：${_currentChannel.name} → 尝试下一频道 ${next.name}" +
+                        "（本轮已失败 ${failedChannelsInRound.size} 个频道）"
+                )
+                LiveMetrics.record(
+                    "allLinesFailNextChannel",
+                    _currentChannel.name,
+                    currentChannelLine.url,
+                    "当前频道全部线路失败，切换下一频道 ${next.name}",
+                )
+                changeCurrentChannel(next, fromAllLinesFailFallback = true)
+                return
+            }
+            log.w("全部频道均失败（本轮 ${failedChannelsInRound.size} 个频道），进入网络异常暂停")
+        }
+
         _isTempChannelScreenVisible = false
         _isNetworkErrorVisible = true
         offlineRecoveredPending = true
@@ -697,6 +731,7 @@ class MainContentState(
             _networkErrorRetryAt = 0L
             retryStreak = 0
             triedLineIdx.clear()
+            failedChannelsInRound.clear()
             scheduleAutoSwitchLine()
         }
     }
@@ -755,6 +790,7 @@ class MainContentState(
         _networkErrorRetryAt = 0L
         retryStreak = 0
         triedLineIdx.clear()
+        failedChannelsInRound.clear()
         changeCurrentChannel(channel, lineIdx)
     }
 

@@ -184,6 +184,24 @@ fun SettingsVideoPlayerScreen(
         }
 
         item {
+            SettingsListItem(
+                headlineContent = "全部线路失败后切换下一频道",
+                supportingContent = if (settingsViewModel.iptvSwitchChannelWhenAllLinesFail) {
+                    "当前频道所有线路都失败时自动尝试下一频道，所有频道都失败才暂停"
+                } else {
+                    "当前频道所有线路都失败时直接停在网络异常页，10 分钟后重试"
+                },
+                trailingContent = {
+                    Switch(settingsViewModel.iptvSwitchChannelWhenAllLinesFail, null)
+                },
+                onSelect = {
+                    settingsViewModel.iptvSwitchChannelWhenAllLinesFail =
+                        !settingsViewModel.iptvSwitchChannelWhenAllLinesFail
+                },
+            )
+        }
+
+        item {
             val policy = settingsViewModel.lineSortPolicy
             SettingsListItem(
                 headlineContent = "线路排序策略",
