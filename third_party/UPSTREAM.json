@@ -1,10 +1,10 @@
 {
   "repo": "https://github.com/akiralereal/iptv",
-  "tag": "v5.31.0",
-  "version": "5.31.0",
-  "commit": "931c3118e53d",
-  "syncedAt": "2026-12-28T06:43:31+00:00",
-  "jsFiles": 393,
+  "tag": "v5.35.0",
+  "version": "5.35.0",
+  "commit": "d5d38aa64520",
+  "syncedAt": "2027-01-02T06:27:49+00:00",
+  "jsFiles": 403,
   "patches": [
     "scripts/android-compat.py：Unicode 属性正则改为显式范围（libnode 无 ICU）",
     "patches/bootstrap.mjs：Intl / TextDecoder 垫片 + 抓源进度上报（hook stdout → node-progress.txt），作为 node 入口再 import app.js",
